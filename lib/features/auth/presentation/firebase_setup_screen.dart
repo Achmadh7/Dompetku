@@ -1,17 +1,15 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../app/theme/app_theme.dart';
 import '../../../core/widgets/ios_install_banner.dart';
 
-class SupabaseSetupScreen extends ConsumerWidget {
-  const SupabaseSetupScreen({super.key});
+class FirebaseSetupScreen extends ConsumerWidget {
+  const FirebaseSetupScreen({super.key});
 
   static const String _runCommand =
-      'flutter run -d chrome --web-port=8080 '
-      '--dart-define=SUPABASE_URL=https://PROYEK_ANDA.supabase.co '
-      '--dart-define=SUPABASE_ANON_KEY=KUNCI_ANON_ANDA';
+      'flutter run -d chrome --web-port=8080';
 
   Future<void> _copyCommand(BuildContext context) async {
     try {
@@ -81,30 +79,30 @@ class SupabaseSetupScreen extends ConsumerWidget {
                           ),
                           const SizedBox(height: 16),
                           Text(
-                            'Konfigurasi Supabase belum diisi',
+                            'Konfigurasi Firebase belum diisi',
                             style: Theme.of(context).textTheme.headlineSmall
                                 ?.copyWith(fontWeight: FontWeight.w600),
                           ),
                           const SizedBox(height: 8),
                           Text(
-                            'Dompetku bekerja penuh secara online dengan Supabase. Isi SUPABASE_URL dan SUPABASE_ANON_KEY melalui parameter --dart-define sebelum masuk dengan Google.',
+                            'Dompetku memakai Firebase Authentication dan Cloud Firestore. Pastikan konfigurasi platform aktif di lib/core/config/firebase_config.dart.',
                             style: Theme.of(context).textTheme.bodyMedium
                                 ?.copyWith(color: scheme.onSurfaceVariant),
                           ),
                           const SizedBox(height: 20),
                           const _SetupStep(
                             step: '1',
-                            text: 'Jalankan migrasi supabase/migrations/0001_initial_schema.sql di SQL Editor Supabase.',
+                            text: 'Aktifkan Firebase Authentication (Google) dan Cloud Firestore di Firebase Console.',
                           ),
                           const SizedBox(height: 10),
                           const _SetupStep(
                             step: '2',
-                            text: 'Aktifkan provider Google Sign-In dan daftarkan URL PWA Anda di menu Authentication.',
+                            text: 'Publikasikan aturan keamanan firestore.rules untuk koleksi users.',
                           ),
                           const SizedBox(height: 10),
                           const _SetupStep(
                             step: '3',
-                            text: 'Jalankan aplikasi dengan kredensial proyek Supabase Anda:',
+                            text: 'Jalankan aplikasi untuk Web atau Android:',
                           ),
                           const SizedBox(height: 14),
                           Container(
@@ -134,7 +132,7 @@ class SupabaseSetupScreen extends ConsumerWidget {
                           ),
                           const SizedBox(height: 12),
                           Text(
-                            'Tema aktif: ${themeMode.name}. Panduan lengkap tersedia di supabase/README.md.',
+                            'Tema aktif: ${themeMode.name}. Panduan lengkap tersedia di README.md.',
                             style: Theme.of(context).textTheme.bodySmall
                                 ?.copyWith(color: scheme.onSurfaceVariant),
                           ),

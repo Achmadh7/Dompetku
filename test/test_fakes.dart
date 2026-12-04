@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:dompetku/core/data/dompetku_repositories.dart';
 import 'package:dompetku/core/utils/date_formatter.dart';
+import 'package:dompetku/features/analytics/domain/analytics_aggregator.dart';
 import 'package:dompetku/features/analytics/domain/monthly_analytics.dart';
 import 'package:dompetku/features/settings/domain/category.dart';
 import 'package:dompetku/features/transactions/domain/transaction_item.dart';
@@ -347,32 +348,10 @@ class InMemoryDompetkuStore
     if (failSummary) {
       throw const DompetkuException('Koneksi simulasi gagal.');
     }
-    double sumType(MonthPeriod p, TransactionType type) {
-      return transactions
-          .where((t) {
-            final dt = t.transactionDate.toLocal();
-            return t.type == type && dt.year == p.year && dt.month == p.month;
-          })
-          .fold<double>(0, (sum, t) => sum + t.amount);
-    }
-
-    final inc = sumType(period, TransactionType.income);
-    final exp = sumType(period, TransactionType.expense);
-    final prevInc = sumType(period.previous, TransactionType.income);
-    final prevExp = sumType(period.previous, TransactionType.expense);
-    final totalBalance = wallets
-        .where((w) => !w.isArchived)
-        .fold<double>(0, (sum, w) => sum + w.currentBalance);
-
-    return MonthlySummary(
-      year: period.year,
-      month: period.month,
-      totalIncome: inc,
-      totalExpense: exp,
-      netCashflow: inc - exp,
-      prevMonthIncome: prevInc,
-      prevMonthExpense: prevExp,
-      totalWalletBalance: totalBalance,
+    return AnalyticsAggregator.computeMonthlySummary(
+      period: period,
+      wallets: wallets,
+      transactions: transactions,
     );
   }
 
@@ -381,34 +360,11 @@ class InMemoryDompetkuStore
     MonthPeriod endPeriod, {
     int months = 6,
   }) async {
-    final points = <MonthlyCashflowPoint>[];
-    var cursor = endPeriod;
-    final reversedPeriods = <MonthPeriod>[];
-    for (int i = 0; i < months; i++) {
-      reversedPeriods.add(cursor);
-      cursor = cursor.previous;
-    }
-    for (final p in reversedPeriods.reversed) {
-      double inc = 0;
-      double exp = 0;
-      for (final t in transactions) {
-        final dt = t.transactionDate.toLocal();
-        if (dt.year == p.year && dt.month == p.month) {
-          if (t.type == TransactionType.income) inc += t.amount;
-          if (t.type == TransactionType.expense) exp += t.amount;
-        }
-      }
-      points.add(
-        MonthlyCashflowPoint(
-          year: p.year,
-          month: p.month,
-          totalIncome: inc,
-          totalExpense: exp,
-          netCashflow: inc - exp,
-        ),
-      );
-    }
-    return points;
+    return AnalyticsAggregator.computeCashflowTrend(
+      endPeriod: endPeriod,
+      transactions: transactions,
+      months: months,
+    );
   }
 
   @override
@@ -416,39 +372,11 @@ class InMemoryDompetkuStore
     MonthPeriod period,
     CategoryType type,
   ) async {
-    final targetType = type == CategoryType.income
-        ? TransactionType.income
-        : TransactionType.expense;
-    final grouped = <String, List<TransactionItem>>{};
-    double grandTotal = 0;
-
-    for (final t in transactions) {
-      final dt = t.transactionDate.toLocal();
-      if (t.type == targetType &&
-          dt.year == period.year &&
-          dt.month == period.month &&
-          t.categoryId != null) {
-        grouped.putIfAbsent(t.categoryId!, () => []).add(t);
-        grandTotal += t.amount;
-      }
-    }
-
-    final result = grouped.entries.map((entry) {
-      final cat = categories.firstWhere((c) => c.id == entry.key);
-      final total = entry.value.fold<double>(0, (sum, t) => sum + t.amount);
-      final pct = grandTotal > 0 ? (total / grandTotal) * 100 : 0.0;
-      return CategoryBreakdownItem(
-        categoryId: cat.id,
-        categoryName: cat.name,
-        iconName: cat.iconName,
-        colorHex: cat.colorHex,
-        totalAmount: total,
-        transactionCount: entry.value.length,
-        percentage: pct,
-      );
-    }).toList();
-
-    result.sort((a, b) => b.totalAmount.compareTo(a.totalAmount));
-    return result;
+    return AnalyticsAggregator.computeCategoryBreakdown(
+      period: period,
+      type: type,
+      categories: categories,
+      transactions: transactions,
+    );
   }
 }

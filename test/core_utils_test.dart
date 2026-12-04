@@ -1,8 +1,9 @@
-import 'package:dompetku/core/config/supabase_config.dart';
+import 'package:dompetku/core/config/firebase_config.dart';
 import 'package:dompetku/core/utils/currency_formatter.dart';
 import 'package:dompetku/core/utils/date_formatter.dart';
 import 'package:dompetku/core/utils/icon_color_mapper.dart';
 import 'package:dompetku/core/utils/json_parsers.dart';
+import 'package:dompetku/features/analytics/domain/analytics_aggregator.dart';
 import 'package:dompetku/features/analytics/domain/monthly_analytics.dart';
 import 'package:dompetku/features/settings/domain/category.dart';
 import 'package:dompetku/features/transactions/domain/transaction_item.dart';
@@ -68,7 +69,7 @@ void main() {
     });
   });
 
-  group('Domain models & Supabase JSON', () {
+  group('Domain models & JSON parsing', () {
     test('deserializes Wallet and Category safely', () {
       final wallet = Wallet.fromJson({
         'id': 'w1',
@@ -213,7 +214,119 @@ void main() {
         transactionDate: DateTime(2026, 12, 5),
       );
       expect(fallbackTransfer.displayTitle, 'Dompet ke Tujuan');
-      expect(SupabaseConfig.oauthRedirectUrl, 'id.dompetku.app://login-callback');
+      expect(
+        FirebaseConfig.resolveWebAuthDomain('dompetku-12ce8.web.app'),
+        'dompetku-12ce8.web.app',
+      );
+      expect(
+        FirebaseConfig.resolveWebAuthDomain('localhost'),
+        'dompetku-12ce8.firebaseapp.com',
+      );
+    });
+  });
+
+  group('AnalyticsAggregator', () {
+    test('computes monthly summary, cashflow trend, and category breakdown', () {
+      const wallets = [
+        Wallet(
+          id: 'w1',
+          userId: 'u1',
+          name: 'Tunai',
+          type: WalletType.cash,
+          initialBalance: 500000,
+          currentBalance: 1400000,
+          colorHex: '#0F766E',
+          iconName: 'payments',
+          sortOrder: 1,
+          isArchived: false,
+        ),
+        Wallet(
+          id: 'w2',
+          userId: 'u1',
+          name: 'Lama',
+          type: WalletType.bank,
+          initialBalance: 900000,
+          currentBalance: 900000,
+          colorHex: '#0284C7',
+          iconName: 'account_balance',
+          sortOrder: 2,
+          isArchived: true,
+        ),
+      ];
+      const categories = [
+        Category(
+          id: 'c1',
+          userId: 'u1',
+          name: 'Makan',
+          type: CategoryType.expense,
+          iconName: 'restaurant',
+          colorHex: '#EA580C',
+          sortOrder: 1,
+          isDefault: true,
+          isArchived: false,
+        ),
+      ];
+      final transactions = [
+        TransactionItem(
+          id: 't1',
+          userId: 'u1',
+          walletId: 'w1',
+          categoryId: 'c1',
+          type: TransactionType.expense,
+          amount: 100000,
+          transactionDate: DateTime(2026, 12, 5),
+        ),
+        TransactionItem(
+          id: 't2',
+          userId: 'u1',
+          walletId: 'w1',
+          destinationWalletId: 'w2',
+          type: TransactionType.transfer,
+          amount: 300000,
+          transactionDate: DateTime(2026, 12, 5),
+        ),
+        TransactionItem(
+          id: 't3',
+          userId: 'u1',
+          walletId: 'w1',
+          categoryId: 'c1',
+          type: TransactionType.expense,
+          amount: 200000,
+          transactionDate: DateTime(2026, 11, 10),
+        ),
+      ];
+
+      const dec = MonthPeriod(year: 2026, month: 12);
+      final summary = AnalyticsAggregator.computeMonthlySummary(
+        period: dec,
+        wallets: wallets,
+        transactions: transactions,
+      );
+      expect(summary.totalIncome, 0);
+      expect(summary.totalExpense, 100000);
+      expect(summary.prevMonthExpense, 200000);
+      expect(summary.totalWalletBalance, 1400000);
+
+      final trend = AnalyticsAggregator.computeCashflowTrend(
+        endPeriod: dec,
+        transactions: transactions,
+        months: 2,
+      );
+      expect(trend.length, 2);
+      expect(trend.first.month, 11);
+      expect(trend.first.totalExpense, 200000);
+      expect(trend.last.month, 12);
+      expect(trend.last.totalExpense, 100000);
+
+      final breakdown = AnalyticsAggregator.computeCategoryBreakdown(
+        period: dec,
+        type: CategoryType.expense,
+        categories: categories,
+        transactions: transactions,
+      );
+      expect(breakdown.length, 1);
+      expect(breakdown.first.categoryName, 'Makan');
+      expect(breakdown.first.percentage, closeTo(100, 0.01));
     });
   });
 }

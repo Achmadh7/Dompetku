@@ -5,6 +5,7 @@ double parseJsonDouble(Object? raw) {
 }
 
 DateTime? parseJsonDate(Object? raw) {
+  if (raw is DateTime) return raw;
   if (raw is String) return DateTime.tryParse(raw);
   return null;
 }

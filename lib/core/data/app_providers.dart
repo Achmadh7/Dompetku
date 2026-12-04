@@ -1,64 +1,63 @@
 import 'dart:async';
 
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../features/analytics/domain/monthly_analytics.dart';
 import '../../features/settings/domain/category.dart';
 import '../../features/transactions/domain/transaction_item.dart';
 import '../../features/wallets/domain/wallet.dart';
-import '../config/supabase_config.dart';
+import '../config/firebase_config.dart';
 import '../utils/date_formatter.dart';
 import 'dompetku_repositories.dart';
-import 'supabase_repositories.dart';
+import 'firebase_repositories.dart';
 
 final appConfigReadyProvider = Provider<bool>((ref) {
-  return SupabaseConfig.isConfigured;
+  return FirebaseConfig.isConfigured;
 });
 
-final supabaseClientProvider = Provider<SupabaseClient?>((ref) {
-  if (!SupabaseConfig.isConfigured) return null;
-  return Supabase.instance.client;
+final firebaseAuthProvider = Provider<FirebaseAuth?>((ref) {
+  if (Firebase.apps.isEmpty) return null;
+  return FirebaseAuth.instance;
 });
+
+final firestoreProvider = Provider<FirebaseFirestore?>((ref) {
+  if (Firebase.apps.isEmpty) return null;
+  return FirebaseFirestore.instance;
+});
+
+T _buildFirebaseRepo<T>(
+  Ref ref,
+  T Function(FirebaseAuth auth, FirebaseFirestore firestore) factory,
+) {
+  final auth = ref.watch(firebaseAuthProvider);
+  final firestore = ref.watch(firestoreProvider);
+  if (auth == null || firestore == null) {
+    throw StateError('Firebase belum diinisialisasi.');
+  }
+  return factory(auth, firestore);
+}
 
 final authRepositoryProvider = Provider<AuthRepository>((ref) {
-  final client = ref.watch(supabaseClientProvider);
-  if (client == null) {
-    throw StateError('Supabase belum dikonfigurasi.');
-  }
-  return SupabaseAuthRepository(client);
+  return _buildFirebaseRepo(ref, FirebaseAuthRepository.new);
 });
 
 final walletRepositoryProvider = Provider<WalletRepository>((ref) {
-  final client = ref.watch(supabaseClientProvider);
-  if (client == null) {
-    throw StateError('Supabase belum dikonfigurasi.');
-  }
-  return SupabaseWalletRepository(client);
+  return _buildFirebaseRepo(ref, FirestoreWalletRepository.new);
 });
 
 final categoryRepositoryProvider = Provider<CategoryRepository>((ref) {
-  final client = ref.watch(supabaseClientProvider);
-  if (client == null) {
-    throw StateError('Supabase belum dikonfigurasi.');
-  }
-  return SupabaseCategoryRepository(client);
+  return _buildFirebaseRepo(ref, FirestoreCategoryRepository.new);
 });
 
 final transactionRepositoryProvider = Provider<TransactionRepository>((ref) {
-  final client = ref.watch(supabaseClientProvider);
-  if (client == null) {
-    throw StateError('Supabase belum dikonfigurasi.');
-  }
-  return SupabaseTransactionRepository(client);
+  return _buildFirebaseRepo(ref, FirestoreTransactionRepository.new);
 });
 
 final analyticsRepositoryProvider = Provider<AnalyticsRepository>((ref) {
-  final client = ref.watch(supabaseClientProvider);
-  if (client == null) {
-    throw StateError('Supabase belum dikonfigurasi.');
-  }
-  return SupabaseAnalyticsRepository(client);
+  return _buildFirebaseRepo(ref, FirestoreAnalyticsRepository.new);
 });
 
 final authUserProvider = StreamProvider<AppUserProfile?>((ref) {
@@ -169,38 +168,26 @@ final categoryBreakdownProvider = FutureProvider<List<CategoryBreakdownItem>>((
 
 /// Keeps wallet balances and monthly reports fresh when another device edits data.
 final realtimeSyncProvider = Provider<void>((ref) {
-  final client = ref.watch(supabaseClientProvider);
+  final ready = ref.watch(appConfigReadyProvider);
+  final firestore = ref.watch(firestoreProvider);
   final user = ref.watch(authUserProvider).asData?.value;
-  if (client == null || user == null) return;
+  if (!ready || firestore == null || user == null) return;
 
-  final channel = client
-      .channel('dompetku_user_${user.id}')
-      .onPostgresChanges(
-        event: PostgresChangeEvent.all,
-        schema: 'public',
-        table: 'transactions',
-        filter: PostgresChangeFilter(
-          type: PostgresChangeFilterType.eq,
-          column: 'user_id',
-          value: user.id,
-        ),
-        callback: (_) => invalidateFinancialData(ref),
-      )
-      .onPostgresChanges(
-        event: PostgresChangeEvent.all,
-        schema: 'public',
-        table: 'wallets',
-        filter: PostgresChangeFilter(
-          type: PostgresChangeFilterType.eq,
-          column: 'user_id',
-          value: user.id,
-        ),
-        callback: (_) => invalidateFinancialData(ref),
-      )
-      .subscribe();
+  final userDoc = firestore.collection('users').doc(user.id);
+  final txSub = userDoc
+      .collection('transactions')
+      .snapshots()
+      .skip(1)
+      .listen((_) => invalidateFinancialData(ref));
+  final walletSub = userDoc
+      .collection('wallets')
+      .snapshots()
+      .skip(1)
+      .listen((_) => invalidateFinancialData(ref));
 
   ref.onDispose(() {
-    unawaited(client.removeChannel(channel));
+    unawaited(txSub.cancel());
+    unawaited(walletSub.cancel());
   });
 });
 

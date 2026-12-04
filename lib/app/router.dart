@@ -5,7 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../core/data/app_providers.dart';
 import '../features/analytics/presentation/analytics_screen.dart';
 import '../features/auth/presentation/login_screen.dart';
-import '../features/auth/presentation/supabase_setup_screen.dart';
+import '../features/auth/presentation/firebase_setup_screen.dart';
 import '../features/dashboard/presentation/dashboard_screen.dart';
 import '../features/settings/presentation/categories_screen.dart';
 import '../features/settings/presentation/settings_screen.dart';
@@ -54,7 +54,7 @@ final routerProvider = Provider<GoRouter>((ref) {
     routes: [
       GoRoute(
         path: '/setup',
-        builder: (_, _) => const SupabaseSetupScreen(),
+        builder: (_, _) => const FirebaseSetupScreen(),
       ),
       GoRoute(
         path: '/login',

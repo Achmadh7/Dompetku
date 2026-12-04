@@ -6,7 +6,7 @@
   "display": "standalone",
   "background_color": "#F6F8F7",
   "theme_color": "#0F766E",
-  "description": "Pencatat pemasukan, pengeluaran, dan arus kas bulanan multi-dompet berbasis Supabase.",
+  "description": "Pencatat pemasukan, pengeluaran, dan arus kas bulanan multi-dompet berbasis Firebase.",
   "orientation": "portrait-primary",
   "prefer_related_applications": false,
   "icons": [

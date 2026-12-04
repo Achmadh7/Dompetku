@@ -52,7 +52,7 @@ class TransactionItem {
       categoryId: json['category_id'] as String?,
       type: TransactionType.fromDb(json['type'] as String?),
       amount: parseJsonDouble(json['amount']),
-      transactionDate: DateTime.parse(json['transaction_date'] as String),
+      transactionDate: parseJsonDate(json['transaction_date']) ?? DateTime.now(),
       note: json['note'] as String?,
       walletName: walletMap?['name'] as String?,
       destinationWalletName: destMap?['name'] as String?,

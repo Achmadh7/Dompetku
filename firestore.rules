@@ -1,0 +1,56 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isOwner(userId) {
+      return request.auth != null && request.auth.uid == userId;
+    }
+
+    match /users/{userId} {
+      allow read, write: if isOwner(userId);
+
+      match /wallets/{walletId} {
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId)
+          && request.resource.data.name is string
+          && request.resource.data.name.size() >= 1
+          && request.resource.data.name.size() <= 60
+          && request.resource.data.type in ['cash', 'bank', 'ewallet', 'savings', 'other']
+          && request.resource.data.initial_balance is number
+          && request.resource.data.current_balance is number
+          && request.resource.data.is_archived is bool;
+      }
+
+      match /categories/{categoryId} {
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId)
+          && request.resource.data.name is string
+          && request.resource.data.name.size() >= 1
+          && request.resource.data.name.size() <= 50
+          && request.resource.data.type in ['income', 'expense']
+          && request.resource.data.is_default is bool
+          && request.resource.data.is_archived is bool;
+      }
+
+      match /transactions/{transactionId} {
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId)
+          && request.resource.data.wallet_id is string
+          && request.resource.data.type in ['income', 'expense', 'transfer']
+          && request.resource.data.amount is number
+          && request.resource.data.amount > 0
+          && request.resource.data.transaction_date is timestamp
+          && (
+            (request.resource.data.type == 'transfer'
+              && request.resource.data.destination_wallet_id is string
+              && request.resource.data.destination_wallet_id != request.resource.data.wallet_id
+              && request.resource.data.category_id == null)
+            ||
+            (request.resource.data.type in ['income', 'expense']
+              && request.resource.data.destination_wallet_id == null
+              && request.resource.data.category_id is string)
+          );
+      }
+    }
+  }
+}

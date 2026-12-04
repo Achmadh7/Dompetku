@@ -38,7 +38,7 @@ void main() {
     );
   }
 
-  testWidgets('shows SupabaseSetupScreen when env defines are missing', (
+  testWidgets('shows FirebaseSetupScreen when config is unavailable', (
     tester,
   ) async {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
@@ -54,7 +54,7 @@ void main() {
     await tester.pumpWidget(buildApp(configured: false));
     await tester.pumpAndSettle();
 
-    expect(find.text('Konfigurasi Supabase belum diisi'), findsOneWidget);
+    expect(find.text('Konfigurasi Firebase belum diisi'), findsOneWidget);
     expect(find.text('Salin perintah'), findsOneWidget);
 
     await tester.ensureVisible(find.text('Salin perintah'));
