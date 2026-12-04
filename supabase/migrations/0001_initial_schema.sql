@@ -1,11 +1,3 @@
--- ============================================================================
--- Dompetku - Initial Supabase PostgreSQL Schema
--- Target: Full-Online Personal Multi-Wallet & Monthly Cashflow Tracker
--- ============================================================================
-
--- ----------------------------------------------------------------------------
--- 1. ENUM TYPES
--- ----------------------------------------------------------------------------
 DO $$
 BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'wallet_type') THEN
@@ -35,11 +27,6 @@ BEGIN
 END
 $$;
 
--- ----------------------------------------------------------------------------
--- 2. TABLES
--- ----------------------------------------------------------------------------
-
--- 2.1 User Profiles (1:1 with auth.users)
 CREATE TABLE IF NOT EXISTS public.profiles (
     id          UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
     email       TEXT,
@@ -53,7 +40,6 @@ CREATE TABLE IF NOT EXISTS public.profiles (
 
 COMMENT ON TABLE public.profiles IS 'Profil pengguna Dompetku yang terhubung 1:1 dengan auth.users.';
 
--- 2.2 Wallets (Multi-Dompet: Tunai, Bank, E-Wallet, Tabungan, Lainnya)
 CREATE TABLE IF NOT EXISTS public.wallets (
     id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id         UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
@@ -69,9 +55,8 @@ CREATE TABLE IF NOT EXISTS public.wallets (
     updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
-COMMENT ON TABLE public.wallets IS 'Sumber dana milik pengguna. Kolom current_balance dikelola otomatis oleh trigger database.';
+COMMENT ON TABLE public.wallets IS 'Sumber dana milik pengguna; current_balance dikelola otomatis oleh trigger.';
 
--- 2.3 Categories (Kategori Pemasukan & Pengeluaran per User)
 CREATE TABLE IF NOT EXISTS public.categories (
     id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id     UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
@@ -86,9 +71,10 @@ CREATE TABLE IF NOT EXISTS public.categories (
     updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
-COMMENT ON TABLE public.categories IS 'Kategori pemasukan dan pengeluaran milik pengguna (di-seed otomatis saat signup).';
+COMMENT ON TABLE public.categories IS 'Kategori pemasukan dan pengeluaran milik pengguna.';
 
--- 2.4 Transactions (Pemasukan, Pengeluaran, & Transfer Antar Dompet)
+-- Foreign keys use deferred NO ACTION so deleting wallets or categories with history fails
+-- directly, while full account deletion cascading from profiles still succeeds at commit.
 CREATE TABLE IF NOT EXISTS public.transactions (
     id                    UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id               UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
@@ -102,8 +88,7 @@ CREATE TABLE IF NOT EXISTS public.transactions (
     created_at            TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at            TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 
-    -- Transfer wajib memiliki dompet tujuan yang berbeda dan tanpa kategori.
-    -- Income & Expense wajib memiliki kategori dan tanpa dompet tujuan.
+    -- Transfers require a distinct destination wallet and no category; income/expense require a category.
     CONSTRAINT chk_transactions_shape CHECK (
         (
             type = 'transfer'
@@ -122,9 +107,6 @@ CREATE TABLE IF NOT EXISTS public.transactions (
 
 COMMENT ON TABLE public.transactions IS 'Catatan transaksi pemasukan, pengeluaran, dan transfer antar dompet.';
 
--- ----------------------------------------------------------------------------
--- 3. INDEXES
--- ----------------------------------------------------------------------------
 CREATE INDEX IF NOT EXISTS idx_wallets_user_active
     ON public.wallets (user_id, is_archived, sort_order, created_at);
 
@@ -152,11 +134,6 @@ CREATE INDEX IF NOT EXISTS idx_transactions_category_id
     ON public.transactions (category_id)
     WHERE category_id IS NOT NULL;
 
--- ----------------------------------------------------------------------------
--- 4. TRIGGERS & INTEGRITY FUNCTIONS
--- ----------------------------------------------------------------------------
-
--- 4.1 Auto-update updated_at timestamp
 CREATE OR REPLACE FUNCTION public.set_updated_at()
 RETURNS TRIGGER
 LANGUAGE plpgsql
@@ -192,7 +169,6 @@ CREATE TRIGGER trg_transactions_updated_at
     FOR EACH ROW
     EXECUTE FUNCTION public.set_updated_at();
 
--- 4.2 Protect wallets.current_balance from direct client tampering
 CREATE OR REPLACE FUNCTION public.guard_wallet_balance()
 RETURNS TRIGGER
 LANGUAGE plpgsql
@@ -208,8 +184,7 @@ BEGIN
         RAISE EXCEPTION 'Kepemilikan dompet tidak dapat dipindahkan';
     END IF;
 
-    -- Hanya izinkan perubahan langsung pada current_balance jika berasal dari
-    -- trigger sinkronisasi transaksi (dompetku.syncing_balance = 'true').
+    -- Allow direct current_balance writes only from the transaction sync trigger.
     IF COALESCE(current_setting('dompetku.syncing_balance', TRUE), 'false') <> 'true' THEN
         NEW.current_balance := OLD.current_balance + (NEW.initial_balance - OLD.initial_balance);
     END IF;
@@ -224,7 +199,6 @@ CREATE TRIGGER trg_wallets_guard_balance
     FOR EACH ROW
     EXECUTE FUNCTION public.guard_wallet_balance();
 
--- 4.3 Validate transaction ownership & category type consistency (Anti-IDOR)
 CREATE OR REPLACE FUNCTION public.validate_transaction_integrity()
 RETURNS TRIGGER
 LANGUAGE plpgsql
@@ -243,7 +217,6 @@ BEGIN
         RAISE EXCEPTION 'Kepemilikan transaksi tidak dapat dipindahkan';
     END IF;
 
-    -- Validasi dompet sumber
     SELECT w.user_id, w.is_archived
     INTO v_wallet_user_id, v_wallet_archived
     FROM public.wallets w
@@ -257,7 +230,6 @@ BEGIN
         RAISE EXCEPTION 'Tidak dapat mencatat transaksi ke dompet yang sudah diarsipkan';
     END IF;
 
-    -- Validasi dompet tujuan jika transfer
     IF NEW.destination_wallet_id IS NOT NULL THEN
         SELECT w.user_id, w.is_archived
         INTO v_dest_user_id, v_dest_archived
@@ -273,7 +245,6 @@ BEGIN
         END IF;
     END IF;
 
-    -- Validasi kategori jika income / expense
     IF NEW.category_id IS NOT NULL THEN
         SELECT c.user_id, c.type, c.is_archived
         INTO v_category_user_id, v_category_type, v_category_archived
@@ -303,7 +274,6 @@ CREATE TRIGGER trg_transactions_validate
     FOR EACH ROW
     EXECUTE FUNCTION public.validate_transaction_integrity();
 
--- 4.4 Atomic wallet balance synchronization on transaction INSERT/UPDATE/DELETE
 CREATE OR REPLACE FUNCTION public.apply_transaction_balance_delta(
     p_row        public.transactions,
     p_multiplier NUMERIC
@@ -339,8 +309,8 @@ LANGUAGE plpgsql
 SET search_path = public
 AS $$
 BEGIN
+    -- Skip balance recalculation when only note, category, or date changed.
     IF TG_OP = 'UPDATE' THEN
-        -- Lewati recalculation jika perubahan hanya pada note, category_id, atau tanggal
         IF OLD.type IS NOT DISTINCT FROM NEW.type
            AND OLD.amount = NEW.amount
            AND OLD.wallet_id = NEW.wallet_id
@@ -375,7 +345,7 @@ CREATE TRIGGER trg_transactions_sync_balance
     FOR EACH ROW
     EXECUTE FUNCTION public.sync_wallet_balance_on_transaction();
 
--- 4.5 Auto-provision profile, default wallet, & default Indonesian categories on Google Sign-In
+-- Provision profile, starter cash wallet, and default Indonesian categories on signup.
 CREATE OR REPLACE FUNCTION public.handle_new_user()
 RETURNS TRIGGER
 LANGUAGE plpgsql
@@ -400,31 +370,27 @@ BEGIN
     VALUES (NEW.id, NEW.email, NULLIF(trim(v_full_name), ''), v_avatar_url)
     ON CONFLICT (id) DO NOTHING;
 
-    -- Buat dompet awal 'Tunai' jika user belum memiliki dompet
     IF NOT EXISTS (SELECT 1 FROM public.wallets WHERE user_id = NEW.id) THEN
         INSERT INTO public.wallets (user_id, name, type, initial_balance, color_hex, icon_name, sort_order)
         VALUES (NEW.id, 'Tunai', 'cash', 0, '#0F766E', 'payments', 1);
     END IF;
 
-    -- Seed kategori default jika user belum memiliki kategori
     IF NOT EXISTS (SELECT 1 FROM public.categories WHERE user_id = NEW.id) THEN
         INSERT INTO public.categories (user_id, name, type, icon_name, color_hex, sort_order, is_default)
         VALUES
-            -- Kategori Pengeluaran
-            (NEW.id, 'Makan & Minum',    'expense', 'restaurant',     '#EA580C', 1, TRUE),
-            (NEW.id, 'Transportasi',     'expense', 'directions_car', '#0284C7', 2, TRUE),
-            (NEW.id, 'Belanja',          'expense', 'shopping_bag',   '#DB2777', 3, TRUE),
-            (NEW.id, 'Tagihan & Utilitas','expense','receipt_long',   '#7C3AED', 4, TRUE),
-            (NEW.id, 'Kesehatan',        'expense', 'medical_services','#DC2626',5, TRUE),
-            (NEW.id, 'Hiburan',          'expense', 'movie',          '#D97706', 6, TRUE),
-            (NEW.id, 'Lainnya',          'expense', 'more_horiz',     '#475569', 7, TRUE),
-            -- Kategori Pemasukan
-            (NEW.id, 'Gaji',             'income',  'work',           '#059669', 1, TRUE),
-            (NEW.id, 'Bonus & THR',      'income',  'card_giftcard',  '#10B981', 2, TRUE),
-            (NEW.id, 'Bisnis & Sampingan','income', 'storefront',     '#0D9488', 3, TRUE),
-            (NEW.id, 'Investasi',        'income',  'trending_up',    '#2563EB', 4, TRUE),
-            (NEW.id, 'Hadiah',           'income',  'redeem',         '#EC4899', 5, TRUE),
-            (NEW.id, 'Lainnya',          'income',  'more_horiz',     '#475569', 6, TRUE);
+            (NEW.id, 'Makan & Minum',     'expense', 'restaurant',       '#EA580C', 1, TRUE),
+            (NEW.id, 'Transportasi',      'expense', 'directions_car',   '#0284C7', 2, TRUE),
+            (NEW.id, 'Belanja',           'expense', 'shopping_bag',     '#DB2777', 3, TRUE),
+            (NEW.id, 'Tagihan & Utilitas','expense', 'receipt_long',     '#7C3AED', 4, TRUE),
+            (NEW.id, 'Kesehatan',         'expense', 'medical_services', '#DC2626', 5, TRUE),
+            (NEW.id, 'Hiburan',           'expense', 'movie',            '#D97706', 6, TRUE),
+            (NEW.id, 'Lainnya',           'expense', 'more_horiz',       '#475569', 7, TRUE),
+            (NEW.id, 'Gaji',              'income',  'work',             '#059669', 1, TRUE),
+            (NEW.id, 'Bonus & THR',       'income',  'card_giftcard',    '#10B981', 2, TRUE),
+            (NEW.id, 'Bisnis & Sampingan','income',  'storefront',       '#0D9488', 3, TRUE),
+            (NEW.id, 'Investasi',         'income',  'trending_up',      '#2563EB', 4, TRUE),
+            (NEW.id, 'Hadiah',            'income',  'redeem',           '#EC4899', 5, TRUE),
+            (NEW.id, 'Lainnya',           'income',  'more_horiz',       '#475569', 6, TRUE);
     END IF;
 
     RETURN NEW;
@@ -437,15 +403,11 @@ CREATE TRIGGER on_auth_user_created
     FOR EACH ROW
     EXECUTE FUNCTION public.handle_new_user();
 
--- ----------------------------------------------------------------------------
--- 5. ROW LEVEL SECURITY (RLS)
--- ----------------------------------------------------------------------------
 ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.wallets ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.categories ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.transactions ENABLE ROW LEVEL SECURITY;
 
--- Profiles Policies
 DROP POLICY IF EXISTS "profiles_select_own" ON public.profiles;
 CREATE POLICY "profiles_select_own"
     ON public.profiles FOR SELECT
@@ -459,7 +421,6 @@ CREATE POLICY "profiles_update_own"
     USING (auth.uid() = id)
     WITH CHECK (auth.uid() = id);
 
--- Wallets Policies
 DROP POLICY IF EXISTS "wallets_select_own" ON public.wallets;
 CREATE POLICY "wallets_select_own"
     ON public.wallets FOR SELECT
@@ -485,7 +446,6 @@ CREATE POLICY "wallets_delete_own"
     TO authenticated
     USING (auth.uid() = user_id);
 
--- Categories Policies
 DROP POLICY IF EXISTS "categories_select_own" ON public.categories;
 CREATE POLICY "categories_select_own"
     ON public.categories FOR SELECT
@@ -511,7 +471,7 @@ CREATE POLICY "categories_delete_own"
     TO authenticated
     USING (auth.uid() = user_id);
 
--- Transactions Policies (with Anti-IDOR FK checks)
+-- Enforce caller ownership on referenced wallets and categories (anti-IDOR).
 DROP POLICY IF EXISTS "transactions_select_own" ON public.transactions;
 CREATE POLICY "transactions_select_own"
     ON public.transactions FOR SELECT
@@ -577,11 +537,6 @@ CREATE POLICY "transactions_delete_own"
     TO authenticated
     USING (auth.uid() = user_id);
 
--- ----------------------------------------------------------------------------
--- 6. ANALYTICS RPC FUNCTIONS (SECURITY INVOKER — Respects RLS)
--- ----------------------------------------------------------------------------
-
--- 6.1 Ringkasan Bulanan + Perbandingan Bulan Sebelumnya + Total Saldo Aktif
 CREATE OR REPLACE FUNCTION public.get_monthly_summary(
     p_year     INT,
     p_month    INT,
@@ -660,7 +615,6 @@ $$;
 REVOKE ALL ON FUNCTION public.get_monthly_summary(INT, INT, TEXT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.get_monthly_summary(INT, INT, TEXT) TO authenticated, service_role;
 
--- 6.2 Tren Arus Kas Beberapa Bulan Terakhir (Default 6 Bulan)
 CREATE OR REPLACE FUNCTION public.get_monthly_cashflow_trend(
     p_months    INT  DEFAULT 6,
     p_end_year  INT  DEFAULT EXTRACT(YEAR FROM (NOW() AT TIME ZONE 'Asia/Jakarta'))::INT,
@@ -737,7 +691,6 @@ $$;
 REVOKE ALL ON FUNCTION public.get_monthly_cashflow_trend(INT, INT, INT, TEXT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.get_monthly_cashflow_trend(INT, INT, INT, TEXT) TO authenticated, service_role;
 
--- 6.3 Breakdown Kategori Bulanan (Donut Chart & Peringkat)
 CREATE OR REPLACE FUNCTION public.get_monthly_category_breakdown(
     p_year     INT,
     p_month    INT,
@@ -811,9 +764,6 @@ $$;
 REVOKE ALL ON FUNCTION public.get_monthly_category_breakdown(INT, INT, public.category_type, TEXT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.get_monthly_category_breakdown(INT, INT, public.category_type, TEXT) TO authenticated, service_role;
 
--- ----------------------------------------------------------------------------
--- 7. REALTIME PUBLICATION (Idempotent)
--- ----------------------------------------------------------------------------
 DO $$
 BEGIN
     IF EXISTS (SELECT 1 FROM pg_publication WHERE pubname = 'supabase_realtime') THEN
@@ -834,9 +784,6 @@ BEGIN
 END
 $$;
 
--- ----------------------------------------------------------------------------
--- 8. TABLE & SCHEMA GRANTS (Least-Privilege for PostgREST Data API)
--- ----------------------------------------------------------------------------
 GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
 
 REVOKE ALL ON TABLE

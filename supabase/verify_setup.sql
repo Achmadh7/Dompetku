@@ -1,13 +1,13 @@
--- Read-only checks to run in Supabase SQL Editor after 0001_initial_schema.sql.
+-- Read-only checks for Supabase SQL Editor after running 0001_initial_schema.sql.
 
--- 1. Verify tables exist and RLS is enabled (expect 4 rows with rowsecurity = true).
+-- Tables and RLS status (expect 4 rows with rowsecurity = true).
 SELECT tablename, rowsecurity
 FROM pg_tables
 WHERE schemaname = 'public'
   AND tablename IN ('profiles', 'wallets', 'categories', 'transactions')
 ORDER BY tablename;
 
--- 2. Verify custom enum types exist (expect 3 rows).
+-- Custom enums (expect 3 rows).
 SELECT t.typname AS enum_name,
        string_agg(e.enumlabel, ', ' ORDER BY e.enumsortorder) AS values
 FROM pg_type t
@@ -18,7 +18,7 @@ WHERE n.nspname = 'public'
 GROUP BY t.typname
 ORDER BY t.typname;
 
--- 3. Verify triggers exist on public tables and auth.users (expect 8 rows).
+-- Triggers on public tables and auth.users (expect 8 rows).
 SELECT n.nspname AS schema_name,
        c.relname AS table_name,
        t.tgname AS trigger_name
@@ -32,7 +32,7 @@ WHERE NOT t.tgisinternal
   )
 ORDER BY n.nspname, c.relname, t.tgname;
 
--- 4. Verify analytics RPC functions exist (expect 3 rows).
+-- Analytics RPC functions (expect 3 rows).
 SELECT p.proname AS function_name,
        pg_get_function_identity_arguments(p.oid) AS arguments
 FROM pg_proc p
@@ -45,7 +45,7 @@ WHERE n.nspname = 'public'
   )
 ORDER BY p.proname;
 
--- 5. Verify Realtime publication includes wallets and transactions (expect 2 rows).
+-- Realtime publication tables (expect 2 rows).
 SELECT schemaname, tablename
 FROM pg_publication_tables
 WHERE pubname = 'supabase_realtime'

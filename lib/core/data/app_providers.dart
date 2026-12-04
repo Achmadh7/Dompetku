@@ -82,38 +82,24 @@ class SelectedMonthNotifier extends Notifier<MonthPeriod> {
   void previousMonth() => state = state.previous;
   void nextMonth() => state = state.next;
   void resetToCurrent() => state = MonthPeriod.current();
-  void setPeriod(MonthPeriod period) => state = period;
 }
 
 final selectedMonthProvider = NotifierProvider<SelectedMonthNotifier, MonthPeriod>(
   SelectedMonthNotifier.new,
 );
 
-class IncludeArchivedWalletsNotifier extends Notifier<bool> {
+class BoolToggleNotifier extends Notifier<bool> {
   @override
   bool build() => false;
 
   void toggle() => state = !state;
-  void set(bool value) => state = value;
 }
 
 final includeArchivedWalletsProvider =
-    NotifierProvider<IncludeArchivedWalletsNotifier, bool>(
-  IncludeArchivedWalletsNotifier.new,
-);
-
-class IncludeArchivedCategoriesNotifier extends Notifier<bool> {
-  @override
-  bool build() => false;
-
-  void toggle() => state = !state;
-  void set(bool value) => state = value;
-}
+    NotifierProvider<BoolToggleNotifier, bool>(BoolToggleNotifier.new);
 
 final includeArchivedCategoriesProvider =
-    NotifierProvider<IncludeArchivedCategoriesNotifier, bool>(
-  IncludeArchivedCategoriesNotifier.new,
-);
+    NotifierProvider<BoolToggleNotifier, bool>(BoolToggleNotifier.new);
 
 class AnalyticsCategoryTypeNotifier extends Notifier<CategoryType> {
   @override

@@ -118,7 +118,6 @@ void main() {
     await tester.tap(find.text('Simpan transaksi'));
     await tester.pumpAndSettle();
 
-    // Initial income 5.000.000, initial expense 100.000 -> total expense now 150.000.
     expect(find.text('Rp 150.000'), findsOneWidget);
 
     // Let the SnackBar dismiss before opening the next bottom sheet.
@@ -139,7 +138,6 @@ void main() {
     await tester.tap(find.text('Simpan transaksi'));
     await tester.pumpAndSettle();
 
-    // Navigate back to Beranda: total expense remains Rp 150.000 and Tunai becomes Rp 175.000.
     await tester.tap(find.text('Beranda'));
     await tester.pumpAndSettle();
     expect(find.text('Rp 150.000'), findsOneWidget);

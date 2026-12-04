@@ -1,35 +1,35 @@
 # Dompetku
 
-Aplikasi pencatat pemasukan, pengeluaran, dan arus kas bulanan pribadi multi-dompet berbasis **Flutter (Material 3)**, **PWA untuk iOS & Desktop**, dan **Supabase** (*full online*).
+Aplikasi pencatat pemasukan, pengeluaran, dan arus kas bulanan multi-dompet berbasis Flutter (Material 3), Web PWA untuk iOS dan desktop, serta Supabase sebagai backend online.
 
-## Fitur Utama
+## Fitur utama
 
-- **Autentikasi Google Sign-In:** Login OAuth 2.0 PKCE lewat Supabase Auth dengan pembuatan profil, dompet awal `Tunai`, dan 13 kategori default secara otomatis saat masuk pertama kali.
-- **Multi-Dompet & Transfer Antar Dompet:** Kelola sumber dana (`Tunai`, `Bank`, `E-Wallet`, `Tabungan`, `Lainnya`) serta catat transfer antar dompet tanpa memengaruhi total pemasukan atau pengeluaran bulanan.
-- **Ringkasan & Riwayat Bulanan:** Pemilih periode bulan, kartu arus kas bersih, strip dompet aktif, filter dompet/tipe, pencarian catatan, serta pengelompokan transaksi per tanggal.
-- **Analitik Bulanan:** Perbandingan persentase terhadap bulan sebelumnya, grafik batang tren 6 bulan (`fl_chart`), dan grafik proporsi kategori dengan rincian transaksi per kategori.
-- **UI/UX Material 3 & Kesiapan PWA iOS:** Tata letak adaptif 3 breakpoint (mobile, tablet, desktop), mode terang dan gelap, serta konfigurasi Safari iOS (*Add to Home Screen*, `viewport-fit=cover`, dan pencegahan auto-zoom input).
+- Autentikasi Google Sign-In memakai OAuth 2.0 PKCE lewat Supabase Auth. Saat pertama kali masuk, akun otomatis dibuatkan profil, dompet awal `Tunai`, dan 13 kategori default.
+- Pengelolaan multi-dompet (`Tunai`, `Bank`, `E-Wallet`, `Tabungan`, `Lainnya`) beserta transfer antar dompet tanpa memengaruhi total pemasukan atau pengeluaran bulanan.
+- Ringkasan arus kas bulanan dengan pemilih periode, strip dompet aktif, filter dompet dan tipe, pencarian catatan, serta riwayat transaksi per tanggal.
+- Grafik analitik bulanan berupa perbandingan persentase terhadap bulan sebelumnya, grafik batang tren 6 bulan (`fl_chart`), dan proporsi per kategori beserta daftar transaksi per kategori.
+- Tampilan Material 3 adaptif (mobile, tablet, desktop) dalam mode terang dan gelap, lengkap dengan pengaturan Safari iOS (`Add to Home Screen`, `viewport-fit=cover`, dan pencegahan auto-zoom pada input).
 
-## Struktur Repositori
+## Struktur repositori
 
-- [`docs/PRD.md`](docs/PRD.md): Dokumen kebutuhan produk dan arsitektur sistem.
-- [`supabase/migrations/0001_initial_schema.sql`](supabase/migrations/0001_initial_schema.sql): Skema PostgreSQL, Row Level Security (RLS), trigger saldo atomik, dan fungsi RPC analitik.
-- [`supabase/verify_setup.sql`](supabase/verify_setup.sql): Query pengecekan skema di Supabase SQL Editor.
-- [`supabase/README.md`](supabase/README.md): Panduan setup Supabase dan Google OAuth.
-- [`lib/`](lib/): Kode sumber Flutter berbasis fitur.
-- [`web/`](web/): Konfigurasi PWA (`index.html`, `manifest.json`, dan ikon).
-- [`test/`](test/): Pengujian unit dan widget.
+- [`docs/PRD.md`](docs/PRD.md) berisi dokumen kebutuhan produk dan arsitektur sistem.
+- [`supabase/migrations/0001_initial_schema.sql`](supabase/migrations/0001_initial_schema.sql) berisi skema PostgreSQL, Row Level Security (RLS), trigger saldo, dan fungsi RPC analitik.
+- [`supabase/verify_setup.sql`](supabase/verify_setup.sql) berisi query pengecekan skema di Supabase SQL Editor.
+- [`supabase/README.md`](supabase/README.md) berisi panduan setup Supabase dan Google OAuth.
+- [`lib/`](lib/) berisi kode sumber Flutter berbasis fitur.
+- [`web/`](web/) berisi berkas konfigurasi PWA (`index.html`, `manifest.json`, dan ikon).
+- [`test/`](test/) berisi pengujian unit dan widget.
 
-## Cara Menjalankan Secara Lokal
+## Cara menjalankan secara lokal
 
 1. Siapkan backend Supabase dan Google Sign-In mengikuti panduan di [`supabase/README.md`](supabase/README.md).
 2. Salin [`dart_defines.example.json`](dart_defines.example.json) menjadi `dart_defines.json`, lalu isi `SUPABASE_URL` dan `SUPABASE_ANON_KEY` (publishable key) dari proyek Supabase Anda.
-3. Jalankan di Chrome (port `8080`):
+3. Jalankan aplikasi di Chrome pada port `8080`:
    ```powershell
    flutter pub get
    flutter run -d chrome --web-port=8080 --dart-define-from-file=dart_defines.json
    ```
-4. Untuk build produksi Web PWA:
+4. Untuk membuat build produksi Web PWA:
    ```powershell
    flutter build web --release --dart-define-from-file=dart_defines.json
    ```
