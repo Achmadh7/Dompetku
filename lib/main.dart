@@ -1,3 +1,4 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
@@ -15,6 +16,9 @@ Future<void> main() async {
   if (FirebaseConfig.isConfigured && Firebase.apps.isEmpty) {
     await Firebase.initializeApp(options: FirebaseConfig.currentPlatform);
     if (kIsWeb) {
+      FirebaseFirestore.instance.settings = const Settings(
+        webExperimentalAutoDetectLongPolling: true,
+      );
       try {
         await FirebaseAuth.instance.getRedirectResult();
       } catch (_) {

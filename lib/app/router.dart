@@ -37,9 +37,10 @@ final routerProvider = Provider<GoRouter>((ref) {
         return '/login';
       }
 
-      final authState = ref.read(authUserProvider);
-      final user =
-          authState.asData?.value ?? ref.read(authRepositoryProvider).currentUser;
+      // Always treat authRepository.currentUser as authoritative so stale cached
+      // StreamProvider values cannot block immediate logout/login redirects.
+      ref.read(authUserProvider);
+      final user = ref.read(authRepositoryProvider).currentUser;
 
       if (user == null) {
         return location == '/login' ? null : '/login';

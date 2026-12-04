@@ -9,8 +9,12 @@ import 'package:dompetku/features/transactions/domain/transaction_item.dart';
 import 'package:dompetku/features/wallets/domain/wallet.dart';
 
 class FakeAuthRepository implements AuthRepository {
-  FakeAuthRepository({AppUserProfile? initialUser}) : _current = initialUser;
+  FakeAuthRepository({
+    AppUserProfile? initialUser,
+    this.emitStreamEvents = true,
+  }) : _current = initialUser;
 
+  final bool emitStreamEvents;
   final StreamController<AppUserProfile?> _controller =
       StreamController<AppUserProfile?>.broadcast();
   AppUserProfile? _current;
@@ -28,13 +32,17 @@ class FakeAuthRepository implements AuthRepository {
       email: 'rina@dompetku.id',
       fullName: 'Rina Pratama',
     );
-    _controller.add(_current);
+    if (emitStreamEvents) {
+      _controller.add(_current);
+    }
   }
 
   @override
   Future<void> signOut() async {
     _current = null;
-    _controller.add(null);
+    if (emitStreamEvents) {
+      _controller.add(null);
+    }
   }
 
   void dispose() {

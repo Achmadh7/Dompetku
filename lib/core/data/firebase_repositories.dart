@@ -188,48 +188,33 @@ DompetkuException _mapError(Object error) {
   );
 }
 
-class FirebaseAuthRepository implements AuthRepository {
-  FirebaseAuthRepository(this._auth, this._firestore);
+class FirestoreUserSeeder {
+  FirestoreUserSeeder(this._auth, this._firestore);
 
   final FirebaseAuth _auth;
   final FirebaseFirestore _firestore;
   final Set<String> _seededUids = <String>{};
-  final Map<String, Future<void>> _inFlightSeeds = <String, Future<void>>{};
-  Future<void>? _googleInitFuture;
+  final Map<String, Future<void>> _inFlight = <String, Future<void>>{};
 
-  @override
-  AppUserProfile? get currentUser => _mapUser(_auth.currentUser);
+  String get currentUserId => _requireUserId(_auth);
 
-  @override
-  Stream<AppUserProfile?> watchAuthState() {
-    return _auth.authStateChanges().asyncMap((user) async {
-      if (user == null) return null;
-      try {
-        await _ensureUserSeeded(user);
-      } catch (_) {
-        // Keep cached auth user active if seeding fails transiently on startup.
-      }
-      return _mapUser(user);
-    });
-  }
-
-  Future<void> _ensureGoogleInitialized() {
-    return _googleInitFuture ??= GoogleSignIn.instance.initialize(
-      serverClientId: FirebaseConfig.googleWebClientId,
-    );
-  }
-
-  Future<void> _ensureUserSeeded(User user) {
-    if (_seededUids.contains(user.uid)) {
-      return Future<void>.value();
+  Future<String> ensureSeeded() async {
+    final user = _auth.currentUser;
+    if (user == null) {
+      throw const DompetkuException(
+        'Sesi login tidak ditemukan. Silakan masuk ulang.',
+      );
     }
-    return _inFlightSeeds.putIfAbsent(
-      user.uid,
-      () => _seedUser(user).whenComplete(() => _inFlightSeeds.remove(user.uid)),
-    );
+    if (!_seededUids.contains(user.uid)) {
+      await _inFlight.putIfAbsent(
+        user.uid,
+        () => _seed(user).whenComplete(() => _inFlight.remove(user.uid)),
+      );
+    }
+    return user.uid;
   }
 
-  Future<void> _seedUser(User user) async {
+  Future<void> _seed(User user) async {
     final userRef = _firestore.collection('users').doc(user.uid);
     final profileSnap = await userRef.get();
     final alreadySeeded =
@@ -239,14 +224,12 @@ class FirebaseAuthRepository implements AuthRepository {
       return;
     }
 
-    final existingWallets = await _walletsRef(
-      _firestore,
-      user.uid,
-    ).limit(1).get();
-    final existingCategories = await _categoriesRef(
-      _firestore,
-      user.uid,
-    ).limit(1).get();
+    final checks = await Future.wait([
+      _walletsRef(_firestore, user.uid).limit(1).get(),
+      _categoriesRef(_firestore, user.uid).limit(1).get(),
+    ]);
+    final existingWallets = checks[0];
+    final existingCategories = checks[1];
 
     final batch = _firestore.batch();
     final trimmedName = user.displayName?.trim() ?? '';
@@ -303,6 +286,44 @@ class FirebaseAuthRepository implements AuthRepository {
     await batch.commit();
     _seededUids.add(user.uid);
   }
+}
+
+class FirebaseAuthRepository implements AuthRepository {
+  FirebaseAuthRepository(this._auth, this._seeder) {
+    _authSub = _auth.authStateChanges().listen((user) {
+      _emit(_mapUser(user));
+    });
+  }
+
+  final FirebaseAuth _auth;
+  final FirestoreUserSeeder _seeder;
+  final StreamController<AppUserProfile?> _authController =
+      StreamController<AppUserProfile?>.broadcast();
+  late final StreamSubscription<User?> _authSub;
+  Future<void>? _googleInitFuture;
+
+  void _emit(AppUserProfile? profile) {
+    if (!_authController.isClosed) {
+      _authController.add(profile);
+    }
+  }
+
+  void dispose() {
+    unawaited(_authSub.cancel());
+    unawaited(_authController.close());
+  }
+
+  @override
+  AppUserProfile? get currentUser => _mapUser(_auth.currentUser);
+
+  @override
+  Stream<AppUserProfile?> watchAuthState() => _authController.stream;
+
+  Future<void> _ensureGoogleInitialized() {
+    return _googleInitFuture ??= GoogleSignIn.instance.initialize(
+      serverClientId: FirebaseConfig.googleWebClientId,
+    );
+  }
 
   @override
   Future<void> signInWithGoogle() async {
@@ -316,8 +337,9 @@ class FirebaseAuthRepository implements AuthRepository {
         }
         final credential = await _auth.signInWithPopup(provider);
         if (credential.user != null) {
-          await _ensureUserSeeded(credential.user!);
+          unawaited(_seeder.ensureSeeded().catchError((_) => ''));
         }
+        _emit(currentUser);
         return;
       }
 
@@ -340,8 +362,9 @@ class FirebaseAuthRepository implements AuthRepository {
         GoogleAuthProvider.credential(idToken: idToken),
       );
       if (credential.user != null) {
-        await _ensureUserSeeded(credential.user!);
+        unawaited(_seeder.ensureSeeded().catchError((_) => ''));
       }
+      _emit(currentUser);
     } catch (error) {
       throw _mapError(error);
     }
@@ -359,6 +382,7 @@ class FirebaseAuthRepository implements AuthRepository {
         }
       }
       await _auth.signOut();
+      _emit(null);
     } catch (error) {
       throw _mapError(error);
     }
@@ -366,15 +390,15 @@ class FirebaseAuthRepository implements AuthRepository {
 }
 
 class FirestoreWalletRepository implements WalletRepository {
-  FirestoreWalletRepository(this._auth, this._firestore);
+  FirestoreWalletRepository(this._firestore, this._seeder);
 
-  final FirebaseAuth _auth;
   final FirebaseFirestore _firestore;
+  final FirestoreUserSeeder _seeder;
 
   @override
   Future<List<Wallet>> fetchWallets({bool includeArchived = false}) async {
     try {
-      final userId = _requireUserId(_auth);
+      final userId = await _seeder.ensureSeeded();
       final snapshot = await _walletsRef(_firestore, userId).get();
       final items = snapshot.docs
           .map((doc) => Wallet.fromJson(_normalizeWalletData(doc, userId)))
@@ -401,7 +425,7 @@ class FirestoreWalletRepository implements WalletRepository {
   @override
   Future<Wallet> createWallet(WalletInput input) async {
     try {
-      final userId = _requireUserId(_auth);
+      final userId = _seeder.currentUserId;
       final name = input.name.trim();
       final docRef = _walletsRef(_firestore, userId).doc();
       await docRef.set({
@@ -427,7 +451,7 @@ class FirestoreWalletRepository implements WalletRepository {
   @override
   Future<Wallet> updateWallet(String id, WalletInput input) async {
     try {
-      final userId = _requireUserId(_auth);
+      final userId = _seeder.currentUserId;
       final docRef = _walletsRef(_firestore, userId).doc(id);
       final name = input.name.trim();
 
@@ -475,7 +499,7 @@ class FirestoreWalletRepository implements WalletRepository {
   @override
   Future<void> setWalletArchived(String id, bool isArchived) async {
     try {
-      final userId = _requireUserId(_auth);
+      final userId = _seeder.currentUserId;
       await _walletsRef(_firestore, userId).doc(id).update({
         'is_archived': isArchived,
         'updated_at': FieldValue.serverTimestamp(),
@@ -487,10 +511,10 @@ class FirestoreWalletRepository implements WalletRepository {
 }
 
 class FirestoreCategoryRepository implements CategoryRepository {
-  FirestoreCategoryRepository(this._auth, this._firestore);
+  FirestoreCategoryRepository(this._firestore, this._seeder);
 
-  final FirebaseAuth _auth;
   final FirebaseFirestore _firestore;
+  final FirestoreUserSeeder _seeder;
 
   Future<void> _ensureUniqueActiveName(
     String userId,
@@ -520,7 +544,7 @@ class FirestoreCategoryRepository implements CategoryRepository {
     bool includeArchived = false,
   }) async {
     try {
-      final userId = _requireUserId(_auth);
+      final userId = await _seeder.ensureSeeded();
       final snapshot = await _categoriesRef(_firestore, userId).get();
       final items = snapshot.docs
           .map(
@@ -549,7 +573,7 @@ class FirestoreCategoryRepository implements CategoryRepository {
   @override
   Future<domain.Category> createCategory(CategoryInput input) async {
     try {
-      final userId = _requireUserId(_auth);
+      final userId = _seeder.currentUserId;
       final name = input.name.trim();
       await _ensureUniqueActiveName(userId, name, input.type);
 
@@ -576,7 +600,7 @@ class FirestoreCategoryRepository implements CategoryRepository {
   @override
   Future<domain.Category> updateCategory(String id, CategoryInput input) async {
     try {
-      final userId = _requireUserId(_auth);
+      final userId = _seeder.currentUserId;
       final name = input.name.trim();
       final docRef = _categoriesRef(_firestore, userId).doc(id);
       final snap = await docRef.get();
@@ -611,7 +635,7 @@ class FirestoreCategoryRepository implements CategoryRepository {
   @override
   Future<void> setCategoryArchived(String id, bool isArchived) async {
     try {
-      final userId = _requireUserId(_auth);
+      final userId = _seeder.currentUserId;
       final docRef = _categoriesRef(_firestore, userId).doc(id);
       if (!isArchived) {
         final snap = await docRef.get();
@@ -636,10 +660,10 @@ class FirestoreCategoryRepository implements CategoryRepository {
 }
 
 class FirestoreTransactionRepository implements TransactionRepository {
-  FirestoreTransactionRepository(this._auth, this._firestore);
+  FirestoreTransactionRepository(this._firestore, this._seeder);
 
-  final FirebaseAuth _auth;
   final FirebaseFirestore _firestore;
+  final FirestoreUserSeeder _seeder;
 
   void _validateInputShape(TransactionInput input) {
     if (input.amount <= 0) {
@@ -687,7 +711,7 @@ class FirestoreTransactionRepository implements TransactionRepository {
     MonthPeriod period,
   ) async {
     try {
-      final userId = _requireUserId(_auth);
+      final userId = await _seeder.ensureSeeded();
       final startUtc = Timestamp.fromDate(period.startLocal.toUtc());
       final endUtc = Timestamp.fromDate(period.endExclusiveLocal.toUtc());
 
@@ -739,7 +763,7 @@ class FirestoreTransactionRepository implements TransactionRepository {
   Future<TransactionItem> createTransaction(TransactionInput input) async {
     try {
       _validateInputShape(input);
-      final userId = _requireUserId(_auth);
+      final userId = _seeder.currentUserId;
       final trimmedNote = input.note?.trim();
       final noteValue = (trimmedNote == null || trimmedNote.isEmpty)
           ? null
@@ -869,7 +893,7 @@ class FirestoreTransactionRepository implements TransactionRepository {
   ) async {
     try {
       _validateInputShape(input);
-      final userId = _requireUserId(_auth);
+      final userId = _seeder.currentUserId;
       final trimmedNote = input.note?.trim();
       final noteValue = (trimmedNote == null || trimmedNote.isEmpty)
           ? null
@@ -1021,7 +1045,7 @@ class FirestoreTransactionRepository implements TransactionRepository {
   @override
   Future<void> deleteTransaction(String id) async {
     try {
-      final userId = _requireUserId(_auth);
+      final userId = _seeder.currentUserId;
       final txRef = _transactionsRef(_firestore, userId).doc(id);
       await _firestore.runTransaction((tx) async {
         final snap = await tx.get(txRef);
@@ -1073,10 +1097,10 @@ class FirestoreTransactionRepository implements TransactionRepository {
 }
 
 class FirestoreAnalyticsRepository implements AnalyticsRepository {
-  FirestoreAnalyticsRepository(this._auth, this._firestore);
+  FirestoreAnalyticsRepository(this._firestore, this._seeder);
 
-  final FirebaseAuth _auth;
   final FirebaseFirestore _firestore;
+  final FirestoreUserSeeder _seeder;
 
   Future<List<TransactionItem>> _fetchTransactionsInRange(
     String userId,
@@ -1109,7 +1133,7 @@ class FirestoreAnalyticsRepository implements AnalyticsRepository {
   @override
   Future<MonthlySummary> fetchMonthlySummary(MonthPeriod period) async {
     try {
-      final userId = _requireUserId(_auth);
+      final userId = await _seeder.ensureSeeded();
       final results = await Future.wait([
         _walletsRef(_firestore, userId).get(),
         _fetchTransactionsInRange(
@@ -1142,7 +1166,7 @@ class FirestoreAnalyticsRepository implements AnalyticsRepository {
     int months = 6,
   }) async {
     try {
-      final userId = _requireUserId(_auth);
+      final userId = await _seeder.ensureSeeded();
       var oldestPeriod = endPeriod;
       for (int i = 1; i < months; i++) {
         oldestPeriod = oldestPeriod.previous;
@@ -1170,7 +1194,7 @@ class FirestoreAnalyticsRepository implements AnalyticsRepository {
     domain.CategoryType type,
   ) async {
     try {
-      final userId = _requireUserId(_auth);
+      final userId = await _seeder.ensureSeeded();
       final results = await Future.wait([
         _categoriesRef(_firestore, userId).get(),
         _fetchTransactionsInRange(

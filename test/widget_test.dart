@@ -264,4 +264,32 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Pasang di Layar Utama iPhone'), findsOneWidget);
   });
+
+  testWidgets(
+    'navigates immediately on login and logout even without stream emissions',
+    (tester) async {
+      final auth = FakeAuthRepository(emitStreamEvents: false);
+      addTearDown(auth.dispose);
+
+      await tester.pumpWidget(buildApp(configured: true, authRepo: auth));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Masuk dengan Google'), findsOneWidget);
+
+      await tester.tap(find.text('Masuk dengan Google'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Dompet Aktif'), findsOneWidget);
+
+      await tester.tap(find.text('Pengaturan'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Keluar dari akun'));
+      await tester.tap(find.text('Keluar dari akun'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Keluar'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Masuk dengan Google'), findsOneWidget);
+    },
+  );
 }

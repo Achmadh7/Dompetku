@@ -34,6 +34,10 @@ class SettingsScreen extends ConsumerWidget {
 
     try {
       await ref.read(authRepositoryProvider).signOut();
+      if (!context.mounted) return;
+      invalidateAllFromWidget(ref);
+      ref.invalidate(authUserProvider);
+      context.go('/login');
     } on DompetkuException catch (error) {
       if (!context.mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(

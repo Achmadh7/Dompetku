@@ -6,7 +6,7 @@ class FirebaseConfig {
 
   static const String projectId = 'dompetku-12ce8';
   static const String defaultAuthDomain = 'dompetku-12ce8.firebaseapp.com';
-  static const String hostingDomain = 'dompetku-12ce8.web.app';
+  static const String hostingDomain = 'dompetkuu.web.app';
   static const String googleWebClientId =
       '559470633531-ugc727cnemk948ec2kesqlf9fj1b9570.apps.googleusercontent.com';
 

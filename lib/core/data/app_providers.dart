@@ -28,36 +28,50 @@ final firestoreProvider = Provider<FirebaseFirestore?>((ref) {
   return FirebaseFirestore.instance;
 });
 
-T _buildFirebaseRepo<T>(
-  Ref ref,
-  T Function(FirebaseAuth auth, FirebaseFirestore firestore) factory,
-) {
+final _userSeederProvider = Provider<FirestoreUserSeeder>((ref) {
   final auth = ref.watch(firebaseAuthProvider);
   final firestore = ref.watch(firestoreProvider);
   if (auth == null || firestore == null) {
     throw StateError('Firebase belum diinisialisasi.');
   }
-  return factory(auth, firestore);
-}
-
-final authRepositoryProvider = Provider<AuthRepository>((ref) {
-  return _buildFirebaseRepo(ref, FirebaseAuthRepository.new);
+  return FirestoreUserSeeder(auth, firestore);
 });
 
+final authRepositoryProvider = Provider<AuthRepository>((ref) {
+  final auth = ref.watch(firebaseAuthProvider);
+  if (auth == null) {
+    throw StateError('Firebase belum diinisialisasi.');
+  }
+  final repo = FirebaseAuthRepository(auth, ref.watch(_userSeederProvider));
+  ref.onDispose(repo.dispose);
+  return repo;
+});
+
+T _buildFirestoreRepo<T>(
+  Ref ref,
+  T Function(FirebaseFirestore firestore, FirestoreUserSeeder seeder) factory,
+) {
+  final firestore = ref.watch(firestoreProvider);
+  if (firestore == null) {
+    throw StateError('Firebase belum diinisialisasi.');
+  }
+  return factory(firestore, ref.watch(_userSeederProvider));
+}
+
 final walletRepositoryProvider = Provider<WalletRepository>((ref) {
-  return _buildFirebaseRepo(ref, FirestoreWalletRepository.new);
+  return _buildFirestoreRepo(ref, FirestoreWalletRepository.new);
 });
 
 final categoryRepositoryProvider = Provider<CategoryRepository>((ref) {
-  return _buildFirebaseRepo(ref, FirestoreCategoryRepository.new);
+  return _buildFirestoreRepo(ref, FirestoreCategoryRepository.new);
 });
 
 final transactionRepositoryProvider = Provider<TransactionRepository>((ref) {
-  return _buildFirebaseRepo(ref, FirestoreTransactionRepository.new);
+  return _buildFirestoreRepo(ref, FirestoreTransactionRepository.new);
 });
 
 final analyticsRepositoryProvider = Provider<AnalyticsRepository>((ref) {
-  return _buildFirebaseRepo(ref, FirestoreAnalyticsRepository.new);
+  return _buildFirestoreRepo(ref, FirestoreAnalyticsRepository.new);
 });
 
 final authUserProvider = StreamProvider<AppUserProfile?>((ref) {

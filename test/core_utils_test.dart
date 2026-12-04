@@ -215,8 +215,8 @@ void main() {
       );
       expect(fallbackTransfer.displayTitle, 'Dompet ke Tujuan');
       expect(
-        FirebaseConfig.resolveWebAuthDomain('dompetku-12ce8.web.app'),
-        'dompetku-12ce8.web.app',
+        FirebaseConfig.resolveWebAuthDomain('dompetkuu.web.app'),
+        'dompetkuu.web.app',
       );
       expect(
         FirebaseConfig.resolveWebAuthDomain('localhost'),
