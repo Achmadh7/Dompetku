@@ -1,11 +1,15 @@
+import 'package:dompetku/core/config/supabase_config.dart';
 import 'package:dompetku/core/utils/currency_formatter.dart';
 import 'package:dompetku/core/utils/date_formatter.dart';
+import 'package:dompetku/core/utils/icon_color_mapper.dart';
+import 'package:dompetku/core/utils/json_parsers.dart';
 import 'package:dompetku/features/analytics/domain/monthly_analytics.dart';
 import 'package:dompetku/features/settings/domain/category.dart';
 import 'package:dompetku/features/transactions/domain/transaction_item.dart';
 import 'package:dompetku/features/wallets/domain/wallet.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
+import 'package:material_ui/material_ui.dart';
 
 void main() {
   setUpAll(() async {
@@ -144,6 +148,72 @@ void main() {
       );
       expect(withPrev.incomeChangePercent, closeTo(20.0, 0.01));
       expect(withPrev.expenseChangePercent, closeTo(-25.0, 0.01));
+    });
+  });
+
+  group('Formatters, mappers, and parsers', () {
+    test('RupiahInputFormatter inserts thousand dots and strips non-digits', () {
+      final formatter = RupiahInputFormatter();
+      final formatted = formatter.formatEditUpdate(
+        TextEditingValue.empty,
+        const TextEditingValue(text: '1250000'),
+      );
+      expect(formatted.text, '1.250.000');
+
+      final empty = formatter.formatEditUpdate(
+        formatted,
+        const TextEditingValue(text: 'abc'),
+      );
+      expect(empty.text, '');
+    });
+
+    test('IconColorMapper and json_parsers handle valid and fallback values', () {
+      expect(
+        IconColorMapper.colorFromHex('#059669'),
+        const Color(0xFF059669),
+      );
+      expect(
+        IconColorMapper.colorFromHex('bad-hex'),
+        const Color(0xFF0F766E),
+      );
+      expect(
+        IconColorMapper.iconFromName('restaurant'),
+        Icons.restaurant_outlined,
+      );
+      expect(
+        IconColorMapper.iconFromName('unknown_icon'),
+        Icons.category_outlined,
+      );
+
+      expect(parseJsonDouble('1250.5'), 1250.5);
+      expect(parseJsonDouble('invalid'), 0);
+      expect(parseJsonDate('2026-12-05T00:00:00Z')?.year, 2026);
+      expect(parseJsonDate(123), isNull);
+    });
+
+    test('TransactionItem displayTitle handles expense and fallback labels', () {
+      final expense = TransactionItem(
+        id: 't2',
+        userId: 'u1',
+        walletId: 'w1',
+        type: TransactionType.expense,
+        amount: 25000,
+        transactionDate: DateTime(2026, 12, 5),
+        categoryName: 'Makan & Minum',
+      );
+      expect(expense.displayTitle, 'Makan & Minum');
+
+      final fallbackTransfer = TransactionItem(
+        id: 't3',
+        userId: 'u1',
+        walletId: 'w1',
+        destinationWalletId: 'w2',
+        type: TransactionType.transfer,
+        amount: 50000,
+        transactionDate: DateTime(2026, 12, 5),
+      );
+      expect(fallbackTransfer.displayTitle, 'Dompet ke Tujuan');
+      expect(SupabaseConfig.oauthRedirectUrl, 'id.dompetku.app://login-callback');
     });
   });
 }
