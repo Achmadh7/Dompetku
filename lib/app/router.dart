@@ -22,6 +22,12 @@ final routerProvider = Provider<GoRouter>((ref) {
 
   ref.listen(appConfigReadyProvider, (_, _) => refreshNotifier.notify());
   ref.listen(authUserProvider, (_, _) => refreshNotifier.notify());
+  if (ref.read(appConfigReadyProvider)) {
+    final authSub = ref.read(authRepositoryProvider).watchAuthState().listen(
+      (_) => refreshNotifier.notify(),
+    );
+    ref.onDispose(authSub.cancel);
+  }
 
   return GoRouter(
     initialLocation: '/beranda',

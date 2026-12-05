@@ -151,6 +151,9 @@ DompetkuException _mapError(Object error) {
   }
   if (error is FirebaseAuthException) {
     return switch (error.code) {
+      'popup-blocked' => const DompetkuException(
+        'Popup login Google diblokir browser. Izinkan popup lalu coba lagi.',
+      ),
       'popup-closed-by-user' || 'cancelled-popup-request' =>
         const DompetkuException('Login Google dibatalkan.'),
       'network-request-failed' => const DompetkuException(
@@ -335,12 +338,22 @@ class FirebaseAuthRepository implements AuthRepository {
           await _auth.signInWithRedirect(provider);
           return;
         }
-        final credential = await _auth.signInWithPopup(provider);
-        if (credential.user != null) {
-          unawaited(_seeder.ensureSeeded().catchError((_) => ''));
+        try {
+          final credential = await _auth.signInWithPopup(provider);
+          if (credential.user != null) {
+            unawaited(_seeder.ensureSeeded().catchError((_) => ''));
+          }
+          _emit(_mapUser(credential.user) ?? currentUser);
+          return;
+        } on FirebaseAuthException catch (error) {
+          if (error.code == 'popup-blocked' &&
+              FirebaseConfig.resolveWebAuthDomain(Uri.base.host) ==
+                  Uri.base.host) {
+            await _auth.signInWithRedirect(provider);
+            return;
+          }
+          rethrow;
         }
-        _emit(currentUser);
-        return;
       }
 
       if (defaultTargetPlatform != TargetPlatform.android) {
@@ -364,7 +377,7 @@ class FirebaseAuthRepository implements AuthRepository {
       if (credential.user != null) {
         unawaited(_seeder.ensureSeeded().catchError((_) => ''));
       }
-      _emit(currentUser);
+      _emit(_mapUser(credential.user) ?? currentUser);
     } catch (error) {
       throw _mapError(error);
     }
