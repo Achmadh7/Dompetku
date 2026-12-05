@@ -49,27 +49,31 @@ function AppRoutes() {
   }
 
   return (
-    <Suspense fallback={<FullScreenLoading />}>
-      <Routes>
-        <Route
-          path="/login"
-          element={user ? <Navigate to="/beranda" replace /> : <LoginPage />}
-        />
+    <DompetkuProvider key={user?.id ?? 'guest'}>
+      <BrowserRouter>
+        <Suspense fallback={<FullScreenLoading />}>
+          <Routes>
+            <Route
+              path="/login"
+              element={user ? <Navigate to="/beranda" replace /> : <LoginPage />}
+            />
 
-        <Route element={user ? <AppShell /> : <Navigate to="/login" replace />}>
-          <Route path="/beranda" element={<DashboardPage />} />
-          <Route path="/analitik" element={<AnalyticsPage />} />
-          <Route path="/dompet" element={<WalletsPage />} />
-          <Route path="/pengaturan" element={<SettingsPage />} />
-          <Route path="/pengaturan/kategori" element={<CategoriesPage />} />
-        </Route>
+            <Route element={user ? <AppShell /> : <Navigate to="/login" replace />}>
+              <Route path="/beranda" element={<DashboardPage />} />
+              <Route path="/analitik" element={<AnalyticsPage />} />
+              <Route path="/dompet" element={<WalletsPage />} />
+              <Route path="/pengaturan" element={<SettingsPage />} />
+              <Route path="/pengaturan/kategori" element={<CategoriesPage />} />
+            </Route>
 
-        <Route
-          path="*"
-          element={<Navigate to={user ? '/beranda' : '/login'} replace />}
-        />
-      </Routes>
-    </Suspense>
+            <Route
+              path="*"
+              element={<Navigate to={user ? '/beranda' : '/login'} replace />}
+            />
+          </Routes>
+        </Suspense>
+      </BrowserRouter>
+    </DompetkuProvider>
   )
 }
 
@@ -77,11 +81,7 @@ export function App() {
   return (
     <ErrorBoundary>
       <AuthProvider>
-        <DompetkuProvider>
-          <BrowserRouter>
-            <AppRoutes />
-          </BrowserRouter>
-        </DompetkuProvider>
+        <AppRoutes />
       </AuthProvider>
     </ErrorBoundary>
   )

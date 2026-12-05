@@ -7,6 +7,8 @@ import { getTransactionDisplayTitle, type TransactionItem } from '../types/dompe
 describe('Firebase Auth Domain & Domain Helpers', () => {
   it('preserves same-origin authDomain for Firebase Hosting and default domains', () => {
     expect(resolveWebAuthDomain('dompetkuu.web.app')).toBe('dompetkuu.web.app')
+    expect(resolveWebAuthDomain('dompetkuu.firebaseapp.com')).toBe('dompetkuu.firebaseapp.com')
+    expect(resolveWebAuthDomain('dompetku-12ce8.web.app')).toBe('dompetku-12ce8.web.app')
     expect(resolveWebAuthDomain('dompetku-12ce8.firebaseapp.com')).toBe(
       'dompetku-12ce8.firebaseapp.com',
     )

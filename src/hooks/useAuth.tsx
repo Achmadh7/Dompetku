@@ -45,10 +45,35 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const unsubscribe = subscribeAuthState((profile) => {
       setUser(profile)
       setInitializing(false)
+      if (profile) {
+        setIsSigningIn(false)
+      }
     })
 
     return unsubscribe
   }, [])
+
+  // Reset hung mobile popup state if the user switches back without finishing OAuth.
+  useEffect(() => {
+    if (!isSigningIn) return
+    let resetTimer: number | null = null
+
+    const scheduleRecovery = () => {
+      if (document.visibilityState === 'hidden') return
+      if (resetTimer !== null) window.clearTimeout(resetTimer)
+      resetTimer = window.setTimeout(() => {
+        setIsSigningIn(false)
+      }, 1800)
+    }
+
+    window.addEventListener('focus', scheduleRecovery)
+    document.addEventListener('visibilitychange', scheduleRecovery)
+    return () => {
+      if (resetTimer !== null) window.clearTimeout(resetTimer)
+      window.removeEventListener('focus', scheduleRecovery)
+      document.removeEventListener('visibilitychange', scheduleRecovery)
+    }
+  }, [isSigningIn])
 
   const signIn = useCallback(async () => {
     setIsSigningIn(true)
@@ -68,6 +93,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signOut = useCallback(async () => {
     setIsSigningOut(true)
+    setAuthError(null)
     try {
       const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
       if (!reduced) {

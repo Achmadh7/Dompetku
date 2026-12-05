@@ -11,8 +11,10 @@ import {
 } from '../lib/formatters'
 import { DashboardPage } from '../pages/DashboardPage'
 import { LoginPage } from '../pages/LoginPage'
+import { SettingsPage } from '../pages/SettingsPage'
 
 const mockSignIn = vi.hoisted(() => vi.fn())
+const mockSignOut = vi.hoisted(() => vi.fn())
 
 vi.mock('../hooks/useAuth', () => ({
   useAuth: () => ({
@@ -28,7 +30,7 @@ vi.mock('../hooks/useAuth', () => ({
     isSigningIn: false,
     isSigningOut: false,
     signIn: mockSignIn,
-    signOut: vi.fn(),
+    signOut: mockSignOut,
     clearAuthError: vi.fn(),
   }),
 }))
@@ -221,5 +223,31 @@ describe('DashboardPage Pin Layout', () => {
     expect(deckBtn).not.toHaveClass('swapped')
     fireEvent.click(deckBtn)
     expect(deckBtn).toHaveClass('swapped')
+  })
+})
+
+describe('SettingsPage SignOut Modal', () => {
+  afterEach(() => {
+    mockSignOut.mockReset()
+  })
+
+  it('displays error inside the confirmation dialog if sign-out fails', async () => {
+    mockSignOut.mockRejectedValueOnce(new Error('network error'))
+
+    render(
+      <MemoryRouter>
+        <SettingsPage />
+      </MemoryRouter>,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Keluar dari Akun' }))
+    const dialog = screen.getByRole('dialog')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Keluar' }))
+
+    await waitFor(() => {
+      expect(within(dialog).getByRole('alert')).toHaveTextContent(
+        'Gagal keluar dari akun. Silakan coba lagi.',
+      )
+    })
   })
 })

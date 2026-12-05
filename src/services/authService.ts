@@ -11,7 +11,7 @@ import { auth, resolveWebAuthDomain } from '../lib/firebase'
 import { detectIosPwaStatus } from '../lib/iosPwa'
 import type { AppUserProfile } from '../types/dompetku'
 import { mapFirebaseError } from './firestoreHelpers'
-import { ensureUserSeeded } from './seeder'
+import { clearSeedCache, ensureUserSeeded } from './seeder'
 
 export function mapFirebaseUser(user: User | null): AppUserProfile | null {
   if (!user) return null
@@ -48,11 +48,26 @@ export async function completeRedirectSignIn(): Promise<void> {
   }
 }
 
+const REDIRECT_FALLBACK_CODES = new Set([
+  'auth/popup-blocked',
+  'auth/operation-not-supported-in-this-environment',
+  'auth/web-storage-unsupported',
+])
+
+function buildGoogleProvider(): GoogleAuthProvider {
+  const provider = new GoogleAuthProvider()
+  provider.setCustomParameters({ prompt: 'select_account' })
+  return provider
+}
+
 export async function signInWithGoogle(): Promise<void> {
   try {
-    const provider = new GoogleAuthProvider()
+    const provider = buildGoogleProvider()
     const pwa = detectIosPwaStatus()
-    if (pwa.isIosSafari && pwa.isStandalone) {
+    const currentHost = window.location.host
+    const canUseSameOriginRedirect = resolveWebAuthDomain(currentHost) === currentHost
+
+    if (pwa.isIosSafari && pwa.isStandalone && canUseSameOriginRedirect) {
       await signInWithRedirect(auth, provider)
       return
     }
@@ -63,17 +78,13 @@ export async function signInWithGoogle(): Promise<void> {
         void ensureUserSeeded().catch(() => undefined)
       }
     } catch (error) {
-      const mapped = mapFirebaseError(error)
-      const isPopupBlocked =
-        error instanceof Error &&
-        'code' in error &&
-        (error as { code?: string }).code === 'auth/popup-blocked'
-      const currentHost = window.location.host
-      if (isPopupBlocked && resolveWebAuthDomain(currentHost) === currentHost) {
+      const code =
+        error instanceof Error && 'code' in error ? String((error as { code?: unknown }).code) : ''
+      if (REDIRECT_FALLBACK_CODES.has(code) && canUseSameOriginRedirect) {
         await signInWithRedirect(auth, provider)
         return
       }
-      throw mapped
+      throw mapFirebaseError(error)
     }
   } catch (error) {
     throw mapFirebaseError(error)
@@ -82,6 +93,7 @@ export async function signInWithGoogle(): Promise<void> {
 
 export async function signOutUser(): Promise<void> {
   try {
+    clearSeedCache()
     await firebaseSignOut(auth)
   } catch (error) {
     throw mapFirebaseError(error)

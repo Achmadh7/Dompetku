@@ -4,11 +4,16 @@ import { getFirestore } from 'firebase/firestore'
 
 const PROJECT_ID = 'dompetku-12ce8'
 const DEFAULT_AUTH_DOMAIN = 'dompetku-12ce8.firebaseapp.com'
-const HOSTING_DOMAIN = 'dompetkuu.web.app'
+const SAME_ORIGIN_AUTH_HOSTS = new Set([
+  'dompetkuu.web.app',
+  'dompetkuu.firebaseapp.com',
+  'dompetku-12ce8.web.app',
+  'dompetku-12ce8.firebaseapp.com',
+])
 
 export function resolveWebAuthDomain(host: string): string {
-  // Keep authDomain same-origin on Firebase Hosting so iOS Safari PWA redirects avoid ITP blocks.
-  if (host === HOSTING_DOMAIN || host === DEFAULT_AUTH_DOMAIN) {
+  // Keep authDomain same-origin on Firebase Hosting so storage-partitioned browsers avoid missing initial state errors.
+  if (SAME_ORIGIN_AUTH_HOSTS.has(host)) {
     return host
   }
   return DEFAULT_AUTH_DOMAIN

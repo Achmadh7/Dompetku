@@ -34,6 +34,11 @@ export function markUserSeeded(uid: string): void {
   seededUids.add(uid)
 }
 
+export function clearSeedCache(): void {
+  seededUids.clear()
+  inFlightSeeds.clear()
+}
+
 export async function ensureUserSeeded(): Promise<string> {
   const user = auth.currentUser
   if (!user) {

@@ -4,7 +4,7 @@ import {
   Smartphone,
   Tag,
 } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { IosInstallGuideModal } from '../components/IosInstallBanner'
 import { useAuth } from '../hooks/useAuth'
@@ -16,6 +16,17 @@ export function SettingsPage() {
   const [confirmSignOut, setConfirmSignOut] = useState(false)
   const [signingOut, setSigningOut] = useState(false)
   const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!confirmSignOut) return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !signingOut) {
+        setConfirmSignOut(false)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [confirmSignOut, signingOut])
 
   const displayName = user?.displayName ?? 'Pengguna Dompetku'
   const initials = displayName.slice(0, 1).toUpperCase()
@@ -120,6 +131,11 @@ export function SettingsPage() {
             <p style={{ margin: 0, fontSize: 14, color: 'var(--text-muted)', lineHeight: 1.5 }}>
               Anda perlu masuk kembali dengan Google untuk mengakses catatan keuangan Anda.
             </p>
+            {error && (
+              <div className="error-box" role="alert">
+                {error}
+              </div>
+            )}
             <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
               <button
                 type="button"

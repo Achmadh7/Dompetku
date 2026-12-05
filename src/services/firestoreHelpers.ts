@@ -120,6 +120,13 @@ export function mapFirebaseError(error: unknown): DompetkuError {
       case 'auth/popup-closed-by-user':
       case 'auth/cancelled-popup-request':
         return new DompetkuError('Login Google dibatalkan.')
+      case 'auth/operation-not-supported-in-this-environment':
+      case 'auth/web-storage-unsupported':
+        return new DompetkuError(
+          'Browser memblokir penyimpanan sesi login. Buka langsung lewat dompetkuu.web.app di Chrome atau Safari.',
+        )
+      case 'auth/unauthorized-domain':
+        return new DompetkuError('Domain ini belum diizinkan untuk login Google Firebase.')
       case 'auth/network-request-failed':
         return new DompetkuError('Koneksi internet bermasalah saat menghubungi Firebase.')
       case 'auth/user-disabled':
