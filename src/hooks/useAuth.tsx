@@ -1,3 +1,4 @@
+import { Capacitor } from '@capacitor/core'
 import {
   createContext,
   useCallback,
@@ -55,7 +56,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // Reset hung mobile popup state if the user switches back without finishing OAuth.
   useEffect(() => {
-    if (!isSigningIn) return
+    if (!isSigningIn || Capacitor.isNativePlatform()) return
     let resetTimer: number | null = null
 
     const scheduleRecovery = () => {

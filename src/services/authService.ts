@@ -1,15 +1,18 @@
+import { Capacitor } from '@capacitor/core'
+import { SocialLogin } from '@capgo/capacitor-social-login'
 import {
   GoogleAuthProvider,
   getRedirectResult,
   onAuthStateChanged,
+  signInWithCredential,
   signInWithPopup,
   signInWithRedirect,
   signOut as firebaseSignOut,
   type User,
 } from 'firebase/auth'
-import { auth, resolveWebAuthDomain } from '../lib/firebase'
+import { auth, GOOGLE_WEB_CLIENT_ID, resolveWebAuthDomain } from '../lib/firebase'
 import { detectIosPwaStatus } from '../lib/iosPwa'
-import type { AppUserProfile } from '../types/dompetku'
+import { DompetkuError, type AppUserProfile } from '../types/dompetku'
 import { mapFirebaseError } from './firestoreHelpers'
 import { clearSeedCache, ensureUserSeeded } from './seeder'
 
@@ -37,7 +40,79 @@ export function subscribeAuthState(callback: (user: AppUserProfile | null) => vo
   })
 }
 
+let nativeInitPromise: Promise<void> | null = null
+
+function ensureNativeSocialLogin(): Promise<void> {
+  if (!nativeInitPromise) {
+    nativeInitPromise = SocialLogin.initialize({
+      google: {
+        webClientId: GOOGLE_WEB_CLIENT_ID,
+        mode: 'online',
+        // Avoids stock BridgeActivity hang on AuthorizationClient.authorize(); Firebase only needs idToken.
+        skipAuthOnlyAuthorizationAfterSignIn: true,
+      },
+    }).catch((error: unknown) => {
+      nativeInitPromise = null
+      throw error
+    })
+  }
+  return nativeInitPromise
+}
+
+function mapNativeSignInError(error: unknown): DompetkuError {
+  if (error instanceof DompetkuError) return error
+
+  const code =
+    typeof error === 'object' && error !== null && 'code' in error
+      ? String((error as { code?: unknown }).code)
+      : ''
+  const message =
+    error instanceof Error
+      ? error.message
+      : typeof error === 'object' && error !== null && 'message' in error
+        ? String((error as { message?: unknown }).message)
+        : ''
+
+  if (code === 'USER_CANCELLED' || /cancelled by user|canceled/i.test(message)) {
+    return new DompetkuError('Proses masuk dibatalkan.')
+  }
+  if (/Google Cloud OAuth is not configured|DEVELOPER_ERROR|10:|reauth failed/i.test(message)) {
+    return new DompetkuError(
+      'Konfigurasi Google Sign-In APK (SHA-1) belum cocok dengan Firebase project ini.',
+    )
+  }
+  if (/No credential|No credentials available/i.test(message)) {
+    return new DompetkuError('Tidak ada akun Google yang tersedia di perangkat ini.')
+  }
+  return mapFirebaseError(error)
+}
+
+async function signInWithNativeGoogle(): Promise<void> {
+  await ensureNativeSocialLogin()
+  const { result } = await SocialLogin.login({
+    provider: 'google',
+    options: {
+      style: 'standard',
+      scopes: ['email', 'profile'],
+    },
+  })
+
+  if (result.responseType !== 'online' || !result.idToken) {
+    throw new DompetkuError('Token autentikasi Google tidak diterima dari perangkat.')
+  }
+
+  const credential = await signInWithCredential(
+    auth,
+    GoogleAuthProvider.credential(result.idToken),
+  )
+  if (credential.user) {
+    void ensureUserSeeded().catch(() => undefined)
+  }
+}
+
 export async function completeRedirectSignIn(): Promise<void> {
+  if (Capacitor.isNativePlatform()) return
+
   try {
     const result = await getRedirectResult(auth)
     if (result?.user) {
@@ -61,6 +136,15 @@ function buildGoogleProvider(): GoogleAuthProvider {
 }
 
 export async function signInWithGoogle(): Promise<void> {
+  if (Capacitor.isNativePlatform()) {
+    try {
+      await signInWithNativeGoogle()
+      return
+    } catch (error) {
+      throw mapNativeSignInError(error)
+    }
+  }
+
   try {
     const provider = buildGoogleProvider()
     const pwa = detectIosPwaStatus()
@@ -94,6 +178,11 @@ export async function signInWithGoogle(): Promise<void> {
 export async function signOutUser(): Promise<void> {
   try {
     clearSeedCache()
+    if (Capacitor.isNativePlatform()) {
+      await ensureNativeSocialLogin()
+        .then(() => SocialLogin.logout({ provider: 'google' }))
+        .catch(() => undefined)
+    }
     await firebaseSignOut(auth)
   } catch (error) {
     throw mapFirebaseError(error)
