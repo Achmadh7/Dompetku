@@ -5,7 +5,7 @@
   },
   "hosting": {
     "site": "dompetkuu",
-    "public": "build/web",
+    "public": "dist",
     "ignore": [
       "firebase.json",
       "**/.*",
@@ -19,7 +19,7 @@
     ],
     "headers": [
       {
-        "source": "/",
+        "source": "/@(index.html|manifest.json)",
         "headers": [
           {
             "key": "Cache-Control",
@@ -28,11 +28,11 @@
         ]
       },
       {
-        "source": "/@(index.html|main.dart.js|main.dart.mjs|main.dart.wasm|flutter.js|flutter_bootstrap.js|flutter_service_worker.js|manifest.json|version.json)",
+        "source": "/assets/**",
         "headers": [
           {
             "key": "Cache-Control",
-            "value": "no-cache"
+            "value": "public, max-age=31536000, immutable"
           }
         ]
       }
