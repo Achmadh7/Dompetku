@@ -2,7 +2,6 @@ import { X } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { CashflowTrendChart, CategoryDonutChart } from '../components/Charts'
 import { IconGlyph } from '../components/IconGlyph'
-import { MonthSelectorBar } from '../components/MonthSelectorBar'
 import {
   StateEmptyCard,
   StateErrorCard,
@@ -63,8 +62,6 @@ export function AnalyticsPage() {
 
   return (
     <>
-      <MonthSelectorBar />
-
       {/* MoM Comparison */}
       {summaryState.loading && !summaryState.data ? (
         <StateLoadingCard message="Memuat perbandingan bulan..." minHeight={110} />

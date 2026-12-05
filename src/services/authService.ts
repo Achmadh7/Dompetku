@@ -76,7 +76,11 @@ function mapNativeSignInError(error: unknown): DompetkuError {
   if (code === 'USER_CANCELLED' || /cancelled by user|canceled/i.test(message)) {
     return new DompetkuError('Proses masuk dibatalkan.')
   }
-  if (/Google Cloud OAuth is not configured|DEVELOPER_ERROR|10:|reauth failed/i.test(message)) {
+  if (
+    /Google Cloud OAuth is not configured|DEVELOPER_ERROR|Developer console|28404|28444|10:|reauth failed/i.test(
+      message,
+    )
+  ) {
     return new DompetkuError(
       'Konfigurasi Google Sign-In APK (SHA-1) belum cocok dengan Firebase project ini.',
     )
@@ -93,7 +97,6 @@ async function signInWithNativeGoogle(): Promise<void> {
     provider: 'google',
     options: {
       style: 'standard',
-      scopes: ['email', 'profile'],
     },
   })
 

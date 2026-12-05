@@ -12,7 +12,6 @@ import {
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { IconGlyph } from '../components/IconGlyph'
-import { MonthSelectorBar } from '../components/MonthSelectorBar'
 import {
   StateEmptyCard,
   StateErrorCard,
@@ -47,7 +46,6 @@ export function DashboardPage() {
   const debouncedSearch = useDebounce(searchInput, 220)
   const [editingWallet, setEditingWallet] = useState<Wallet | null>(null)
   const [hideBalance, setHideBalance] = useState(false)
-  const [deckSwapped, setDeckSwapped] = useState(false)
 
   const summaryState = useAsyncData(
     () => fetchMonthlySummary(period),
@@ -103,8 +101,7 @@ export function DashboardPage() {
 
   const activeWallets = walletsState.data ?? []
   const primaryWallet = activeWallets[0] ?? null
-  const secondaryWallet = activeWallets[1] ?? null
-  const frontWallet = deckSwapped && secondaryWallet ? secondaryWallet : primaryWallet
+  const displayedWallets = activeWallets.slice(0, 2)
   const totalTxCount = txState.data?.length ?? 0
   const hasActiveFilters =
     typeFilter !== 'all' || walletFilter !== 'all' || searchInput.trim().length > 0
@@ -126,13 +123,13 @@ export function DashboardPage() {
             Total Saldo Semua Dompet
           </span>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            {frontWallet && (
+            {primaryWallet && (
               <button
                 type="button"
                 className="icon-btn"
-                title={`Ubah saldo awal ${frontWallet.name}`}
-                aria-label={`Ubah saldo awal ${frontWallet.name}`}
-                onClick={() => setEditingWallet(frontWallet)}
+                title={`Ubah saldo awal ${primaryWallet.name}`}
+                aria-label={`Ubah saldo awal ${primaryWallet.name}`}
+                onClick={() => setEditingWallet(primaryWallet)}
               >
                 <Pencil size={15} />
               </button>
@@ -152,45 +149,35 @@ export function DashboardPage() {
 
         <div
           className={`tabular balance-val${hideBalance ? ' masked' : ''}`}
-          style={{ fontSize: 28, fontWeight: 700, marginTop: 4, letterSpacing: '-0.02em' }}
+          style={{ fontSize: 25, fontWeight: 700, marginTop: 2, letterSpacing: '-0.025em' }}
         >
           {formatCurrency(s.totalWalletBalance)}
         </div>
 
-        {primaryWallet && (
-          <button
-            type="button"
-            className={`card-deck${deckSwapped && secondaryWallet ? ' swapped' : ''}`}
-            onClick={() => {
-              if (secondaryWallet) setDeckSwapped((prev) => !prev)
-            }}
-            aria-label={
-              secondaryWallet
-                ? `Tukar kartu dompet antara ${primaryWallet.name} dan ${secondaryWallet.name}`
-                : `Kartu dompet ${primaryWallet.name}`
-            }
+        {displayedWallets.length > 0 && (
+          <div
+            className={`wallet-pair${displayedWallets.length === 1 ? ' single' : ''}`}
+            role="group"
+            aria-label="Ringkasan dompet utama"
           >
-            {secondaryWallet && (
-              <div className="w-card back">
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, opacity: 0.85 }}>
-                  <span>{secondaryWallet.name.toUpperCase()}</span>
-                  <span>Klik Tukar</span>
+            {displayedWallets.map((wallet, idx) => (
+              <button
+                key={wallet.id}
+                type="button"
+                className={`w-tile ${idx === 0 ? 'teal' : 'slate'}`}
+                onClick={() => setEditingWallet(wallet)}
+                aria-label={`Dompet ${wallet.name}: ${formatCurrency(wallet.currentBalance)}`}
+              >
+                <div className="w-tile-head">
+                  <span className="w-tile-name">{wallet.name.toUpperCase()}</span>
+                  <span className="w-tile-tag">{idx === 0 ? 'Utama' : 'Aktif'}</span>
                 </div>
-                <div className={`tabular balance-val${hideBalance ? ' masked' : ''}`} style={{ fontSize: 18, fontWeight: 700 }}>
-                  {formatCurrency(secondaryWallet.currentBalance)}
+                <div className={`tabular w-tile-bal balance-val${hideBalance ? ' masked' : ''}`}>
+                  {formatCurrency(wallet.currentBalance)}
                 </div>
-              </div>
-            )}
-            <div className="w-card front">
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, opacity: 0.88 }}>
-                <span>{primaryWallet.name.toUpperCase()}</span>
-                <span>{secondaryWallet ? 'Klik Tukar' : 'Dompet Utama'}</span>
-              </div>
-              <div className={`tabular balance-val${hideBalance ? ' masked' : ''}`} style={{ fontSize: 19, fontWeight: 700 }}>
-                {formatCurrency(primaryWallet.currentBalance)}
-              </div>
-            </div>
-          </button>
+              </button>
+            ))}
+          </div>
         )}
       </section>
     )
@@ -263,12 +250,8 @@ export function DashboardPage() {
 
   return (
     <>
-      <div className="auth-stagger-1">
-        <MonthSelectorBar />
-      </div>
-
       <div className="dash-grid">
-        {/* Left / Top Zone: Total Balance + Card Stack + Unwrapped 4 Quick Actions */}
+        {/* Left / Top Zone: Total Balance + Wallet Tiles + Compact 4 Quick Actions + Expense Overview */}
         <div className="stack-col auth-stagger-2">
           {renderBalanceCard()}
 
@@ -279,7 +262,7 @@ export function DashboardPage() {
               onClick={() => openCreateTransaction('income')}
             >
               <span className="qa4-icon income" aria-hidden="true">
-                <ArrowDownLeft size={17} />
+                <ArrowDownLeft size={16} />
               </span>
               <span className="qa4-label">Masuk</span>
             </button>
@@ -290,7 +273,7 @@ export function DashboardPage() {
               onClick={() => openCreateTransaction('expense')}
             >
               <span className="qa4-icon expense" aria-hidden="true">
-                <ArrowUpRight size={17} />
+                <ArrowUpRight size={16} />
               </span>
               <span className="qa4-label">Keluar</span>
             </button>
@@ -301,47 +284,39 @@ export function DashboardPage() {
               onClick={() => openCreateTransaction('transfer')}
             >
               <span className="qa4-icon transfer" aria-hidden="true">
-                <ArrowLeftRight size={17} />
+                <ArrowLeftRight size={16} />
               </span>
               <span className="qa4-label">Transfer</span>
             </button>
 
             <Link to="/dompet" className="qa4-tile">
               <span className="qa4-icon wallet" aria-hidden="true">
-                <WalletIcon size={17} />
+                <WalletIcon size={16} />
               </span>
               <span className="qa4-label">Dompet</span>
             </Link>
           </div>
+
+          {renderExpenseOverview()}
         </div>
 
-        {/* Right / Bottom Zone: Dark Expense Overview + Activity History */}
+        {/* Right / Bottom Zone: Wide Activity History */}
         <div className="stack-col auth-stagger-3">
-          {renderExpenseOverview()}
-
           <section className="glass-card" style={{ overflow: 'hidden' }} aria-label="Riwayat transaksi">
-            <div
-              style={{
-                padding: '16px 16px 12px',
-                borderBottom: '1px solid var(--border-subtle)',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 12,
-              }}
-            >
+            <div className="tx-card-head">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
-                <strong style={{ fontSize: 15.5 }}>Aktivitas Terkini</strong>
+                <strong style={{ fontSize: 15 }}>Aktivitas Terkini</strong>
                 <span className="pill-badge tabular">{filteredTransactions.length} transaksi</span>
               </div>
 
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-                <div style={{ position: 'relative', flex: '1 1 200px' }}>
+              <div className="tx-filter-top">
+                <div style={{ position: 'relative', flex: '1 1 160px', minWidth: 0 }}>
                   <Search
-                    size={15}
+                    size={14}
                     aria-hidden="true"
                     style={{
                       position: 'absolute',
-                      left: 12,
+                      left: 11,
                       top: '50%',
                       transform: 'translateY(-50%)',
                       color: 'var(--text-muted)',
@@ -350,7 +325,7 @@ export function DashboardPage() {
                   <input
                     type="search"
                     className="input"
-                    style={{ paddingLeft: 36, minHeight: 40 }}
+                    style={{ paddingLeft: 32, minHeight: 36 }}
                     placeholder="Cari catatan atau kategori..."
                     value={searchInput}
                     onChange={(e) => setSearchInput(e.target.value)}
@@ -361,7 +336,7 @@ export function DashboardPage() {
                   <select
                     className="select"
                     aria-label="Filter dompet"
-                    style={{ width: 'auto', minWidth: 140, minHeight: 40 }}
+                    style={{ width: 'auto', minWidth: 124, minHeight: 36 }}
                     value={walletFilter}
                     onChange={(e) => setWalletFilter(e.target.value)}
                   >

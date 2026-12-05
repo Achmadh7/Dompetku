@@ -98,7 +98,7 @@ describe('authService native Android flow', () => {
     })
     expect(mockSocialLogin).toHaveBeenCalledWith({
       provider: 'google',
-      options: { style: 'standard', scopes: ['email', 'profile'] },
+      options: { style: 'standard' },
     })
     expect(mockGoogleCredential).toHaveBeenCalledWith('google-id-token-123')
     expect(mockSignInWithCredential).toHaveBeenCalledTimes(1)

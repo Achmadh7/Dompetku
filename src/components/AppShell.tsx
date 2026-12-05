@@ -13,6 +13,7 @@ import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { useAuth } from '../hooks/useAuth'
 import { useOnlineStatus } from '../hooks/useOnlineStatus'
 import { IosInstallBanner } from './IosInstallBanner'
+import { MonthSelectorBar } from './MonthSelectorBar'
 import { OfflineBanner } from './StateViews'
 import { TransactionFormModal } from './TransactionFormModal'
 import { VantaNetCanvas } from './VantaNetCanvas'
@@ -195,6 +196,11 @@ export function AppShell() {
             <div className="header-left">
               <h1 className="page-title">{pageTitle}</h1>
             </div>
+            {(location.pathname === '/beranda' || location.pathname === '/analitik') && (
+              <div className="header-actions">
+                <MonthSelectorBar compact />
+              </div>
+            )}
           </header>
 
           <main id="mainWorkspace" className="scroll-content">

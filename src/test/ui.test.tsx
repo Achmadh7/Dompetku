@@ -219,10 +219,11 @@ describe('DashboardPage Pin Layout', () => {
       'true',
     )
 
-    const deckBtn = screen.getByRole('button', { name: /Tukar kartu dompet/i })
-    expect(deckBtn).not.toHaveClass('swapped')
-    fireEvent.click(deckBtn)
-    expect(deckBtn).toHaveClass('swapped')
+    const walletPair = screen.getByRole('group', { name: 'Ringkasan dompet utama' })
+    expect(
+      within(walletPair).getByRole('button', { name: /Dompet BCA Utama:/i }),
+    ).toBeInTheDocument()
+    expect(within(walletPair).getByRole('button', { name: /Dompet GoPay:/i })).toBeInTheDocument()
   })
 })
 
