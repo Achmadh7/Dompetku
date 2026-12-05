@@ -1,0 +1,160 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { TransactionFormModal } from '../components/TransactionFormModal'
+import { DompetkuProvider, useDompetku } from '../hooks/useDompetkuData'
+
+const mockCreateTransaction = vi.fn()
+
+vi.mock('../services/walletService', () => ({
+  fetchWallets: vi.fn().mockResolvedValue([
+    {
+      id: 'w1',
+      userId: 'u1',
+      name: 'Tunai',
+      type: 'cash',
+      initialBalance: 0,
+      currentBalance: 500_000,
+      colorHex: '#0F766E',
+      iconName: 'payments',
+      sortOrder: 1,
+      isArchived: false,
+      createdAt: null,
+      updatedAt: null,
+    },
+    {
+      id: 'w2',
+      userId: 'u1',
+      name: 'BCA',
+      type: 'bank',
+      initialBalance: 0,
+      currentBalance: 1_000_000,
+      colorHex: '#0284C7',
+      iconName: 'account_balance',
+      sortOrder: 2,
+      isArchived: false,
+      createdAt: null,
+      updatedAt: null,
+    },
+  ]),
+}))
+
+vi.mock('../services/categoryService', () => ({
+  fetchCategories: vi.fn().mockResolvedValue([
+    {
+      id: 'c1',
+      userId: 'u1',
+      name: 'Makan & Minum',
+      type: 'expense',
+      iconName: 'restaurant',
+      colorHex: '#EA580C',
+      sortOrder: 1,
+      isDefault: true,
+      isArchived: false,
+    },
+    {
+      id: 'c2',
+      userId: 'u1',
+      name: 'Gaji',
+      type: 'income',
+      iconName: 'work',
+      colorHex: '#059669',
+      sortOrder: 1,
+      isDefault: true,
+      isArchived: false,
+    },
+  ]),
+}))
+
+vi.mock('../services/transactionService', () => ({
+  createTransaction: (...args: unknown[]) => mockCreateTransaction(...args),
+  updateTransaction: vi.fn(),
+  deleteTransaction: vi.fn(),
+}))
+
+function ModalHarness() {
+  const { openCreateTransaction } = useDompetku()
+  return (
+    <>
+      <button type="button" onClick={() => openCreateTransaction()}>
+        Buka Modal
+      </button>
+      <TransactionFormModal />
+    </>
+  )
+}
+
+describe('TransactionFormModal', () => {
+  beforeEach(() => {
+    mockCreateTransaction.mockReset()
+    mockCreateTransaction.mockResolvedValue({ id: 'tx-new' })
+    Object.defineProperty(navigator, 'onLine', { value: true, configurable: true })
+  })
+
+  it('validates nominal > 0, formats Rupiah input, and submits expense transaction', async () => {
+    render(
+      <DompetkuProvider>
+        <ModalHarness />
+      </DompetkuProvider>,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Buka Modal' }))
+    await waitFor(() => {
+      expect(screen.getByRole('option', { name: 'Makan & Minum' })).toBeInTheDocument()
+    })
+
+    // Empty amount triggers validation message
+    fireEvent.click(screen.getByRole('button', { name: 'Simpan Transaksi' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('Nominal harus lebih besar dari Rp 0.')
+
+    const amountInput = screen.getByPlaceholderText('Contoh: 150.000')
+    fireEvent.change(amountInput, { target: { value: '75000' } })
+    expect(amountInput).toHaveValue('75.000')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Simpan Transaksi' }))
+
+    await waitFor(() => {
+      expect(mockCreateTransaction).toHaveBeenCalledWith(
+        expect.objectContaining({
+          walletId: 'w1',
+          destinationWalletId: null,
+          categoryId: 'c1',
+          type: 'expense',
+          amount: 75000,
+        }),
+      )
+    })
+  })
+
+  it('switches to Transfer mode and clears category requirement', async () => {
+    render(
+      <DompetkuProvider>
+        <ModalHarness />
+      </DompetkuProvider>,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Buka Modal' }))
+    await waitFor(() => {
+      expect(screen.getByRole('option', { name: /BCA/ })).toBeInTheDocument()
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Transfer' }))
+    expect(screen.getByText('Dari dompet')).toBeInTheDocument()
+    expect(screen.getByText('Ke dompet')).toBeInTheDocument()
+
+    const amountInput = screen.getByPlaceholderText('Contoh: 150.000')
+    fireEvent.change(amountInput, { target: { value: '250000' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Simpan Transaksi' }))
+
+    await waitFor(() => {
+      expect(mockCreateTransaction).toHaveBeenCalledWith(
+        expect.objectContaining({
+          walletId: 'w1',
+          destinationWalletId: 'w2',
+          categoryId: null,
+          type: 'transfer',
+          amount: 250000,
+        }),
+      )
+    })
+  })
+})
