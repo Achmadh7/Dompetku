@@ -20,6 +20,7 @@ interface AuthContextValue {
   initializing: boolean
   authError: string | null
   isSigningIn: boolean
+  isSigningOut: boolean
   signIn: () => Promise<void>
   signOut: () => Promise<void>
   clearAuthError: () => void
@@ -32,6 +33,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [initializing, setInitializing] = useState(true)
   const [authError, setAuthError] = useState<string | null>(null)
   const [isSigningIn, setIsSigningIn] = useState(false)
+  const [isSigningOut, setIsSigningOut] = useState(false)
 
   useEffect(() => {
     void completeRedirectSignIn().catch((err) => {
@@ -65,7 +67,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const signOut = useCallback(async () => {
-    await signOutUser()
+    setIsSigningOut(true)
+    try {
+      const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+      if (!reduced) {
+        await new Promise((resolve) => window.setTimeout(resolve, 180))
+      }
+      await signOutUser()
+    } finally {
+      setIsSigningOut(false)
+    }
   }, [])
 
   const clearAuthError = useCallback(() => setAuthError(null), [])
@@ -76,11 +87,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       initializing,
       authError,
       isSigningIn,
+      isSigningOut,
       signIn,
       signOut,
       clearAuthError,
     }),
-    [user, initializing, authError, isSigningIn, signIn, signOut, clearAuthError],
+    [user, initializing, authError, isSigningIn, isSigningOut, signIn, signOut, clearAuthError],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

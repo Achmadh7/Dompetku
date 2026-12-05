@@ -1,139 +1,117 @@
-import { ArrowRight, Moon, Sun, Wallet } from 'lucide-react'
-import { useState } from 'react'
+import { ArrowLeftRight, BarChart3, Wallet } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
 import { IosInstallBanner } from '../components/IosInstallBanner'
 import { OfflineBanner } from '../components/StateViews'
 import { useAuth } from '../hooks/useAuth'
 import { useOnlineStatus } from '../hooks/useOnlineStatus'
-import { useTheme } from '../hooks/useTheme'
 
-interface OnboardingSlide {
+interface OnboardingRow {
   title: string
-  shortTitle: string
-  subtitle: string
-  shortDesc: string
+  desc: string
+  badge: string
+  value: string
 }
 
-const SLIDES: readonly OnboardingSlide[] = [
+interface OnboardingState {
+  label: string
+  line1: string
+  line2: string
+  rows: readonly OnboardingRow[]
+}
+
+const STATES: readonly OnboardingState[] = [
   {
-    title: 'Catat Arus Kas Lebih Cepat',
-    shortTitle: 'Catat Arus Kas Lebih Cepat',
-    subtitle: 'Semua dompet Tunai, Bank, dan e-Wallet dalam satu tampilan ringkas.',
-    shortDesc: 'Tunai, bank, dan e-wallet terangkum rapi',
+    label: 'Dompet',
+    line1: 'Semua',
+    line2: 'Dompet',
+    rows: [
+      { title: 'Dompet Tunai', desc: 'Bawaan akun baru', badge: 'TUNAI', value: 'Rp 1,45 jt' },
+      { title: 'Rekening Bank', desc: 'BCA & tabungan utama', badge: 'BANK', value: 'Rp 11,2 jt' },
+      { title: 'Dompet Digital', desc: 'GoPay & transaksi harian', badge: 'QRIS', value: 'Rp 1,67 jt' },
+    ],
   },
   {
-    title: 'Transfer Tanpa Salah Hitung',
-    shortTitle: 'Transfer Tanpa Salah Hitung',
-    subtitle: 'Pindah saldo antar dompet tercatat rapi tanpa menggelembungkan pengeluaran.',
-    shortDesc: 'Mutasi antar dompet tidak dianggap pengeluaran',
+    label: 'Transfer',
+    line1: 'Transfer',
+    line2: 'Netral',
+    rows: [
+      { title: 'Dari Bank Utama', desc: 'Saldo berkurang otomatis', badge: 'KELUAR', value: 'Rp 500 rb' },
+      { title: 'Masuk ke GoPay', desc: 'Saldo bertambah seketika', badge: 'MASUK', value: 'Rp 500 rb' },
+      { title: 'Laporan Bulanan', desc: 'Tidak dihitung pengeluaran', badge: 'NETRAL', value: 'Beban Rp 0' },
+    ],
   },
   {
-    title: 'Pantau Tren & Kategori Jelas',
-    shortTitle: 'Pantau Tren & Kategori Jelas',
-    subtitle: 'Lihat ke mana uang keluar tiap bulan lewat grafik tren dan persentase kategori.',
-    shortDesc: 'Grafik arus kas 6 bulan & rincian kategori',
+    label: 'Analitik',
+    line1: 'Analitik',
+    line2: 'Cerdas',
+    rows: [
+      { title: 'Grafik Arus Kas', desc: 'Pantau 6 bulan terakhir', badge: 'TREN', value: 'Rp 3,85 jt' },
+      { title: '13 Kategori Awal', desc: 'Makan, transport & gaji', badge: 'SIAP', value: 'Otomatis' },
+      { title: 'Lintas Perangkat', desc: 'Web, PWA & Android', badge: 'SYNC', value: 'Aktif' },
+    ],
   },
 ]
 
-function SlidePreview({ step }: { step: number }) {
+const TREND_BARS = [
+  { h: '45%', accent: false },
+  { h: '62%', accent: false },
+  { h: '85%', accent: true },
+  { h: '55%', accent: false },
+  { h: '70%', accent: true },
+] as const
+
+function HeroProp({ step }: { step: number }) {
   if (step === 0) {
     return (
-      <div
-        style={{
-          background: 'var(--stage-1)',
-          borderRadius: 18,
-          padding: '18px 14px 0',
-          minHeight: 280,
-          display: 'flex',
-          alignItems: 'flex-end',
-          justifyContent: 'center',
-          overflow: 'hidden',
-          border: '1px solid var(--inner-border)',
-        }}
-      >
+      <div style={{ position: 'relative', width: 224, height: 140 }}>
         <div
           style={{
-            width: 244,
-            background: 'var(--inner-card)',
-            borderRadius: '20px 20px 0 0',
-            border: '1px solid var(--inner-border)',
-            boxShadow: '0 16px 32px rgba(15, 23, 42, 0.16)',
-            transform: 'rotate(-3deg) translateY(6px)',
-            overflow: 'hidden',
+            position: 'absolute',
+            inset: '0 12px 18px 0',
+            borderRadius: 18,
+            background: '#1B1D21',
+            transform: 'rotate(-7deg) translateY(6px)',
+            padding: 14,
+            color: '#FFFFFF',
+            border: '1px solid rgba(255, 255, 255, 0.18)',
+          }}
+        >
+          <div style={{ fontSize: 10, opacity: 0.72 }}>TUNAI + DIGITAL</div>
+          <div className="mono" style={{ fontSize: 13, fontWeight: 600, marginTop: 4 }}>
+            Rp 3.120.000
+          </div>
+        </div>
+        <div
+          style={{
+            position: 'absolute',
+            inset: '22px 0 0 18px',
+            borderRadius: 18,
+            background: '#FFFFFF',
+            color: '#1B1D21',
+            padding: 16,
+            boxShadow: '0 18px 34px rgba(0, 0, 0, 0.22)',
+            transform: 'rotate(3deg)',
+            display: 'flex',
+            flexDirection: 'column',
+            justifyContent: 'space-between',
           }}
         >
           <div
             style={{
-              background: 'linear-gradient(140deg, #0F766E 0%, #115E59 100%)',
-              color: '#FFFFFF',
-              padding: '12px 14px',
+              display: 'flex',
+              justifyContent: 'space-between',
+              fontSize: 10,
+              color: '#6B7280',
+              fontWeight: 600,
             }}
           >
-            <div
-              style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                fontSize: 10,
-                fontWeight: 600,
-                opacity: 0.9,
-                marginBottom: 10,
-              }}
-            >
-              <span>Dompetku</span>
-              <span>Des 2026</span>
-            </div>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-              <div
-                style={{
-                  background: 'rgba(255,255,255,0.14)',
-                  borderRadius: 10,
-                  padding: '8px 9px',
-                }}
-              >
-                <div style={{ fontSize: 9, opacity: 0.85 }}>Arus Kas Bersih</div>
-                <div className="tabular" style={{ fontSize: 12.5, fontWeight: 700, marginTop: 2 }}>
-                  Rp 2,65 jt
-                </div>
-              </div>
-              <div
-                style={{
-                  background: 'rgba(255,255,255,0.14)',
-                  borderRadius: 10,
-                  padding: '8px 9px',
-                }}
-              >
-                <div style={{ fontSize: 9, opacity: 0.85 }}>Dompet Aktif</div>
-                <div className="tabular" style={{ fontSize: 12.5, fontWeight: 700, marginTop: 2 }}>
-                  03
-                </div>
-              </div>
-            </div>
+            <span>[Contoh Data]</span>
+            <span>3 AKTIF</span>
           </div>
-          <div style={{ padding: '12px 10px 20px', display: 'grid', gridTemplateColumns: '1.2fr 0.8fr', gap: 8 }}>
-            <div
-              style={{
-                borderRadius: 12,
-                padding: '11px 10px',
-                color: '#FFFFFF',
-                background: 'linear-gradient(135deg, #1E293B 0%, #0F172A 100%)',
-              }}
-            >
-              <div style={{ fontSize: 8.5, opacity: 0.72 }}>BCA UTAMA</div>
-              <div className="tabular" style={{ fontSize: 12, fontWeight: 700, marginTop: 4 }}>
-                Rp 11,2 jt
-              </div>
-            </div>
-            <div
-              style={{
-                borderRadius: 12,
-                padding: '11px 10px',
-                background: 'var(--stage-1)',
-                border: '1px solid var(--inner-border)',
-              }}
-            >
-              <div style={{ fontSize: 8.5, color: 'var(--text-muted)' }}>GOPAY</div>
-              <div className="tabular" style={{ fontSize: 11.5, fontWeight: 700, marginTop: 4 }}>
-                Rp 1,67 jt
-              </div>
+          <div>
+            <div style={{ fontSize: 11, color: '#4B5563' }}>Total Saldo Bersih</div>
+            <div className="mono" style={{ fontSize: 20, fontWeight: 700, marginTop: 2 }}>
+              Rp 14.320.000
             </div>
           </div>
         </div>
@@ -145,61 +123,38 @@ function SlidePreview({ step }: { step: number }) {
     return (
       <div
         style={{
-          background: 'var(--stage-2)',
-          borderRadius: 18,
-          padding: 20,
-          minHeight: 280,
-          display: 'grid',
-          placeItems: 'center',
-          border: '1px solid var(--inner-border)',
+          width: 236,
+          background: '#FFFFFF',
+          color: '#1B1D21',
+          borderRadius: 20,
+          padding: 18,
+          boxShadow: '0 20px 36px rgba(0, 0, 0, 0.18)',
+          transform: 'rotate(-2deg)',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 12,
         }}
       >
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <span style={{ fontSize: 11, fontWeight: 700, color: '#D97706' }}>MUTASI ATOMIK</span>
+          <span style={{ fontSize: 10, color: '#6B7280' }}>[Contoh Data]</span>
+        </div>
+        <div className="mono" style={{ fontSize: 16, fontWeight: 700 }}>
+          BCA Utama → GoPay
+        </div>
         <div
           style={{
-            width: 228,
-            background: 'var(--inner-card)',
-            borderRadius: 18,
-            overflow: 'hidden',
-            border: '1px solid var(--inner-border)',
-            boxShadow: '0 16px 32px rgba(15, 23, 42, 0.14)',
-            transform: 'rotate(-2.5deg)',
+            display: 'flex',
+            justifyContent: 'space-between',
+            paddingTop: 8,
+            borderTop: '1px solid #E5E7EB',
+            fontSize: 12,
           }}
         >
-          <div
-            style={{
-              background: 'linear-gradient(135deg, #10B981 0%, #0F766E 100%)',
-              color: '#FFFFFF',
-              textAlign: 'center',
-              padding: '12px',
-            }}
-          >
-            <div style={{ fontSize: 14, fontWeight: 700 }}>Transfer Dompet</div>
-            <div style={{ fontSize: 10.5, opacity: 0.9 }}>BCA Utama ke GoPay</div>
-          </div>
-          <div style={{ padding: '10px 13px 12px', display: 'flex', flexDirection: 'column', gap: 7, fontSize: 11 }}>
-            {[
-              ['Jenis transaksi', 'Transfer internal'],
-              ['Dari dompet', 'BCA Utama'],
-              ['Ke dompet', 'GoPay'],
-              ['Nominal', 'Rp 500.000'],
-              ['Beban bulanan', 'Rp 0 (Netral)'],
-            ].map(([k, v], idx) => (
-              <div
-                key={k}
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  paddingBottom: idx < 4 ? 5 : 0,
-                  borderBottom: idx < 4 ? '1px solid var(--row-divider)' : 'none',
-                }}
-              >
-                <span style={{ color: 'var(--text-muted)' }}>{k}</span>
-                <strong className="tabular" style={idx === 4 ? { color: 'var(--transfer)' } : undefined}>
-                  {v}
-                </strong>
-              </div>
-            ))}
-          </div>
+          <span style={{ color: '#4B5563' }}>Beban Bulanan</span>
+          <strong className="mono" style={{ color: '#0F766E' }}>
+            Rp 0 (Netral)
+          </strong>
         </div>
       </div>
     )
@@ -208,104 +163,37 @@ function SlidePreview({ step }: { step: number }) {
   return (
     <div
       style={{
-        background: 'var(--stage-3)',
-        borderRadius: 18,
-        padding: 16,
-        minHeight: 280,
+        width: 228,
+        background: '#1B1D21',
+        color: '#FFFFFF',
+        borderRadius: 20,
+        padding: 18,
+        boxShadow: '0 20px 36px rgba(0, 0, 0, 0.22)',
+        transform: 'rotate(2deg)',
         display: 'flex',
         flexDirection: 'column',
-        justifyContent: 'center',
-        gap: 10,
-        border: '1px solid var(--inner-border)',
+        gap: 12,
       }}
     >
-      <div
-        style={{
-          background: 'var(--inner-card)',
-          border: '1px solid var(--inner-border)',
-          borderRadius: 14,
-          padding: '12px 14px',
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-        }}
-      >
-        <div>
-          <div style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>Pengeluaran Bulan Ini</div>
-          <div className="tabular" style={{ fontSize: 15.5, fontWeight: 700, marginTop: 2 }}>
-            Rp 3.850.000
-          </div>
-          <div style={{ fontSize: 10.5, color: 'var(--income)', fontWeight: 600, marginTop: 2 }}>
-            -8% vs bulan lalu
-          </div>
-        </div>
-        <svg width="72" height="28" viewBox="0 0 72 28" fill="none" aria-hidden="true">
-          <path
-            d="M2 22 L15 16 L27 19 L40 10 L54 14 L70 5"
-            stroke="#0F766E"
-            strokeWidth="2.4"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        </svg>
+      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10, color: '#9CA3AF' }}>
+        <span>TREN 6 BULAN</span>
+        <span>[Contoh Data]</span>
       </div>
-
-      <div
-        style={{
-          background: 'var(--inner-card)',
-          border: '1px solid var(--inner-border)',
-          borderRadius: 14,
-          padding: '12px 14px',
-        }}
-      >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
-          <div>
-            <div style={{ fontSize: 10, color: 'var(--text-muted)' }}>Jul–Des · 6 Bulan</div>
-            <div className="tabular" style={{ fontSize: 14, fontWeight: 700, marginTop: 2 }}>
-              Rp 21,4 jt
-            </div>
-          </div>
-          <span style={{ fontSize: 10.5, fontWeight: 600, color: 'var(--transfer)' }}>Tren Stabil</span>
-        </div>
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'flex-end',
-            justifyContent: 'space-between',
-            gap: 8,
-            height: 68,
-            marginTop: 10,
-          }}
-        >
-          {[
-            { label: 'Agu', h: 28, accent: false },
-            { label: 'Sep', h: 22, accent: false },
-            { label: 'Okt', h: 48, accent: true },
-            { label: 'Nov', h: 32, accent: false },
-            { label: 'Des', h: 40, accent: true },
-          ].map((bar) => (
-            <div
-              key={bar.label}
-              style={{
-                flex: 1,
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                gap: 4,
-              }}
-            >
-              <div
-                style={{
-                  width: 12,
-                  height: bar.h,
-                  borderRadius: '5px 5px 2px 2px',
-                  background: bar.accent ? 'var(--bar-accent)' : 'var(--bar-fill)',
-                }}
-              />
-              <span style={{ fontSize: 9.5, color: 'var(--text-muted)' }}>{bar.label}</span>
-            </div>
-          ))}
-        </div>
+      <div className="mono" style={{ fontSize: 17, fontWeight: 700, color: '#5EEAD4' }}>
+        Turun 8% dari bln lalu
+      </div>
+      <div style={{ display: 'flex', alignItems: 'flex-end', gap: 8, height: 44 }}>
+        {TREND_BARS.map((bar, idx) => (
+          <div
+            key={idx}
+            style={{
+              flex: 1,
+              height: bar.h,
+              background: bar.accent ? '#2DD4BF' : '#374151',
+              borderRadius: 4,
+            }}
+          />
+        ))}
       </div>
     </div>
   )
@@ -313,212 +201,225 @@ function SlidePreview({ step }: { step: number }) {
 
 function GoogleGlyph() {
   return (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+    <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
       <path d="M21.35 11.1h-9.17v2.73h6.51c-.33 3.81-3.5 5.44-6.5 5.44C8.36 19.27 5 16.25 5 12c0-4.1 3.2-7.27 7.2-7.27 3.09 0 4.9 1.97 4.9 1.97L19 4.72S16.56 2 12.1 2C6.42 2 2.03 6.8 2.03 12c0 5.05 4.13 10 10.22 10 5.35 0 9.25-3.67 9.25-9.09 0-1.15-.15-1.81-.15-1.81Z" />
     </svg>
   )
 }
 
+const STEP_ICONS = [Wallet, ArrowLeftRight, BarChart3] as const
+
 export function LoginPage() {
   const { signIn, isSigningIn, authError } = useAuth()
-  const { resolvedTheme, setPreference } = useTheme()
   const isOnline = useOnlineStatus()
   const [step, setStep] = useState(0)
+  const [exiting, setExiting] = useState(false)
+  const [autoCycle, setAutoCycle] = useState(true)
+  const swapTimerRef = useRef<number | null>(null)
+
+  const transitionTo = (nextStep: number) => {
+    if (nextStep === step) return
+    if (swapTimerRef.current) window.clearTimeout(swapTimerRef.current)
+
+    const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    if (reducedMotion) {
+      setStep(nextStep)
+      return
+    }
+
+    setExiting(true)
+    swapTimerRef.current = window.setTimeout(() => {
+      setStep(nextStep)
+      setExiting(false)
+    }, 180)
+  }
+
+  useEffect(() => {
+    if (!autoCycle) return
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return
+
+    const id = window.setInterval(() => {
+      transitionTo((step + 1) % STATES.length)
+    }, 4200)
+
+    return () => window.clearInterval(id)
+  }, [autoCycle, step])
+
+  useEffect(() => {
+    return () => {
+      if (swapTimerRef.current) window.clearTimeout(swapTimerRef.current)
+    }
+  }, [])
+
+  const handleSelectStep = (idx: number) => {
+    setAutoCycle(false)
+    transitionTo(idx)
+  }
 
   const handleGoogleSignIn = () => {
     if (!isOnline || isSigningIn) return
     void signIn()
   }
 
+  const active = STATES[step]
+
   return (
-    <div
-      style={{
-        minHeight: '100dvh',
-        background: 'var(--stage-canvas)',
-        display: 'flex',
-        flexDirection: 'column',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: '20px 16px',
-        gap: 14,
-      }}
-    >
-      <div style={{ width: '100%', maxWidth: 960, display: 'flex', flexDirection: 'column', gap: 12 }}>
+    <div className="onboarding-page">
+      <div className="onboarding-banners">
         {!isOnline && <OfflineBanner />}
         <IosInstallBanner />
       </div>
 
-      {/* Desktop Adaptive Split Card & Mobile Interactive Onboarding */}
-      <div
-        style={{
-          width: '100%',
-          maxWidth: 960,
-          background: 'var(--phone-bg)',
-          borderRadius: 28,
-          border: '1px solid var(--phone-border)',
-          boxShadow: 'var(--phone-shadow)',
-          overflow: 'hidden',
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(310px, 1fr))',
-        }}
+      <section
+        className={`onboarding-window auth-login-enter${isSigningIn ? ' signing-in' : ''}`}
+        aria-label="Selamat datang di Dompetku"
       >
-        {/* Left: Interactive Visual Preview */}
-        <div
-          style={{
-            padding: '26px 24px',
-            borderRight: '1px solid var(--inner-border)',
-            display: 'flex',
-            flexDirection: 'column',
-            justifyContent: 'space-between',
-            gap: 18,
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <div className="brand-mark">
-                <Wallet size={19} aria-hidden="true" />
+        <div className="onboarding-grid">
+          <div className="onboarding-blob" data-step={step}>
+            <div className="onboarding-blob-shape" aria-hidden="true" />
+            <div className="onboarding-orb-a" aria-hidden="true" />
+            <div className="onboarding-orb-b" aria-hidden="true" />
+
+            <div>
+              <div
+                style={{
+                  position: 'relative',
+                  zIndex: 2,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 8,
+                  fontSize: 14,
+                  fontWeight: 600,
+                }}
+              >
+                <span
+                  style={{
+                    width: 24,
+                    height: 24,
+                    borderRadius: 7,
+                    background: 'rgba(255, 255, 255, 0.22)',
+                    display: 'grid',
+                    placeItems: 'center',
+                  }}
+                  aria-hidden="true"
+                >
+                  <Wallet size={14} />
+                </span>
+                <span>Dompetku</span>
               </div>
-              <strong style={{ fontSize: 18, letterSpacing: '-0.02em' }}>Dompetku</strong>
+
+              <div className="onboarding-title-mask">
+                <h1 className={`onboarding-hero-title display-font${exiting ? ' exiting' : ''}`}>
+                  {active.line1}
+                  <br />
+                  {active.line2}
+                </h1>
+              </div>
             </div>
 
-            <button
-              type="button"
-              className="icon-btn"
-              title="Ubah tema"
-              aria-label="Ubah tema"
-              onClick={() => setPreference(resolvedTheme === 'dark' ? 'light' : 'dark')}
-            >
-              {resolvedTheme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
-            </button>
+            <div className={`onboarding-prop-stage${exiting ? ' exiting' : ''}`}>
+              <HeroProp step={step} />
+            </div>
           </div>
 
-          <SlidePreview step={step} />
+          <div className="onboarding-right">
+            <div>
+              <h2
+                className="display-font"
+                style={{
+                  margin: 0,
+                  fontSize: 30,
+                  lineHeight: '34px',
+                  letterSpacing: '-0.025em',
+                  fontWeight: 600,
+                }}
+              >
+                Ringkasan
+                <br />
+                Dompetku
+              </h2>
 
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
-            <div style={{ display: 'flex', gap: 6 }}>
-              {SLIDES.map((s, idx) => (
-                <button
-                  key={s.title}
-                  type="button"
-                  aria-label={`Lihat langkah ${idx + 1}`}
-                  onClick={() => setStep(idx)}
+              <div style={{ marginTop: 20 }}>
+                <div
                   style={{
-                    border: 0,
-                    padding: 0,
-                    height: 5,
-                    width: step === idx ? 26 : 14,
-                    borderRadius: 999,
-                    background: step === idx ? 'var(--brand)' : 'var(--pill-inactive)',
-                    transition: 'width 180ms var(--ease-out), background 180ms var(--ease-out)',
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    padding: '0 4px 8px',
+                    fontSize: 11,
+                    fontWeight: 600,
+                    letterSpacing: '0.06em',
+                    color: 'var(--text-muted)',
+                    borderBottom: '1px solid var(--row-divider)',
                   }}
-                />
-              ))}
+                >
+                  <span>FITUR UTAMA</span>
+                  <span>CONTOH DATA</span>
+                </div>
+
+                <div className={`onboarding-rows${exiting ? ' exiting' : ''}`}>
+                  {active.rows.map((row) => (
+                    <div key={row.title} className="onboarding-row">
+                      <div>
+                        <div style={{ fontSize: 15, fontWeight: 600 }}>{row.title}</div>
+                        <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>{row.desc}</div>
+                      </div>
+                      <div className="onboarding-row-badge mono">{row.badge}</div>
+                      <div className="mono" style={{ fontSize: 12.5, fontWeight: 600, textAlign: 'right', minWidth: 74 }}>
+                        {row.value}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
             </div>
-            <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-              Akun baru otomatis mendapat dompet Tunai
-            </span>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              {authError && (
+                <div className="error-box" role="alert">
+                  {authError}
+                </div>
+              )}
+              <div style={{ fontSize: 12, lineHeight: '18px', color: 'var(--text-muted)' }}>
+                Gratis dipakai. Akun baru otomatis mendapat dompet Tunai dan 13 kategori awal, sinkron di Web,
+                PWA iPhone, dan Android.
+              </div>
+            </div>
           </div>
         </div>
 
-        {/* Right: Feature Steps & Sign-In CTA */}
-        <div
-          style={{
-            padding: '30px 28px',
-            display: 'flex',
-            flexDirection: 'column',
-            justifyContent: 'center',
-            gap: 18,
-          }}
-        >
-          <div>
-            <h1
-              className="display-font"
-              style={{ margin: '0 0 8px', fontSize: 25, fontWeight: 700, letterSpacing: '-0.03em' }}
-            >
-              Selamat Datang di Dompetku
-            </h1>
-            <p style={{ margin: 0, fontSize: 14, lineHeight: 1.55, color: 'var(--text-muted)' }}>
-              Kelola pemasukan, pengeluaran, dan transfer antar dompet secara online dengan
-              ringkasan arus kas yang selalu jelas.
-            </p>
-          </div>
-
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            {SLIDES.map((slide, idx) => {
-              const active = step === idx
+        <div className="onboarding-footer">
+          <div className="onboarding-stepper" role="tablist" aria-label="Tahap onboarding">
+            <div className="onboarding-stepper-line" aria-hidden="true" />
+            {STATES.map((s, idx) => {
+              const Icon = STEP_ICONS[idx]
               return (
                 <button
-                  key={slide.title}
+                  key={s.label}
                   type="button"
-                  onClick={() => setStep(idx)}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 12,
-                    padding: '11px 13px',
-                    borderRadius: 14,
-                    border: `1px solid ${active ? 'var(--brand)' : 'var(--inner-border)'}`,
-                    background: 'var(--inner-card)',
-                    textAlign: 'left',
-                    boxShadow: active ? '0 8px 18px rgba(15, 118, 110, 0.12)' : 'none',
-                    transition: 'border-color 150ms var(--ease-out)',
-                  }}
+                  role="tab"
+                  aria-selected={step === idx}
+                  aria-label={`Lihat langkah ${idx + 1}: ${s.label}`}
+                  className={`onboarding-step-btn${step === idx ? ' active' : ''}`}
+                  onClick={() => handleSelectStep(idx)}
                 >
-                  <span
-                    style={{
-                      width: 28,
-                      height: 28,
-                      borderRadius: 9,
-                      background: active ? 'var(--brand)' : 'var(--brand-soft)',
-                      color: active ? '#FFFFFF' : 'var(--transfer)',
-                      display: 'grid',
-                      placeItems: 'center',
-                      fontWeight: 700,
-                      fontSize: 12,
-                      flexShrink: 0,
-                    }}
-                  >
-                    {idx + 1}
-                  </span>
-                  <div style={{ minWidth: 0 }}>
-                    <div style={{ fontSize: 13.5, fontWeight: 600 }}>{slide.shortTitle}</div>
-                    <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{slide.shortDesc}</div>
-                  </div>
+                  <Icon size={14} aria-hidden="true" />
                 </button>
               )
             })}
           </div>
 
-          {authError && (
-            <div className="error-box" role="alert">
-              {authError}
-            </div>
-          )}
-
-          <div style={{ display: 'flex', gap: 10 }}>
-            {step < SLIDES.length - 1 && (
-              <button
-                type="button"
-                className="btn"
-                onClick={() => setStep((s) => Math.min(s + 1, SLIDES.length - 1))}
-              >
-                Lanjut
-                <ArrowRight size={15} aria-hidden="true" />
-              </button>
-            )}
-            <button
-              type="button"
-              className="cta-btn"
-              style={{ flex: 1, minHeight: 48 }}
-              disabled={isSigningIn || !isOnline}
-              onClick={handleGoogleSignIn}
-            >
-              <GoogleGlyph />
-              <span>{isSigningIn ? 'Menghubungkan...' : 'Masuk dengan Google'}</span>
-            </button>
-          </div>
+          <button
+            type="button"
+            className="onboarding-cta"
+            disabled={isSigningIn || !isOnline}
+            onClick={handleGoogleSignIn}
+          >
+            <GoogleGlyph />
+            <span>{isSigningIn ? 'Menghubungkan...' : 'Masuk dengan Google'}</span>
+            {!isSigningIn && <span aria-hidden="true">→</span>}
+          </button>
         </div>
-      </div>
+      </section>
     </div>
   )
 }

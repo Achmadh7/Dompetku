@@ -1,5 +1,4 @@
 import { useEffect, useRef } from 'react'
-import { useTheme } from '../hooks/useTheme'
 
 interface Particle {
   x: number
@@ -14,7 +13,6 @@ interface Particle {
  */
 export function VantaNetCanvas() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
-  const { resolvedTheme } = useTheme()
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -48,9 +46,9 @@ export function VantaNetCanvas() {
       vy: (Math.random() - 0.5) * 0.35,
     }))
 
-    const dotColor = resolvedTheme === 'dark' ? 'rgba(20, 184, 166, 0.55)' : 'rgba(15, 118, 110, 0.35)'
-    const lineRgb = resolvedTheme === 'dark' ? '20, 184, 166' : '15, 118, 110'
-    const maxAlpha = resolvedTheme === 'dark' ? 0.24 : 0.16
+    const dotColor = 'rgba(15, 118, 110, 0.35)'
+    const lineRgb = '15, 118, 110'
+    const maxAlpha = 0.16
 
     const drawFrame = () => {
       ctx.clearRect(0, 0, width, height)
@@ -98,7 +96,7 @@ export function VantaNetCanvas() {
       window.removeEventListener('resize', resize)
       if (animId) window.cancelAnimationFrame(animId)
     }
-  }, [resolvedTheme])
+  }, [])
 
   return <canvas ref={canvasRef} className="vanta-canvas" aria-hidden="true" />
 }

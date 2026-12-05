@@ -5,7 +5,6 @@ import { ErrorBoundary } from './components/ErrorBoundary'
 import { StateLoadingCard } from './components/StateViews'
 import { AuthProvider, useAuth } from './hooks/useAuth'
 import { DompetkuProvider } from './hooks/useDompetkuData'
-import { ThemeProvider } from './hooks/useTheme'
 import { LoginPage } from './pages/LoginPage'
 
 const DashboardPage = lazy(() =>
@@ -77,15 +76,13 @@ function AppRoutes() {
 export function App() {
   return (
     <ErrorBoundary>
-      <ThemeProvider>
-        <AuthProvider>
-          <DompetkuProvider>
-            <BrowserRouter>
-              <AppRoutes />
-            </BrowserRouter>
-          </DompetkuProvider>
-        </AuthProvider>
-      </ThemeProvider>
+      <AuthProvider>
+        <DompetkuProvider>
+          <BrowserRouter>
+            <AppRoutes />
+          </BrowserRouter>
+        </DompetkuProvider>
+      </AuthProvider>
     </ErrorBoundary>
   )
 }

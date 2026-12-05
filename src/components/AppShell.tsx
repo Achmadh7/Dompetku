@@ -2,25 +2,40 @@ import {
   BarChart3,
   CreditCard,
   Home,
-  Moon,
   PanelLeftClose,
   PanelLeftOpen,
-  Plus,
   Settings,
-  Sun,
+  Tag,
   Wallet as WalletIcon,
 } from 'lucide-react'
+import { useRef, useState } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { useAuth } from '../hooks/useAuth'
-import { useDompetku } from '../hooks/useDompetkuData'
 import { useOnlineStatus } from '../hooks/useOnlineStatus'
-import { useTheme } from '../hooks/useTheme'
 import { IosInstallBanner } from './IosInstallBanner'
 import { OfflineBanner } from './StateViews'
 import { TransactionFormModal } from './TransactionFormModal'
 import { VantaNetCanvas } from './VantaNetCanvas'
 
-const NAV_ITEMS = [
+const NAV_GROUPS = [
+  {
+    label: 'Utama',
+    items: [
+      { to: '/beranda', label: 'Beranda', icon: Home, end: true },
+      { to: '/analitik', label: 'Analitik', icon: BarChart3, end: true },
+      { to: '/dompet', label: 'Dompet', icon: CreditCard, end: true },
+    ],
+  },
+  {
+    label: 'Sistem',
+    items: [
+      { to: '/pengaturan/kategori', label: 'Kategori', icon: Tag, end: true },
+      { to: '/pengaturan', label: 'Pengaturan', icon: Settings, end: true },
+    ],
+  },
+] as const
+
+const MOBILE_NAV_ITEMS = [
   { to: '/beranda', label: 'Beranda', icon: Home },
   { to: '/analitik', label: 'Analitik', icon: BarChart3 },
   { to: '/dompet', label: 'Dompet', icon: CreditCard },
@@ -35,42 +50,61 @@ const PAGE_TITLES: Record<string, string> = {
   '/pengaturan/kategori': 'Kelola Kategori',
 }
 
+const SIDEBAR_COLLAPSED_KEY = 'dompetku.sidebarCollapsed'
+
 export function AppShell() {
   const location = useLocation()
-  const { user } = useAuth()
-  const {
-    resolvedTheme,
-    setPreference,
-    sidebarVariant,
-    sidebarCollapsed,
-    toggleSidebarCollapsed,
-  } = useTheme()
-  const { openCreateTransaction } = useDompetku()
+  const { user, isSigningOut } = useAuth()
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(
+    () => localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === 'true',
+  )
+  const toggleSidebarCollapsed = () => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev
+      localStorage.setItem(SIDEBAR_COLLAPSED_KEY, String(next))
+      return next
+    })
+  }
   const isOnline = useOnlineStatus()
+
+  const [instantTooltip, setInstantTooltip] = useState(false)
+  const tooltipTimerRef = useRef<number | null>(null)
 
   const pageTitle = PAGE_TITLES[location.pathname] ?? 'Dompetku'
   const initials = (user?.displayName ?? 'D').slice(0, 1).toUpperCase()
 
-  const sidebarClasses = [
-    'floating-sidebar',
-    sidebarCollapsed ? 'collapsed' : '',
-    sidebarVariant === 'rim' ? 'variant-rim' : '',
-    sidebarVariant === 'pill' ? 'variant-pill' : '',
-  ]
-    .filter(Boolean)
-    .join(' ')
+  const handleNavMouseEnter = () => {
+    if (tooltipTimerRef.current !== null) {
+      window.clearTimeout(tooltipTimerRef.current)
+    }
+    tooltipTimerRef.current = window.setTimeout(() => setInstantTooltip(true), 260)
+  }
+
+  const handleNavMouseLeave = () => {
+    if (tooltipTimerRef.current !== null) {
+      window.clearTimeout(tooltipTimerRef.current)
+    }
+    tooltipTimerRef.current = window.setTimeout(() => setInstantTooltip(false), 120)
+  }
 
   return (
-    <div className="app-stage">
+    <div className={`app-stage${isSigningOut ? ' auth-exiting' : ''}`}>
+      <a href="#mainWorkspace" className="skip-link">
+        Lewati ke konten utama
+      </a>
+
       <VantaNetCanvas />
 
       <div className="shell">
-        <div className={`sidebar-slot ${sidebarVariant === 'pill' ? 'variant-pill' : ''}`}>
-          <aside className={sidebarClasses} aria-label="Navigasi utama">
+        <div className="sidebar-slot">
+          <aside
+            className={`floating-sidebar auth-stagger-1 ${sidebarCollapsed ? 'collapsed' : ''}`}
+            aria-label="Navigasi utama"
+          >
             <div className="sidebar-top">
               <div className="brand-cluster">
                 <div className="brand-mark">
-                  <WalletIcon size={19} aria-hidden="true" />
+                  <WalletIcon size={18} aria-hidden="true" />
                 </div>
                 <span className="brand-text">Dompetku</span>
               </div>
@@ -79,6 +113,7 @@ export function AppShell() {
                 type="button"
                 className="icon-btn"
                 onClick={toggleSidebarCollapsed}
+                aria-expanded={!sidebarCollapsed}
                 title={sidebarCollapsed ? 'Perluas sidebar' : 'Ciutkan sidebar'}
                 aria-label={sidebarCollapsed ? 'Perluas sidebar' : 'Ciutkan sidebar'}
               >
@@ -86,27 +121,34 @@ export function AppShell() {
               </button>
             </div>
 
-            <button
-              type="button"
-              className="cta-btn"
-              onClick={() => openCreateTransaction()}
-              title="Catat transaksi"
+            <nav
+              className="nav-groups"
+              data-instant={instantTooltip ? 'true' : 'false'}
+              onPointerEnter={handleNavMouseEnter}
+              onPointerLeave={handleNavMouseLeave}
+              aria-label="Menu aplikasi"
             >
-              <Plus size={18} strokeWidth={2.4} aria-hidden="true" />
-              <span className="cta-label">Catat transaksi</span>
-            </button>
+              {NAV_GROUPS.map((group, groupIndex) => (
+                <div key={group.label} className="nav-group">
+                  {groupIndex > 0 && <div className="group-divider" aria-hidden="true" />}
+                  <div className="group-label">{group.label}</div>
 
-            <nav className="nav-list">
-              {NAV_ITEMS.map(({ to, label, icon: Icon }) => (
-                <NavLink
-                  key={to}
-                  to={to}
-                  data-tooltip={label}
-                  className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
-                >
-                  <Icon size={18} aria-hidden="true" />
-                  <span className="nav-label">{label}</span>
-                </NavLink>
+                  {group.items.map(({ to, label, icon: Icon, end }) => (
+                    <NavLink
+                      key={to}
+                      to={to}
+                      end={end}
+                      aria-label={label}
+                      className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
+                    >
+                      <Icon size={18} aria-hidden="true" />
+                      <span className="nav-label">{label}</span>
+                      <span className="nav-tooltip" role="tooltip">
+                        {label}
+                      </span>
+                    </NavLink>
+                  ))}
+                </div>
               ))}
             </nav>
 
@@ -133,7 +175,7 @@ export function AppShell() {
                 {user?.email && (
                   <div
                     style={{
-                      fontSize: 11,
+                      fontSize: 12,
                       color: 'var(--text-muted)',
                       whiteSpace: 'nowrap',
                       overflow: 'hidden',
@@ -149,25 +191,13 @@ export function AppShell() {
         </div>
 
         <div className="main-area">
-          <header className="floating-header">
+          <header className="floating-header auth-stagger-1">
             <div className="header-left">
               <h1 className="page-title">{pageTitle}</h1>
             </div>
-
-            <div className="header-actions">
-              <button
-                type="button"
-                className="icon-btn"
-                title={resolvedTheme === 'dark' ? 'Beralih ke tema terang' : 'Beralih ke tema gelap'}
-                aria-label="Ubah tema"
-                onClick={() => setPreference(resolvedTheme === 'dark' ? 'light' : 'dark')}
-              >
-                {resolvedTheme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
-              </button>
-            </div>
           </header>
 
-          <main className="scroll-content">
+          <main id="mainWorkspace" className="scroll-content">
             <div className="content-container">
               {!isOnline && <OfflineBanner />}
               <IosInstallBanner />
@@ -176,9 +206,9 @@ export function AppShell() {
           </main>
         </div>
 
-        <div className="mobile-dock-wrap">
+        <div className="mobile-dock-wrap auth-stagger-3">
           <nav className="mobile-floating-dock" aria-label="Navigasi bawah">
-            {NAV_ITEMS.map(({ to, label, icon: Icon }) => (
+            {MOBILE_NAV_ITEMS.map(({ to, label, icon: Icon }) => (
               <NavLink
                 key={to}
                 to={to}
@@ -189,15 +219,6 @@ export function AppShell() {
               </NavLink>
             ))}
           </nav>
-
-          <button
-            type="button"
-            className="mobile-dock-fab"
-            aria-label="Catat transaksi"
-            onClick={() => openCreateTransaction()}
-          >
-            <Plus size={22} strokeWidth={2.4} />
-          </button>
         </div>
       </div>
 

@@ -1,8 +1,6 @@
 export type WalletType = 'cash' | 'bank' | 'ewallet' | 'savings' | 'other'
 export type CategoryType = 'expense' | 'income'
 export type TransactionType = 'expense' | 'income' | 'transfer'
-export type ThemePreference = 'system' | 'light' | 'dark'
-export type SidebarGlassVariant = 'minimal' | 'rim' | 'pill'
 
 export interface AppUserProfile {
   id: string

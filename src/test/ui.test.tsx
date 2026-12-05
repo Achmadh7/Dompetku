@@ -1,8 +1,106 @@
-import { render, screen, fireEvent } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { AppShell } from '../components/AppShell'
 import { MonthSelectorBar } from '../components/MonthSelectorBar'
 import { DompetkuProvider } from '../hooks/useDompetkuData'
-import { formatPeriodLabel, getCurrentMonthPeriod, getPreviousMonthPeriod } from '../lib/formatters'
+import {
+  formatPeriodLabel,
+  getCurrentMonthPeriod,
+  getPreviousMonthPeriod,
+} from '../lib/formatters'
+import { DashboardPage } from '../pages/DashboardPage'
+import { LoginPage } from '../pages/LoginPage'
+
+const mockSignIn = vi.hoisted(() => vi.fn())
+
+vi.mock('../hooks/useAuth', () => ({
+  useAuth: () => ({
+    user: {
+      id: 'u1',
+      email: 'user@example.com',
+      fullName: 'Pengguna Uji',
+      avatarUrl: null,
+      displayName: 'Pengguna Uji',
+    },
+    initializing: false,
+    authError: null,
+    isSigningIn: false,
+    isSigningOut: false,
+    signIn: mockSignIn,
+    signOut: vi.fn(),
+    clearAuthError: vi.fn(),
+  }),
+}))
+
+vi.mock('../components/VantaNetCanvas', () => ({
+  VantaNetCanvas: () => null,
+}))
+
+vi.mock('../services/analyticsService', () => ({
+  fetchMonthlySummary: vi.fn().mockResolvedValue({
+    period: { year: 2026, month: 12 },
+    totalIncome: 6_500_000,
+    totalExpense: 3_850_000,
+    netCashflow: 2_650_000,
+    totalWalletBalance: 14_320_000,
+    categoryTotals: [],
+  }),
+}))
+
+vi.mock('../services/walletService', () => ({
+  fetchWallets: vi.fn().mockResolvedValue([
+    {
+      id: 'w1',
+      userId: 'u1',
+      name: 'BCA Utama',
+      type: 'bank',
+      initialBalance: 11_200_000,
+      currentBalance: 11_200_000,
+      colorHex: '#0F766E',
+      iconName: 'account_balance',
+      sortOrder: 0,
+      isArchived: false,
+      createdAt: null,
+      updatedAt: null,
+    },
+    {
+      id: 'w2',
+      userId: 'u1',
+      name: 'GoPay',
+      type: 'ewallet',
+      initialBalance: 1_670_000,
+      currentBalance: 1_670_000,
+      colorHex: '#0D9488',
+      iconName: 'wallet',
+      sortOrder: 1,
+      isArchived: false,
+      createdAt: null,
+      updatedAt: null,
+    },
+  ]),
+}))
+
+vi.mock('../services/transactionService', () => ({
+  fetchMonthlyTransactions: vi.fn().mockResolvedValue([
+    {
+      id: 'tx1',
+      userId: 'u1',
+      walletId: 'w1',
+      destinationWalletId: null,
+      categoryId: 'c1',
+      type: 'expense',
+      amount: 45_000,
+      transactionDate: new Date(2026, 11, 5, 12, 30),
+      note: 'Makan siang',
+      walletName: 'BCA Utama',
+      destinationWalletName: null,
+      categoryName: 'Makan & Minum',
+      categoryIconName: 'restaurant',
+      categoryColorHex: '#DC2626',
+    },
+  ]),
+}))
 
 describe('MonthSelectorBar', () => {
   it('displays current month and navigates to previous month on click', () => {
@@ -19,5 +117,109 @@ describe('MonthSelectorBar', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Bulan sebelumnya' }))
     expect(screen.getByText(formatPeriodLabel(prev))).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Bulan ini' })).toBeInTheDocument()
+  })
+})
+
+describe('AppShell Compact Pill Dock', () => {
+  it('renders grouped navigation and toggles collapse state cleanly', () => {
+    localStorage.clear()
+
+    render(
+      <DompetkuProvider>
+        <MemoryRouter initialEntries={['/pengaturan/kategori']}>
+          <Routes>
+            <Route element={<AppShell />}>
+              <Route path="/pengaturan/kategori" element={<div>Halaman Kategori</div>} />
+            </Route>
+          </Routes>
+        </MemoryRouter>
+      </DompetkuProvider>,
+    )
+
+    expect(screen.getByText('Utama')).toBeInTheDocument()
+    expect(screen.getByText('Sistem')).toBeInTheDocument()
+
+    // Desktop sidebar highlights only Kategori (not Pengaturan); mobile dock highlights parent Pengaturan
+    const sidebar = screen.getByRole('complementary', { name: 'Navigasi utama' })
+    expect(within(sidebar).getByRole('link', { name: 'Kategori' })).toHaveClass('active')
+    expect(within(sidebar).getByRole('link', { name: 'Pengaturan' })).not.toHaveClass('active')
+
+    const mobileDock = screen.getByRole('navigation', { name: 'Navigasi bawah' })
+    expect(within(mobileDock).getByRole('link', { name: 'Pengaturan' })).toHaveClass('active')
+    expect(screen.queryByRole('button', { name: 'Catat transaksi' })).not.toBeInTheDocument()
+
+    const toggleBtn = screen.getByRole('button', { name: 'Ciutkan sidebar' })
+    expect(toggleBtn).toHaveAttribute('aria-expanded', 'true')
+
+    fireEvent.click(toggleBtn)
+    const expandBtn = screen.getByRole('button', { name: 'Perluas sidebar' })
+    expect(expandBtn).toHaveAttribute('aria-expanded', 'false')
+  })
+})
+
+describe('LoginPage Onboarding', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+    mockSignIn.mockReset()
+  })
+
+  it('switches between the 3 onboarding steps and triggers Google sign-in', () => {
+    vi.useFakeTimers()
+
+    render(<LoginPage />)
+
+    expect(screen.getByText('Dompet Tunai')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Lihat langkah 2: Transfer' }))
+    act(() => {
+      vi.advanceTimersByTime(200)
+    })
+
+    expect(screen.getByText('Laporan Bulanan')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /Masuk dengan Google/i }))
+    expect(mockSignIn).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('DashboardPage Pin Layout', () => {
+  it('renders balance card stack, 4 quick actions, and single compact overview card', async () => {
+    render(
+      <DompetkuProvider>
+        <MemoryRouter>
+          <DashboardPage />
+        </MemoryRouter>
+      </DompetkuProvider>,
+    )
+
+    await waitFor(() => {
+      expect(screen.getByText('Ringkasan Pengeluaran')).toBeInTheDocument()
+    })
+
+    expect(screen.getByText('Total Saldo Semua Dompet')).toBeInTheDocument()
+    expect(screen.getByText('1 Kali')).toBeInTheDocument()
+    expect(screen.getByText('2 Aktif')).toBeInTheDocument()
+
+    const quickActions = screen.getByRole('group', { name: 'Aksi cepat pencatatan' })
+    expect(within(quickActions).getByRole('button', { name: 'Masuk' })).toBeInTheDocument()
+    expect(within(quickActions).getByRole('button', { name: 'Keluar' })).toBeInTheDocument()
+    expect(within(quickActions).getByRole('button', { name: 'Transfer' })).toBeInTheDocument()
+    expect(within(quickActions).getByRole('link', { name: 'Dompet' })).toHaveAttribute(
+      'href',
+      '/dompet',
+    )
+
+    const eyeBtn = screen.getByRole('button', { name: 'Sembunyikan saldo' })
+    expect(eyeBtn).toHaveAttribute('aria-pressed', 'false')
+    fireEvent.click(eyeBtn)
+    expect(screen.getByRole('button', { name: 'Tampilkan saldo' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+
+    const deckBtn = screen.getByRole('button', { name: /Tukar kartu dompet/i })
+    expect(deckBtn).not.toHaveClass('swapped')
+    fireEvent.click(deckBtn)
+    expect(deckBtn).toHaveClass('swapped')
   })
 })

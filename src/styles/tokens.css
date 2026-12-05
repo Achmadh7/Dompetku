@@ -1,4 +1,6 @@
 :root {
+  color-scheme: light;
+
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
@@ -13,54 +15,7 @@
   --radius-md: 14px;
   --radius-lg: 18px;
   --radius-xl: 24px;
-}
 
-html[data-theme="dark"] {
-  color-scheme: dark;
-  --bg-base: #090E0D;
-  --bg-fallback: radial-gradient(circle at 18% 15%, rgba(15, 118, 110, 0.28), transparent 46%),
-    radial-gradient(circle at 84% 78%, rgba(20, 184, 166, 0.14), transparent 52%), #090E0D;
-  --surface-card: rgba(20, 28, 26, 0.74);
-  --surface-card-solid: #141C1A;
-  --surface-bar: rgba(16, 23, 21, 0.84);
-  --surface-sidebar: rgba(18, 27, 25, 0.70);
-  --surface-tile: rgba(255, 255, 255, 0.05);
-  --surface-hover: rgba(94, 234, 212, 0.09);
-  --border-subtle: rgba(226, 232, 240, 0.12);
-  --border-glass: rgba(255, 255, 255, 0.16);
-  --border-brand: rgba(94, 234, 212, 0.34);
-  --specular-top: rgba(255, 255, 255, 0.16);
-  --text-primary: #F1F5F9;
-  --text-muted: #94A3B8;
-  --income: #34D399;
-  --income-bg: rgba(16, 185, 129, 0.14);
-  --expense: #F87171;
-  --expense-bg: rgba(239, 68, 68, 0.14);
-  --transfer: #5EEAD4;
-  --transfer-bg: rgba(20, 184, 166, 0.16);
-  --warning-bg: rgba(245, 158, 11, 0.16);
-  --warning-text: #FBBF24;
-  --shadow-float: 0 20px 50px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.12);
-  --shadow-card: 0 10px 28px rgba(0, 0, 0, 0.28);
-
-  /* Onboarding tokens */
-  --stage-canvas: radial-gradient(circle at 26% 18%, #162E2B 0%, #0D1A18 48%, #090E0D 100%);
-  --phone-bg: #141B1A;
-  --phone-border: rgba(94, 234, 212, 0.18);
-  --phone-shadow: 0 30px 64px rgba(0, 0, 0, 0.56);
-  --inner-card: #1C2624;
-  --inner-border: rgba(255, 255, 255, 0.10);
-  --pill-inactive: #2A3835;
-  --stage-1: #1A2422;
-  --stage-2: #25231C;
-  --stage-3: #192920;
-  --bar-fill: #475569;
-  --bar-accent: #14B8A6;
-  --row-divider: rgba(255, 255, 255, 0.08);
-}
-
-html[data-theme="light"] {
-  color-scheme: light;
   --bg-base: #EDF3F1;
   --bg-fallback: radial-gradient(circle at 18% 15%, rgba(20, 184, 166, 0.20), transparent 46%),
     radial-gradient(circle at 84% 78%, rgba(15, 118, 110, 0.12), transparent 52%), #EDF3F1;
@@ -88,10 +43,10 @@ html[data-theme="light"] {
   --shadow-card: 0 8px 24px rgba(15, 23, 42, 0.07);
 
   /* Onboarding tokens */
-  --stage-canvas: radial-gradient(circle at 26% 18%, #547273 0%, #394E58 46%, #24313F 100%);
+  --stage-canvas: #E8ECEB;
   --phone-bg: #FFFFFF;
-  --phone-border: rgba(255, 255, 255, 0.9);
-  --phone-shadow: 0 28px 60px rgba(10, 18, 28, 0.34), 0 4px 14px rgba(10, 18, 28, 0.14);
+  --phone-border: #D5D8DC;
+  --phone-shadow: 0 24px 48px rgba(15, 23, 42, 0.10);
   --inner-card: #FFFFFF;
   --inner-border: rgba(15, 23, 42, 0.08);
   --pill-inactive: #DCE4EA;

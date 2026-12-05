@@ -1,22 +1,16 @@
 import {
   ChevronRight,
   LogOut,
-  Monitor,
-  Moon,
   Smartphone,
-  Sun,
   Tag,
 } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { IosInstallGuideModal } from '../components/IosInstallBanner'
 import { useAuth } from '../hooks/useAuth'
-import { useTheme } from '../hooks/useTheme'
-import type { SidebarGlassVariant, ThemePreference } from '../types/dompetku'
 
 export function SettingsPage() {
   const { user, signOut } = useAuth()
-  const { preference, setPreference, sidebarVariant, setSidebarVariant } = useTheme()
 
   const [guideOpen, setGuideOpen] = useState(false)
   const [confirmSignOut, setConfirmSignOut] = useState(false)
@@ -57,54 +51,6 @@ export function SettingsPage() {
               {user.email}
             </div>
           )}
-        </div>
-      </section>
-
-      {/* Theme & Glass Style */}
-      <section className="glass-card card-pad stack-col">
-        <div>
-          <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 10 }}>Tema Tampilan</div>
-          <div className="segmented" role="group" aria-label="Tema tampilan">
-            {(
-              [
-                ['system', 'Sistem', Monitor],
-                ['light', 'Terang', Sun],
-                ['dark', 'Gelap', Moon],
-              ] as Array<[ThemePreference, string, typeof Sun]>
-            ).map(([value, label, Icon]) => (
-              <button
-                key={value}
-                type="button"
-                className={`segmented-btn ${preference === value ? 'active' : ''}`}
-                onClick={() => setPreference(value)}
-              >
-                <Icon size={15} aria-hidden="true" />
-                {label}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div>
-          <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 10 }}>Gaya Sidebar Kaca</div>
-          <div className="segmented" role="group" aria-label="Gaya sidebar kaca">
-            {(
-              [
-                ['minimal', 'Frosted Minimal'],
-                ['rim', 'Teal Rim'],
-                ['pill', 'Pill Dock'],
-              ] as Array<[SidebarGlassVariant, string]>
-            ).map(([value, label]) => (
-              <button
-                key={value}
-                type="button"
-                className={`segmented-btn ${sidebarVariant === value ? 'active' : ''}`}
-                onClick={() => setSidebarVariant(value)}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
         </div>
       </section>
 
