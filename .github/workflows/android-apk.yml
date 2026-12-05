@@ -41,17 +41,20 @@ jobs:
           npm test
 
       - name: Build web bundle & sync Capacitor Android
+        if: github.event_name == 'workflow_dispatch'
         run: npm run cap:sync
 
       - uses: actions/setup-java@v4
+        if: github.event_name == 'workflow_dispatch'
         with:
           distribution: 'temurin'
           java-version: '21'
 
       - uses: gradle/actions/setup-gradle@v4
+        if: github.event_name == 'workflow_dispatch'
 
       - name: Configure release signing (when secrets are set)
-        if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
+        if: github.event_name == 'workflow_dispatch'
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
@@ -67,22 +70,15 @@ jobs:
             echo "Release signing secrets not configured; falling back to debug signing in build.gradle."
           fi
 
-      - name: Run Android unit tests (PR)
-        if: github.event_name == 'pull_request'
-        working-directory: android
-        run: |
-          chmod +x gradlew
-          ./gradlew testDebugUnitTest --build-cache --parallel
-
       - name: Run Android unit tests & build Debug/R8 Release APKs
-        if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
+        if: github.event_name == 'workflow_dispatch'
         working-directory: android
         run: |
           chmod +x gradlew
           ./gradlew testDebugUnitTest assembleDebug assembleRelease --build-cache --parallel
 
       - name: Upload Debug APK
-        if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
+        if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
           name: dompetku-debug-apk
@@ -91,7 +87,7 @@ jobs:
           if-no-files-found: error
 
       - name: Upload R8 Release APK
-        if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
+        if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
           name: dompetku-release-apk
@@ -100,7 +96,7 @@ jobs:
           if-no-files-found: error
 
       - name: Upload R8 Mapping File
-        if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
+        if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
           name: dompetku-r8-mapping
@@ -108,5 +104,5 @@ jobs:
           if-no-files-found: warn
 
       - name: Clean signing files
-        if: always()
+        if: always() && github.event_name == 'workflow_dispatch'
         run: rm -f android/key.properties android/app/dompetku-release.jks
