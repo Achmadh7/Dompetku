@@ -111,7 +111,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                 ),
                                 const SizedBox(height: 8),
                                 Text(
-                                  'Catat pemasukan dan pengeluaran bulanan dari semua dompet Anda secara online.',
+                                  'Catat pemasukan dan pengeluaran bulanan Anda secara online dengan rapi.',
                                   style: Theme.of(context).textTheme.bodyLarge
                                       ?.copyWith(color: scheme.onSurfaceVariant),
                                 ),
@@ -169,7 +169,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                 ),
                                 const SizedBox(height: 14),
                                 Text(
-                                  'Akun baru otomatis dibuatkan dompet Tunai dan kategori default.',
+                                  'Akun baru otomatis disiapkan dompet utama dan kategori default.',
                                   style: Theme.of(context).textTheme.bodySmall
                                       ?.copyWith(color: scheme.onSurfaceVariant),
                                   textAlign: TextAlign.center,

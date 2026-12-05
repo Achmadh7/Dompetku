@@ -37,6 +37,7 @@ Future<bool?> showTransactionForm(
 
   return showModalBottomSheet<bool>(
     context: context,
+    useRootNavigator: true,
     isScrollControlled: true,
     useSafeArea: true,
     builder: (sheetContext) => TransactionFormSheet(
@@ -72,7 +73,6 @@ class _TransactionFormSheetState extends ConsumerState<TransactionFormSheet> {
   late TransactionType _type;
   late DateTime _selectedDate;
   String? _selectedWalletId;
-  String? _selectedDestinationWalletId;
   String? _selectedCategoryId;
   bool _isSubmitting = false;
   String? _submitError;
@@ -83,10 +83,12 @@ class _TransactionFormSheetState extends ConsumerState<TransactionFormSheet> {
   void initState() {
     super.initState();
     final existing = widget.existing;
-    _type = existing?.type ?? widget.initialType ?? TransactionType.expense;
+    final rawType = existing?.type ?? widget.initialType ?? TransactionType.expense;
+    _type = rawType == TransactionType.transfer
+        ? TransactionType.expense
+        : rawType;
     _selectedDate = existing?.transactionDate.toLocal() ?? DateTime.now();
     _selectedWalletId = existing?.walletId;
-    _selectedDestinationWalletId = existing?.destinationWalletId;
     _selectedCategoryId = existing?.categoryId;
 
     final initialAmount = existing != null
@@ -109,31 +111,17 @@ class _TransactionFormSheetState extends ConsumerState<TransactionFormSheet> {
       if (!hasSelectedWallet) {
         _selectedWalletId = wallets.first.id;
       }
-
-      if (_type == TransactionType.transfer && wallets.length >= 2) {
-        final validDest =
-            _selectedDestinationWalletId != null &&
-            _selectedDestinationWalletId != _selectedWalletId &&
-            wallets.any((w) => w.id == _selectedDestinationWalletId);
-        if (!validDest) {
-          _selectedDestinationWalletId = wallets
-              .firstWhere((w) => w.id != _selectedWalletId)
-              .id;
-        }
-      }
     }
 
-    if (_type != TransactionType.transfer) {
-      final targetCategoryType = _type == TransactionType.income
-          ? CategoryType.income
-          : CategoryType.expense;
-      final filtered = categories
-          .where((c) => c.type == targetCategoryType)
-          .toList();
-      if (filtered.isNotEmpty &&
-          !filtered.any((c) => c.id == _selectedCategoryId)) {
-        _selectedCategoryId = filtered.first.id;
-      }
+    final targetCategoryType = _type == TransactionType.income
+        ? CategoryType.income
+        : CategoryType.expense;
+    final filtered = categories
+        .where((c) => c.type == targetCategoryType)
+        .toList();
+    if (filtered.isNotEmpty &&
+        !filtered.any((c) => c.id == _selectedCategoryId)) {
+      _selectedCategoryId = filtered.first.id;
     }
   }
 
@@ -179,19 +167,11 @@ class _TransactionFormSheetState extends ConsumerState<TransactionFormSheet> {
     }
 
     if (_selectedWalletId == null) {
-      setState(() => _submitError = 'Pilih dompet terlebih dahulu.');
+      setState(() => _submitError = 'Dompet utama belum siap. Coba lagi.');
       return;
     }
 
-    if (_type == TransactionType.transfer) {
-      if (_selectedDestinationWalletId == null ||
-          _selectedDestinationWalletId == _selectedWalletId) {
-        setState(() {
-          _submitError = 'Dompet tujuan harus berbeda dari dompet sumber.';
-        });
-        return;
-      }
-    } else if (_selectedCategoryId == null) {
+    if (_selectedCategoryId == null) {
       setState(() => _submitError = 'Pilih kategori transaksi.');
       return;
     }
@@ -203,10 +183,8 @@ class _TransactionFormSheetState extends ConsumerState<TransactionFormSheet> {
 
     final input = TransactionInput(
       walletId: _selectedWalletId!,
-      destinationWalletId: _type == TransactionType.transfer
-          ? _selectedDestinationWalletId
-          : null,
-      categoryId: _type == TransactionType.transfer ? null : _selectedCategoryId,
+      destinationWalletId: null,
+      categoryId: _selectedCategoryId,
       type: _type,
       amount: amount,
       transactionDate: _selectedDate,
@@ -340,8 +318,6 @@ class _TransactionFormSheetState extends ConsumerState<TransactionFormSheet> {
         .where((c) => c.type == targetCategoryType)
         .toList();
 
-    final needsTwoWallets =
-        _type == TransactionType.transfer && wallets.length < 2;
     final isLoadingDeps = walletsAsync.isLoading || categoriesAsync.isLoading;
 
     return Padding(
@@ -403,11 +379,6 @@ class _TransactionFormSheetState extends ConsumerState<TransactionFormSheet> {
                     label: Text('Pemasukan'),
                     icon: Icon(Icons.arrow_downward_rounded, size: 18),
                   ),
-                  ButtonSegment(
-                    value: TransactionType.transfer,
-                    label: Text('Transfer'),
-                    icon: Icon(Icons.swap_horiz_rounded, size: 18),
-                  ),
                 ],
                 selected: {_type},
                 onSelectionChanged: _isSubmitting
@@ -465,134 +436,47 @@ class _TransactionFormSheetState extends ConsumerState<TransactionFormSheet> {
                   },
                 ),
                 const SizedBox(height: 16),
-                DropdownButtonFormField<String>(
-                  isExpanded: true,
-                  initialValue: wallets.any((w) => w.id == _selectedWalletId)
-                      ? _selectedWalletId
-                      : null,
-                  decoration: InputDecoration(
-                    labelText: _type == TransactionType.transfer
-                        ? 'Dompet sumber'
-                        : 'Dompet',
+                Text(
+                  'Kategori',
+                  style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                    color: scheme.onSurfaceVariant,
                   ),
-                  items: wallets
-                      .map(
-                        (wallet) => DropdownMenuItem(
-                          value: wallet.id,
-                          child: Text(
-                            '${wallet.name} (${CurrencyFormatter.format(wallet.currentBalance)})',
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      )
-                      .toList(),
-                  onChanged: _isSubmitting
-                      ? null
-                      : (value) {
-                          setState(() {
-                            _selectedWalletId = value;
-                            if (_type == TransactionType.transfer &&
-                                _selectedDestinationWalletId == value &&
-                                wallets.length >= 2) {
-                              _selectedDestinationWalletId = wallets
-                                  .firstWhere((w) => w.id != value)
-                                  .id;
-                            }
-                          });
-                        },
                 ),
-                if (_type == TransactionType.transfer) ...[
-                  const SizedBox(height: 14),
-                  if (needsTwoWallets)
-                    Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: scheme.secondaryContainer,
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Text(
-                        'Transfer membutuhkan minimal 2 dompet aktif. Tambahkan dompet lain di menu Dompet.',
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: scheme.onSecondaryContainer,
-                        ),
-                      ),
-                    )
-                  else
-                    DropdownButtonFormField<String>(
-                      isExpanded: true,
-                      initialValue:
-                          wallets.any(
-                            (w) =>
-                                w.id == _selectedDestinationWalletId &&
-                                w.id != _selectedWalletId,
-                          )
-                          ? _selectedDestinationWalletId
-                          : null,
-                      decoration: const InputDecoration(
-                        labelText: 'Dompet tujuan',
-                      ),
-                      items: wallets
-                          .where((w) => w.id != _selectedWalletId)
-                          .map(
-                            (wallet) => DropdownMenuItem(
-                              value: wallet.id,
-                              child: Text(
-                                '${wallet.name} (${CurrencyFormatter.format(wallet.currentBalance)})',
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                          )
-                          .toList(),
-                      onChanged: _isSubmitting
-                          ? null
-                          : (value) => setState(
-                              () => _selectedDestinationWalletId = value,
-                            ),
-                    ),
-                ] else ...[
-                  const SizedBox(height: 16),
+                const SizedBox(height: 8),
+                if (visibleCategories.isEmpty)
                   Text(
-                    'Kategori',
-                    style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                      color: scheme.onSurfaceVariant,
+                    'Belum ada kategori aktif untuk tipe ini. Tambahkan di menu Kategori.',
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: scheme.error,
                     ),
+                  )
+                else
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: visibleCategories.map((category) {
+                      final isSelected = category.id == _selectedCategoryId;
+                      final catColor = IconColorMapper.colorFromHex(
+                        category.colorHex,
+                      );
+                      return ChoiceChip(
+                        selected: isSelected,
+                        avatar: Icon(
+                          IconColorMapper.iconFromName(category.iconName),
+                          size: 18,
+                          color: isSelected
+                              ? scheme.onPrimaryContainer
+                              : catColor,
+                        ),
+                        label: Text(category.name),
+                        onSelected: _isSubmitting
+                            ? null
+                            : (_) => setState(
+                                () => _selectedCategoryId = category.id,
+                              ),
+                      );
+                    }).toList(),
                   ),
-                  const SizedBox(height: 8),
-                  if (visibleCategories.isEmpty)
-                    Text(
-                      'Belum ada kategori aktif untuk tipe ini. Tambahkan di menu Pengaturan.',
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: scheme.error,
-                      ),
-                    )
-                  else
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: visibleCategories.map((category) {
-                        final isSelected = category.id == _selectedCategoryId;
-                        final catColor = IconColorMapper.colorFromHex(
-                          category.colorHex,
-                        );
-                        return ChoiceChip(
-                          selected: isSelected,
-                          avatar: Icon(
-                            IconColorMapper.iconFromName(category.iconName),
-                            size: 18,
-                            color: isSelected
-                                ? scheme.onPrimaryContainer
-                                : catColor,
-                          ),
-                          label: Text(category.name),
-                          onSelected: _isSubmitting
-                              ? null
-                              : (_) => setState(
-                                  () => _selectedCategoryId = category.id,
-                                ),
-                        );
-                      }).toList(),
-                    ),
-                ],
                 const SizedBox(height: 16),
                 OutlinedButton.icon(
                   onPressed: _isSubmitting ? null : _pickDate,
@@ -608,8 +492,8 @@ class _TransactionFormSheetState extends ConsumerState<TransactionFormSheet> {
                   maxLength: 500,
                   maxLines: 2,
                   decoration: const InputDecoration(
-                    labelText: 'Catatan (opsional)',
-                    hintText: 'Contoh: Makan siang bersama tim',
+                    labelText: 'Untuk keperluan apa? (opsional)',
+                    hintText: 'Contoh: Beli kopi, bensin motor, token listrik',
                     counterText: '',
                   ),
                 ),
@@ -633,8 +517,7 @@ class _TransactionFormSheetState extends ConsumerState<TransactionFormSheet> {
                 ],
                 const SizedBox(height: 18),
                 FilledButton(
-                  onPressed:
-                      (_isSubmitting || !isOnline || needsTwoWallets)
+                  onPressed: (_isSubmitting || !isOnline)
                       ? null
                       : () => _submit(wallets, categories),
                   child: _isSubmitting

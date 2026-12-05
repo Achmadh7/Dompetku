@@ -36,6 +36,19 @@ class AppUserProfile {
     if (mail.isNotEmpty) return mail.split('@').first;
     return 'Pengguna Dompetku';
   }
+
+  @override
+  bool operator ==(Object other) {
+    return identical(this, other) ||
+        other is AppUserProfile &&
+            other.id == id &&
+            other.email == email &&
+            other.fullName == fullName &&
+            other.avatarUrl == avatarUrl;
+  }
+
+  @override
+  int get hashCode => Object.hash(id, email, fullName, avatarUrl);
 }
 
 @immutable

@@ -136,6 +136,11 @@ TransactionItem _mapTransactionDoc(
 
 DompetkuException _mapError(Object error) {
   if (error is DompetkuException) return error;
+  if (error is TimeoutException) {
+    return const DompetkuException(
+      'Koneksi ke server melebihi batas waktu. Coba lagi.',
+    );
+  }
   if (error is GoogleSignInException) {
     return switch (error.code) {
       GoogleSignInExceptionCode.canceled => const DompetkuException(
@@ -194,12 +199,18 @@ DompetkuException _mapError(Object error) {
 class FirestoreUserSeeder {
   FirestoreUserSeeder(this._auth, this._firestore);
 
+  static const Duration _timeout = Duration(seconds: 12);
+
   final FirebaseAuth _auth;
   final FirebaseFirestore _firestore;
   final Set<String> _seededUids = <String>{};
   final Map<String, Future<void>> _inFlight = <String, Future<void>>{};
 
   String get currentUserId => _requireUserId(_auth);
+
+  void markSeeded(String uid) {
+    _seededUids.add(uid);
+  }
 
   Future<String> ensureSeeded() async {
     final user = _auth.currentUser;
@@ -211,7 +222,9 @@ class FirestoreUserSeeder {
     if (!_seededUids.contains(user.uid)) {
       await _inFlight.putIfAbsent(
         user.uid,
-        () => _seed(user).whenComplete(() => _inFlight.remove(user.uid)),
+        () => _seed(user)
+            .timeout(_timeout)
+            .whenComplete(() => _inFlight.remove(user.uid)),
       );
     }
     return user.uid;
@@ -219,7 +232,7 @@ class FirestoreUserSeeder {
 
   Future<void> _seed(User user) async {
     final userRef = _firestore.collection('users').doc(user.uid);
-    final profileSnap = await userRef.get();
+    final profileSnap = await userRef.get().timeout(_timeout);
     final alreadySeeded =
         profileSnap.exists && (profileSnap.data()?['seeded'] as bool? ?? false);
     if (alreadySeeded) {
@@ -411,8 +424,20 @@ class FirestoreWalletRepository implements WalletRepository {
   @override
   Future<List<Wallet>> fetchWallets({bool includeArchived = false}) async {
     try {
-      final userId = await _seeder.ensureSeeded();
-      final snapshot = await _walletsRef(_firestore, userId).get();
+      final userId = _seeder.currentUserId;
+      var snapshot = await _walletsRef(
+        _firestore,
+        userId,
+      ).get().timeout(FirestoreUserSeeder._timeout);
+      if (snapshot.docs.isEmpty) {
+        await _seeder.ensureSeeded();
+        snapshot = await _walletsRef(
+          _firestore,
+          userId,
+        ).get().timeout(FirestoreUserSeeder._timeout);
+      } else {
+        _seeder.markSeeded(userId);
+      }
       final items = snapshot.docs
           .map((doc) => Wallet.fromJson(_normalizeWalletData(doc, userId)))
           .where((wallet) => includeArchived || !wallet.isArchived)
@@ -557,8 +582,18 @@ class FirestoreCategoryRepository implements CategoryRepository {
     bool includeArchived = false,
   }) async {
     try {
-      final userId = await _seeder.ensureSeeded();
-      final snapshot = await _categoriesRef(_firestore, userId).get();
+      final userId = _seeder.currentUserId;
+      var snapshot = await _categoriesRef(
+        _firestore,
+        userId,
+      ).get().timeout(FirestoreUserSeeder._timeout);
+      if (snapshot.docs.isEmpty) {
+        await _seeder.ensureSeeded();
+        snapshot = await _categoriesRef(
+          _firestore,
+          userId,
+        ).get().timeout(FirestoreUserSeeder._timeout);
+      }
       final items = snapshot.docs
           .map(
             (doc) => domain.Category.fromJson(
@@ -724,7 +759,7 @@ class FirestoreTransactionRepository implements TransactionRepository {
     MonthPeriod period,
   ) async {
     try {
-      final userId = await _seeder.ensureSeeded();
+      final userId = _seeder.currentUserId;
       final startUtc = Timestamp.fromDate(period.startLocal.toUtc());
       final endUtc = Timestamp.fromDate(period.endExclusiveLocal.toUtc());
 
@@ -736,11 +771,28 @@ class FirestoreTransactionRepository implements TransactionRepository {
             .get(),
         _walletsRef(_firestore, userId).get(),
         _categoriesRef(_firestore, userId).get(),
-      ]);
+      ]).timeout(FirestoreUserSeeder._timeout);
 
       final txDocs = results[0].docs;
-      final walletDocs = results[1].docs;
-      final categoryDocs = results[2].docs;
+      var walletDocs = results[1].docs;
+      var categoryDocs = results[2].docs;
+      if (walletDocs.isEmpty || categoryDocs.isEmpty) {
+        await _seeder.ensureSeeded();
+        final seededLookups = await Future.wait([
+          if (walletDocs.isEmpty)
+            _walletsRef(_firestore, userId).get()
+          else
+            Future.value(results[1]),
+          if (categoryDocs.isEmpty)
+            _categoriesRef(_firestore, userId).get()
+          else
+            Future.value(results[2]),
+        ]).timeout(FirestoreUserSeeder._timeout);
+        walletDocs = seededLookups[0].docs;
+        categoryDocs = seededLookups[1].docs;
+      } else {
+        _seeder.markSeeded(userId);
+      }
 
       final walletById = {
         for (final doc in walletDocs)
@@ -1129,7 +1181,8 @@ class FirestoreAnalyticsRepository implements AnalyticsRepository {
           'transaction_date',
           isLessThan: Timestamp.fromDate(endExclusiveLocal.toUtc()),
         )
-        .get();
+        .get()
+        .timeout(FirestoreUserSeeder._timeout);
 
     return snapshot.docs
         .map(
@@ -1146,7 +1199,7 @@ class FirestoreAnalyticsRepository implements AnalyticsRepository {
   @override
   Future<MonthlySummary> fetchMonthlySummary(MonthPeriod period) async {
     try {
-      final userId = await _seeder.ensureSeeded();
+      final userId = _seeder.currentUserId;
       final results = await Future.wait([
         _walletsRef(_firestore, userId).get(),
         _fetchTransactionsInRange(
@@ -1154,10 +1207,18 @@ class FirestoreAnalyticsRepository implements AnalyticsRepository {
           period.previous.startLocal,
           period.endExclusiveLocal,
         ),
-      ]);
+      ]).timeout(FirestoreUserSeeder._timeout);
 
-      final walletSnap =
-          results[0] as QuerySnapshot<Map<String, dynamic>>;
+      var walletSnap = results[0] as QuerySnapshot<Map<String, dynamic>>;
+      if (walletSnap.docs.isEmpty) {
+        await _seeder.ensureSeeded();
+        walletSnap = await _walletsRef(
+          _firestore,
+          userId,
+        ).get().timeout(FirestoreUserSeeder._timeout);
+      } else {
+        _seeder.markSeeded(userId);
+      }
       final transactions = results[1] as List<TransactionItem>;
       final wallets = walletSnap.docs
           .map((doc) => Wallet.fromJson(_normalizeWalletData(doc, userId)))
@@ -1179,7 +1240,7 @@ class FirestoreAnalyticsRepository implements AnalyticsRepository {
     int months = 6,
   }) async {
     try {
-      final userId = await _seeder.ensureSeeded();
+      final userId = _seeder.currentUserId;
       var oldestPeriod = endPeriod;
       for (int i = 1; i < months; i++) {
         oldestPeriod = oldestPeriod.previous;
@@ -1207,7 +1268,7 @@ class FirestoreAnalyticsRepository implements AnalyticsRepository {
     domain.CategoryType type,
   ) async {
     try {
-      final userId = await _seeder.ensureSeeded();
+      final userId = _seeder.currentUserId;
       final results = await Future.wait([
         _categoriesRef(_firestore, userId).get(),
         _fetchTransactionsInRange(
@@ -1215,10 +1276,16 @@ class FirestoreAnalyticsRepository implements AnalyticsRepository {
           period.startLocal,
           period.endExclusiveLocal,
         ),
-      ]);
+      ]).timeout(FirestoreUserSeeder._timeout);
 
-      final categorySnap =
-          results[0] as QuerySnapshot<Map<String, dynamic>>;
+      var categorySnap = results[0] as QuerySnapshot<Map<String, dynamic>>;
+      if (categorySnap.docs.isEmpty) {
+        await _seeder.ensureSeeded();
+        categorySnap = await _categoriesRef(
+          _firestore,
+          userId,
+        ).get().timeout(FirestoreUserSeeder._timeout);
+      }
       final transactions = results[1] as List<TransactionItem>;
       final categories = categorySnap.docs
           .map(

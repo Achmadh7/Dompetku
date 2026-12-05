@@ -10,7 +10,9 @@ import '../../../core/widgets/state_views.dart';
 import '../domain/category.dart';
 
 class CategoriesScreen extends ConsumerStatefulWidget {
-  const CategoriesScreen({super.key});
+  const CategoriesScreen({super.key, this.embedded = false});
+
+  final bool embedded;
 
   @override
   ConsumerState<CategoriesScreen> createState() => _CategoriesScreenState();
@@ -73,58 +75,58 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
     final includeArchived = ref.watch(includeArchivedCategoriesProvider);
     final width = MediaQuery.sizeOf(context).width;
 
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Kelola Kategori'),
+    final content = SingleChildScrollView(
+      padding: EdgeInsets.fromLTRB(
+        width < 600 ? 16 : 24,
+        16,
+        width < 600 ? 16 : 24,
+        96,
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _openCategoryDialog(),
-        icon: const Icon(Icons.add_rounded),
-        label: const Text('Tambah kategori'),
-      ),
-      body: SafeArea(
-        child: SingleChildScrollView(
-          padding: EdgeInsets.fromLTRB(
-            width < 600 ? 16 : 24,
-            16,
-            width < 600 ? 16 : 24,
-            96,
-          ),
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 760),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 760),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SegmentedButton<CategoryType>(
+                segments: const [
+                  ButtonSegment(
+                    value: CategoryType.expense,
+                    label: Text('Pengeluaran'),
+                  ),
+                  ButtonSegment(
+                    value: CategoryType.income,
+                    label: Text('Pemasukan'),
+                  ),
+                ],
+                selected: {_activeTab},
+                onSelectionChanged: (selection) {
+                  setState(() => _activeTab = selection.first);
+                },
+              ),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 10,
+                runSpacing: 8,
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  SegmentedButton<CategoryType>(
-                    segments: const [
-                      ButtonSegment(
-                        value: CategoryType.expense,
-                        label: Text('Pengeluaran'),
-                      ),
-                      ButtonSegment(
-                        value: CategoryType.income,
-                        label: Text('Pemasukan'),
-                      ),
-                    ],
-                    selected: {_activeTab},
-                    onSelectionChanged: (selection) {
-                      setState(() => _activeTab = selection.first);
-                    },
+                  FilterChip(
+                    selected: includeArchived,
+                    label: const Text('Tampilkan kategori terarsip'),
+                    onSelected: (_) => ref
+                        .read(includeArchivedCategoriesProvider.notifier)
+                        .toggle(),
                   ),
-                  const SizedBox(height: 12),
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: FilterChip(
-                      selected: includeArchived,
-                      label: const Text('Tampilkan kategori terarsip'),
-                      onSelected: (_) => ref
-                          .read(includeArchivedCategoriesProvider.notifier)
-                          .toggle(),
-                    ),
+                  FilledButton.icon(
+                    onPressed: () => _openCategoryDialog(),
+                    icon: const Icon(Icons.add_rounded, size: 18),
+                    label: const Text('Tambah kategori'),
                   ),
-                  const SizedBox(height: 12),
-                  categoriesAsync.when(
+                ],
+              ),
+              const SizedBox(height: 12),
+              categoriesAsync.when(
                     loading: () => const StateLoadingCard(
                       message: 'Memuat daftar kategori...',
                       height: 160,
@@ -170,8 +172,13 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
               ),
             ),
           ),
-        ),
-      ),
+        );
+
+    if (widget.embedded) return content;
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('Kelola Kategori')),
+      body: SafeArea(child: content),
     );
   }
 }

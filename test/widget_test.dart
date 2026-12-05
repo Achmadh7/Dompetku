@@ -1,3 +1,4 @@
+import 'package:dompetku/app/adaptive_shell.dart';
 import 'package:dompetku/app/app.dart';
 import 'package:dompetku/core/data/app_providers.dart';
 import 'package:dompetku/core/data/dompetku_repositories.dart';
@@ -25,6 +26,7 @@ void main() {
     final fakeAuth = authRepo ?? FakeAuthRepository();
     final fakeStore = store ?? InMemoryDompetkuStore();
     return ProviderScope(
+      retry: (_, _) => null,
       overrides: [
         appConfigReadyProvider.overrideWithValue(configured),
         authRepositoryProvider.overrideWithValue(fakeAuth),
@@ -80,12 +82,12 @@ void main() {
     await tester.tap(find.text('Masuk dengan Google'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Dompet Aktif'), findsOneWidget);
+    expect(find.text('Saldo saat ini'), findsOneWidget);
     expect(find.text('Riwayat Transaksi'), findsOneWidget);
     expect(find.text('+Rp 4.900.000'), findsOneWidget);
   });
 
-  testWidgets('records expense and wallet transfer without inflating expense', (
+  testWidgets('records expense with note and navigates Kategori on mobile', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(390, 844);
@@ -112,6 +114,7 @@ void main() {
 
     expect(find.text('Catat Transaksi'), findsOneWidget);
     await tester.enterText(find.byType(TextFormField).first, '50000');
+    await tester.enterText(find.byType(TextFormField).last, 'Beli kopi');
     await tester.pumpAndSettle();
 
     await tester.ensureVisible(find.text('Simpan transaksi'));
@@ -119,30 +122,16 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Rp 150.000'), findsOneWidget);
+    expect(find.text('+Rp 4.850.000'), findsOneWidget);
+    expect(find.textContaining('Beli kopi'), findsOneWidget);
 
-    // Let the SnackBar dismiss before opening the next bottom sheet.
-    await tester.pump(const Duration(seconds: 5));
+    await tester.tap(find.text('Kategori'));
     await tester.pumpAndSettle();
-
-    await tester.tap(find.text('Dompet'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('Total Saldo Dompet Aktif'), findsOneWidget);
-    await tester.ensureVisible(find.text('Transfer antar dompet'));
-    await tester.tap(find.text('Transfer antar dompet'));
-    await tester.pumpAndSettle();
-
-    await tester.enterText(find.byType(TextFormField).first, '75000');
-    await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Simpan transaksi'));
-    await tester.tap(find.text('Simpan transaksi'));
-    await tester.pumpAndSettle();
+    expect(find.text('Makan & Minum'), findsOneWidget);
 
     await tester.tap(find.text('Beranda'));
     await tester.pumpAndSettle();
-    expect(find.text('Rp 150.000'), findsOneWidget);
-    expect(find.text('Rp 175.000'), findsOneWidget);
-    expect(find.text('+Rp 4.850.000'), findsOneWidget);
+    expect(find.text('Saldo saat ini'), findsOneWidget);
   });
 
   testWidgets('supports tablet layout and category management', (tester) async {
@@ -162,8 +151,10 @@ void main() {
     await tester.pumpWidget(buildApp(configured: true, authRepo: auth));
     await tester.pumpAndSettle();
 
-    expect(find.byType(NavigationRail), findsOneWidget);
-    await tester.tap(find.text('Pengaturan'));
+    expect(find.byKey(AdaptiveShell.pillDockKey), findsOneWidget);
+    final dockTop = tester.getTopLeft(find.byKey(AdaptiveShell.pillDockKey)).dy;
+    expect(dockTop, lessThan(40));
+    await tester.tap(find.byTooltip('Pengaturan'));
     await tester.pumpAndSettle();
 
     await tester.tap(find.text('Kelola kategori'));
@@ -203,7 +194,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byTooltip('Perluas menu'), findsOneWidget);
 
-    await tester.tap(find.text('Analitik'));
+    await tester.tap(find.byTooltip('Analitik'));
     await tester.pumpAndSettle();
     expect(
       find.text('Pemasukan vs Pengeluaran (6 Bulan Terakhir)'),
@@ -211,7 +202,7 @@ void main() {
     );
     expect(find.text('Makan & Minum'), findsOneWidget);
 
-    await tester.tap(find.text('Pengaturan'));
+    await tester.tap(find.byTooltip('Pengaturan'));
     await tester.pumpAndSettle();
     expect(find.text('Rina Pratama'), findsOneWidget);
 
@@ -279,7 +270,7 @@ void main() {
       await tester.tap(find.text('Masuk dengan Google'));
       await tester.pumpAndSettle();
 
-      expect(find.text('Dompet Aktif'), findsOneWidget);
+      expect(find.text('Saldo saat ini'), findsOneWidget);
 
       await tester.tap(find.text('Pengaturan'));
       await tester.pumpAndSettle();
@@ -292,4 +283,21 @@ void main() {
       expect(find.text('Masuk dengan Google'), findsOneWidget);
     },
   );
+
+  test('AppUserProfile value equality prevents redundant realtime resyncs', () {
+    const a = AppUserProfile(
+      id: 'u1',
+      email: 'a@dompetku.id',
+      fullName: 'A',
+      avatarUrl: 'https://example.com/a.png',
+    );
+    const b = AppUserProfile(
+      id: 'u1',
+      email: 'a@dompetku.id',
+      fullName: 'A',
+      avatarUrl: 'https://example.com/a.png',
+    );
+    expect(a, equals(b));
+    expect(a.hashCode, equals(b.hashCode));
+  });
 }

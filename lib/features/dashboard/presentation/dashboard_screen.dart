@@ -1,6 +1,5 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import '../../../app/theme/app_theme.dart';
 import '../../../core/data/app_providers.dart';
@@ -13,6 +12,7 @@ import '../../analytics/domain/monthly_analytics.dart';
 import '../../transactions/domain/transaction_item.dart';
 import '../../transactions/presentation/transaction_form_sheet.dart';
 import '../../wallets/domain/wallet.dart';
+import '../../wallets/presentation/wallet_form_dialog.dart';
 
 class DashboardScreen extends ConsumerStatefulWidget {
   const DashboardScreen({super.key});
@@ -24,7 +24,6 @@ class DashboardScreen extends ConsumerStatefulWidget {
 class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   final TextEditingController _searchController = TextEditingController();
   TransactionType? _typeFilter;
-  String? _walletFilter;
   String _searchQuery = '';
 
   @override
@@ -37,7 +36,6 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     _searchController.clear();
     setState(() {
       _typeFilter = null;
-      _walletFilter = null;
       _searchQuery = '';
     });
   }
@@ -46,17 +44,10 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     final query = _searchQuery.trim().toLowerCase();
     return items.where((item) {
       if (_typeFilter != null && item.type != _typeFilter) return false;
-      if (_walletFilter != null &&
-          item.walletId != _walletFilter &&
-          item.destinationWalletId != _walletFilter) {
-        return false;
-      }
       if (query.isNotEmpty) {
         final haystack = [
           item.displayTitle,
           item.note ?? '',
-          item.walletName ?? '',
-          item.destinationWalletName ?? '',
         ].join(' ').toLowerCase();
         if (!haystack.contains(query)) return false;
       }
@@ -70,6 +61,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     final walletsAsync = ref.watch(activeWalletsProvider);
     final txAsync = ref.watch(monthlyTransactionsProvider);
     final period = ref.watch(selectedMonthProvider);
+    final primaryWallet = walletsAsync.asData?.value.firstOrNull;
 
     final width = MediaQuery.sizeOf(context).width;
     final isDesktop = width >= 1024;
@@ -100,9 +92,11 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                           children: [
                             const MonthSelectorBar(),
                             const SizedBox(height: 16),
-                            _buildSummarySection(summaryAsync, period),
-                            const SizedBox(height: 16),
-                            _buildWalletsSection(walletsAsync),
+                            _buildSummarySection(
+                              summaryAsync,
+                              period,
+                              primaryWallet,
+                            ),
                           ],
                         ),
                       ),
@@ -110,7 +104,6 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                       Expanded(
                         child: _buildTransactionsSection(
                           txAsync,
-                          walletsAsync.asData?.value ?? const [],
                           period,
                         ),
                       ),
@@ -121,13 +114,10 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                     children: [
                       const MonthSelectorBar(),
                       const SizedBox(height: 16),
-                      _buildSummarySection(summaryAsync, period),
-                      const SizedBox(height: 16),
-                      _buildWalletsSection(walletsAsync),
+                      _buildSummarySection(summaryAsync, period, primaryWallet),
                       const SizedBox(height: 20),
                       _buildTransactionsSection(
                         txAsync,
-                        walletsAsync.asData?.value ?? const [],
                         period,
                       ),
                     ],
@@ -141,6 +131,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   Widget _buildSummarySection(
     AsyncValue<MonthlySummary> summaryAsync,
     MonthPeriod period,
+    Wallet? primaryWallet,
   ) {
     return summaryAsync.when(
       loading: () => const StateLoadingCard(
@@ -151,134 +142,22 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         message: error.toString(),
         onRetry: () => ref.invalidate(monthlySummaryProvider),
       ),
-      data: (summary) => _MonthlySummaryCard(summary: summary, period: period),
-    );
-  }
-
-  Widget _buildWalletsSection(AsyncValue<List<Wallet>> walletsAsync) {
-    final scheme = Theme.of(context).colorScheme;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                'Dompet Aktif',
-                style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
-            TextButton(
-              onPressed: () => context.go('/dompet'),
-              child: const Text('Kelola dompet'),
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        walletsAsync.when(
-          loading: () => const StateLoadingCard(
-            message: 'Memuat daftar dompet...',
-            height: 92,
-          ),
-          error: (error, _) => StateErrorCard(
-            message: error.toString(),
-            onRetry: () => ref.invalidate(activeWalletsProvider),
-          ),
-          data: (wallets) {
-            if (wallets.isEmpty) {
-              return StateEmptyCard(
-                icon: Icons.account_balance_wallet_outlined,
-                title: 'Belum ada dompet aktif',
-                description: 'Tambahkan sumber dana seperti Tunai, BCA, atau GoPay.',
-                actionLabel: 'Buka menu Dompet',
-                onAction: () => context.go('/dompet'),
-              );
-            }
-            return SizedBox(
-              height: 92,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                itemCount: wallets.length,
-                separatorBuilder: (_, _) => const SizedBox(width: 12),
-                itemBuilder: (context, index) {
-                  final wallet = wallets[index];
-                  final color = IconColorMapper.colorFromHex(wallet.colorHex);
-                  return SizedBox(
-                    width: 176,
-                    child: Card(
-                      clipBehavior: Clip.antiAlias,
-                      child: InkWell(
-                        onTap: () => context.go('/dompet'),
-                        child: Padding(
-                          padding: const EdgeInsets.all(14),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Row(
-                                children: [
-                                  Icon(
-                                    IconColorMapper.iconFromName(
-                                      wallet.iconName,
-                                    ),
-                                    size: 18,
-                                    color: color,
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Expanded(
-                                    child: Text(
-                                      wallet.name,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .labelLarge
-                                          ?.copyWith(
-                                            fontWeight: FontWeight.w600,
-                                          ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              Text(
-                                CurrencyFormatter.format(wallet.currentBalance),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .titleSmall
-                                    ?.merge(AppTheme.tabularNumberStyle)
-                                    .copyWith(
-                                      fontWeight: FontWeight.w700,
-                                      color: scheme.onSurface,
-                                    ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  );
-                },
-              ),
-            );
-          },
-        ),
-      ],
+      data: (summary) => _MonthlySummaryCard(
+        summary: summary,
+        period: period,
+        onEditBalance: primaryWallet == null
+            ? null
+            : () => showWalletFormDialog(context, existing: primaryWallet),
+      ),
     );
   }
 
   Widget _buildTransactionsSection(
     AsyncValue<List<TransactionItem>> txAsync,
-    List<Wallet> wallets,
     MonthPeriod period,
   ) {
     final hasActiveFilters =
-        _typeFilter != null ||
-        _walletFilter != null ||
-        _searchQuery.trim().isNotEmpty;
+        _typeFilter != null || _searchQuery.trim().isNotEmpty;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -293,7 +172,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         TextField(
           controller: _searchController,
           decoration: InputDecoration(
-            hintText: 'Cari catatan, kategori, atau dompet',
+            hintText: 'Cari catatan atau kategori',
             prefixIcon: const Icon(Icons.search_rounded),
             suffixIcon: _searchQuery.isNotEmpty
                 ? IconButton(
@@ -338,50 +217,6 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                       : TransactionType.income,
                 ),
               ),
-              const SizedBox(width: 8),
-              FilterChip(
-                selected: _typeFilter == TransactionType.transfer,
-                label: const Text('Transfer'),
-                onSelected: (_) => setState(
-                  () => _typeFilter = _typeFilter == TransactionType.transfer
-                      ? null
-                      : TransactionType.transfer,
-                ),
-              ),
-              if (wallets.length > 1) ...[
-                const SizedBox(width: 8),
-                DropdownButtonHideUnderline(
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    decoration: BoxDecoration(
-                      border: Border.all(
-                        color: Theme.of(context).colorScheme.outlineVariant,
-                      ),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: DropdownButton<String?>(
-                      value: wallets.any((w) => w.id == _walletFilter)
-                          ? _walletFilter
-                          : null,
-                      hint: const Text('Semua dompet'),
-                      items: [
-                        const DropdownMenuItem<String?>(
-                          value: null,
-                          child: Text('Semua dompet'),
-                        ),
-                        ...wallets.map(
-                          (wallet) => DropdownMenuItem<String?>(
-                            value: wallet.id,
-                            child: Text(wallet.name),
-                          ),
-                        ),
-                      ],
-                      onChanged: (value) =>
-                          setState(() => _walletFilter = value),
-                    ),
-                  ),
-                ),
-              ],
             ],
           ),
         ),
@@ -400,7 +235,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
               return StateEmptyCard(
                 icon: Icons.receipt_long_outlined,
                 title: 'Belum ada transaksi di ${period.label}',
-                description: 'Catat pemasukan, pengeluaran, atau transfer antar dompet untuk melihat laporan bulan ini.',
+                description: 'Catat pemasukan atau pengeluaran untuk melihat laporan bulan ini.',
                 actionLabel: 'Catat transaksi pertama',
                 onAction: () => showTransactionForm(context),
               );
@@ -430,10 +265,15 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
 }
 
 class _MonthlySummaryCard extends StatelessWidget {
-  const _MonthlySummaryCard({required this.summary, required this.period});
+  const _MonthlySummaryCard({
+    required this.summary,
+    required this.period,
+    this.onEditBalance,
+  });
 
   final MonthlySummary summary;
   final MonthPeriod period;
+  final VoidCallback? onEditBalance;
 
   @override
   Widget build(BuildContext context) {
@@ -541,22 +381,29 @@ class _MonthlySummaryCard extends StatelessWidget {
               children: [
                 Expanded(
                   child: Text(
-                    'Total saldo semua dompet',
+                    'Saldo saat ini',
                     style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                       color: fin.mutedText,
                     ),
                   ),
                 ),
-                const SizedBox(width: 12),
-                Flexible(
-                  child: Text(
-                    CurrencyFormatter.format(summary.totalWalletBalance),
-                    textAlign: TextAlign.end,
-                    style: Theme.of(context).textTheme.titleMedium
-                        ?.merge(AppTheme.tabularNumberStyle)
-                        .copyWith(fontWeight: FontWeight.w700),
-                  ),
+                const SizedBox(width: 8),
+                Text(
+                  CurrencyFormatter.format(summary.totalWalletBalance),
+                  textAlign: TextAlign.end,
+                  style: Theme.of(context).textTheme.titleMedium
+                      ?.merge(AppTheme.tabularNumberStyle)
+                      .copyWith(fontWeight: FontWeight.w700),
                 ),
+                if (onEditBalance != null) ...[
+                  const SizedBox(width: 4),
+                  IconButton(
+                    onPressed: onEditBalance,
+                    tooltip: 'Atur saldo awal',
+                    icon: const Icon(Icons.edit_outlined, size: 18),
+                    visualDensity: VisualDensity.compact,
+                  ),
+                ],
               ],
             ),
           ],
@@ -712,10 +559,10 @@ class _TransactionRow extends StatelessWidget {
       );
       amountColor = fin.income;
       amountText = CurrencyFormatter.format(item.amount, showPlusSign: true);
-      final walletLabel = item.walletName ?? 'Dompet';
+      final time = DateFormatter.time(item.transactionDate);
       subtitle = (item.note?.trim().isNotEmpty ?? false)
-          ? '$walletLabel • ${item.note!.trim()}'
-          : '$walletLabel • ${DateFormatter.time(item.transactionDate)}';
+          ? '${item.note!.trim()} • $time'
+          : time;
     } else {
       icon = IconColorMapper.iconFromName(
         item.categoryIconName ?? 'receipt_long',
@@ -726,10 +573,10 @@ class _TransactionRow extends StatelessWidget {
       );
       amountColor = fin.expense;
       amountText = '-${CurrencyFormatter.format(item.amount)}';
-      final walletLabel = item.walletName ?? 'Dompet';
+      final time = DateFormatter.time(item.transactionDate);
       subtitle = (item.note?.trim().isNotEmpty ?? false)
-          ? '$walletLabel • ${item.note!.trim()}'
-          : '$walletLabel • ${DateFormatter.time(item.transactionDate)}';
+          ? '${item.note!.trim()} • $time'
+          : time;
     }
 
     return InkWell(

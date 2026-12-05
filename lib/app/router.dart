@@ -9,7 +9,6 @@ import '../features/auth/presentation/firebase_setup_screen.dart';
 import '../features/dashboard/presentation/dashboard_screen.dart';
 import '../features/settings/presentation/categories_screen.dart';
 import '../features/settings/presentation/settings_screen.dart';
-import '../features/wallets/presentation/wallets_screen.dart';
 import 'adaptive_shell.dart';
 
 class _RouterRefreshNotifier extends ChangeNotifier {
@@ -91,8 +90,8 @@ final routerProvider = Provider<GoRouter>((ref) {
           StatefulShellBranch(
             routes: [
               GoRoute(
-                path: '/dompet',
-                builder: (_, _) => const WalletsScreen(),
+                path: '/kategori',
+                builder: (_, _) => const CategoriesScreen(embedded: true),
               ),
             ],
           ),
