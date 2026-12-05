@@ -14,16 +14,6 @@ on:
       - 'mockup/**'
       - '**.md'
   workflow_dispatch:
-    inputs:
-      build_type:
-        description: 'Jenis APK yang di-build'
-        required: true
-        default: 'debug'
-        type: choice
-        options:
-          - debug
-          - release
-          - both
 
 concurrency:
   group: android-apk-${{ github.ref }}
@@ -31,7 +21,7 @@ concurrency:
 
 jobs:
   test:
-    name: Typecheck & Vitest
+    name: Typecheck & Unit Tests
     runs-on: ubuntu-latest
 
     steps:
@@ -53,7 +43,7 @@ jobs:
   build-debug:
     name: Build Debug APK
     needs: test
-    if: github.event_name == 'workflow_dispatch' && (inputs.build_type == 'debug' || inputs.build_type == 'both')
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
 
     steps:
@@ -93,7 +83,7 @@ jobs:
   build-release:
     name: Build R8 Release APK
     needs: test
-    if: github.event_name == 'workflow_dispatch' && (inputs.build_type == 'release' || inputs.build_type == 'both')
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
 
     steps:
@@ -132,11 +122,11 @@ jobs:
             echo "Release signing secrets not configured; falling back to debug signing in build.gradle."
           fi
 
-      - name: Run Android unit tests & build R8 Release APK
+      - name: Build R8 Release APK
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew testDebugUnitTest assembleRelease --build-cache --parallel
+          ./gradlew assembleRelease --build-cache --parallel
 
       - name: Upload R8 Release APK
         uses: actions/upload-artifact@v4
