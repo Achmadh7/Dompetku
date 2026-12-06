@@ -4,6 +4,9 @@ import { auth, db } from '../lib/firebase'
 import { DompetkuError } from '../types/dompetku'
 import {
   categoriesColRef,
+  mapFirebaseError,
+  requireUserId,
+  transactionsColRef,
   userDocRef,
   walletsColRef,
   withTimeout,
@@ -131,4 +134,43 @@ async function seedUser(user: User): Promise<void> {
 
   await batch.commit()
   seededUids.add(user.uid)
+}
+
+export async function resetAllUserData(): Promise<void> {
+  try {
+    const uid = requireUserId()
+    const [txSnap, walletSnap, catSnap] = await Promise.all([
+      withTimeout(getDocs(transactionsColRef(uid))),
+      withTimeout(getDocs(walletsColRef(uid))),
+      withTimeout(getDocs(categoriesColRef(uid))),
+    ])
+
+    const allRefs = [
+      ...txSnap.docs.map((d) => d.ref),
+      ...walletSnap.docs.map((d) => d.ref),
+      ...catSnap.docs.map((d) => d.ref),
+    ]
+
+    const CHUNK_SIZE = 400
+    for (let i = 0; i < allRefs.length; i += CHUNK_SIZE) {
+      const batch = writeBatch(db)
+      for (const ref of allRefs.slice(i, i + CHUNK_SIZE)) {
+        batch.delete(ref)
+      }
+      await withTimeout(batch.commit())
+    }
+
+    const resetBatch = writeBatch(db)
+    resetBatch.set(
+      userDocRef(uid),
+      { seeded: false, updated_at: serverTimestamp() },
+      { merge: true },
+    )
+    await withTimeout(resetBatch.commit())
+
+    clearSeedCache()
+    await ensureUserSeeded()
+  } catch (err) {
+    throw mapFirebaseError(err)
+  }
 }

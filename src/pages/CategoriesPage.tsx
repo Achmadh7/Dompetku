@@ -1,6 +1,5 @@
-import { Archive, ArchiveRestore, ArrowLeft, Pencil, Plus } from 'lucide-react'
+import { Archive, ArchiveRestore, Pencil, Plus } from 'lucide-react'
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
 import { CategoryFormModal } from '../components/CategoryFormModal'
 import { IconGlyph } from '../components/IconGlyph'
 import {
@@ -55,51 +54,47 @@ export function CategoriesPage() {
   }
 
   return (
-    <div className="content-container narrow">
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
-        <Link to="/pengaturan" className="btn btn-sm" style={{ textDecoration: 'none' }}>
-          <ArrowLeft size={15} aria-hidden="true" />
-          Pengaturan
-        </Link>
-        <button
-          type="button"
-          className="btn btn-primary btn-sm"
-          onClick={() => {
-            setEditingCategory(null)
-            setModalOpen(true)
-          }}
-        >
-          <Plus size={15} aria-hidden="true" />
-          Tambah Kategori
-        </button>
-      </div>
+    <div className="stack-col">
+      <section className="glass-card card-pad strip-bar auth-stagger-1" aria-label="Kontrol kategori">
+        <div className="segmented segmented-inline">
+          <button
+            type="button"
+            className={`segmented-btn ${activeType === 'expense' ? 'active' : ''}`}
+            onClick={() => setActiveType('expense')}
+          >
+            Pengeluaran
+          </button>
+          <button
+            type="button"
+            className={`segmented-btn ${activeType === 'income' ? 'active' : ''}`}
+            onClick={() => setActiveType('income')}
+          >
+            Pemasukan
+          </button>
+        </div>
 
-      <div className="segmented">
-        <button
-          type="button"
-          className={`segmented-btn ${activeType === 'expense' ? 'active' : ''}`}
-          onClick={() => setActiveType('expense')}
-        >
-          Pengeluaran
-        </button>
-        <button
-          type="button"
-          className={`segmented-btn ${activeType === 'income' ? 'active' : ''}`}
-          onClick={() => setActiveType('income')}
-        >
-          Pemasukan
-        </button>
-      </div>
+        <div className="strip-actions">
+          <button
+            type="button"
+            className={`chip-btn ${includeArchived ? 'active' : ''}`}
+            onClick={() => setIncludeArchived((v) => !v)}
+          >
+            {includeArchived ? 'Menampilkan terarsip' : 'Tampilkan kategori terarsip'}
+          </button>
 
-      <div>
-        <button
-          type="button"
-          className={`chip-btn ${includeArchived ? 'active' : ''}`}
-          onClick={() => setIncludeArchived((v) => !v)}
-        >
-          {includeArchived ? 'Menampilkan kategori terarsip' : 'Tampilkan kategori terarsip'}
-        </button>
-      </div>
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            onClick={() => {
+              setEditingCategory(null)
+              setModalOpen(true)
+            }}
+          >
+            <Plus size={15} aria-hidden="true" />
+            Tambah Kategori
+          </button>
+        </div>
+      </section>
 
       {actionError && (
         <div className="error-box" role="alert">
@@ -117,14 +112,14 @@ export function CategoriesPage() {
           description="Tambahkan kategori baru untuk mengelompokkan transaksi Anda."
         />
       ) : (
-        <section className="glass-card" style={{ overflow: 'hidden' }}>
+        <section key={activeType} className="categories-grid cascade-list" aria-label="Daftar kategori">
           {filteredCategories.map((cat) => {
             const color = sanitizeHexColor(cat.colorHex)
             return (
               <div
                 key={cat.id}
-                className="tx-row"
-                style={{ cursor: 'default', opacity: cat.isArchived ? 0.65 : 1 }}
+                className="glass-card category-card"
+                style={{ opacity: cat.isArchived ? 0.65 : 1 }}
               >
                 <div
                   className="tx-icon"

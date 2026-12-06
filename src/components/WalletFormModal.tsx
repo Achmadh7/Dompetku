@@ -6,7 +6,7 @@ import {
   formatRupiahInput,
   parseCurrencyInput,
 } from '../lib/formatters'
-import { COLOR_HEX_PALETTE, WALLET_ICON_OPTIONS } from '../lib/iconMap'
+import { COLOR_HEX_PALETTE, getIconComponent, WALLET_TYPE_ICON_MAP } from '../lib/iconMap'
 import { createWallet, updateWallet } from '../services/walletService'
 import {
   DompetkuError,
@@ -29,7 +29,6 @@ export function WalletFormModal({ open, existing, onClose, onSaved }: WalletForm
   const [name, setName] = useState('')
   const [type, setType] = useState<WalletType>('bank')
   const [balanceText, setBalanceText] = useState('0')
-  const [iconName, setIconName] = useState('account_balance')
   const [colorHex, setColorHex] = useState<string>(COLOR_HEX_PALETTE[0])
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -43,7 +42,6 @@ export function WalletFormModal({ open, existing, onClose, onSaved }: WalletForm
         ? formatCurrency(existing.initialBalance, { withPrefix: false })
         : '0',
     )
-    setIconName(existing?.iconName ?? 'account_balance')
     setColorHex(existing?.colorHex ?? COLOR_HEX_PALETTE[0])
     setError(null)
   }, [open, existing])
@@ -73,6 +71,7 @@ export function WalletFormModal({ open, existing, onClose, onSaved }: WalletForm
     }
 
     const initialBalance = parseCurrencyInput(balanceText) ?? 0
+    const iconName = WALLET_TYPE_ICON_MAP[type]
 
     setSubmitting(true)
     setError(null)
@@ -146,18 +145,38 @@ export function WalletFormModal({ open, existing, onClose, onSaved }: WalletForm
 
           <label className="field">
             <span className="field-label">Tipe sumber dana</span>
-            <select
-              className="select"
-              value={type}
-              disabled={submitting}
-              onChange={(e) => setType(e.target.value as WalletType)}
-            >
-              {(Object.keys(WALLET_TYPE_LABELS) as WalletType[]).map((key) => (
-                <option key={key} value={key}>
-                  {WALLET_TYPE_LABELS[key]}
-                </option>
-              ))}
-            </select>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <div
+                className="tx-icon"
+                aria-hidden="true"
+                style={{
+                  width: 38,
+                  height: 38,
+                  borderRadius: 11,
+                  background: `${colorHex}20`,
+                  color: colorHex,
+                  flexShrink: 0,
+                }}
+              >
+                {(() => {
+                  const TypeIcon = getIconComponent(WALLET_TYPE_ICON_MAP[type])
+                  return <TypeIcon size={18} />
+                })()}
+              </div>
+              <select
+                className="select"
+                style={{ flex: 1 }}
+                value={type}
+                disabled={submitting}
+                onChange={(e) => setType(e.target.value as WalletType)}
+              >
+                {(Object.keys(WALLET_TYPE_LABELS) as WalletType[]).map((key) => (
+                  <option key={key} value={key}>
+                    {WALLET_TYPE_LABELS[key]}
+                  </option>
+                ))}
+              </select>
+            </div>
           </label>
 
           <label className="field">
@@ -176,28 +195,6 @@ export function WalletFormModal({ open, existing, onClose, onSaved }: WalletForm
               </span>
             )}
           </label>
-
-          <div className="field">
-            <span className="field-label">Ikon</span>
-            <div className="chip-row">
-              {WALLET_ICON_OPTIONS.map((opt) => {
-                const Icon = opt.icon
-                const active = iconName === opt.name
-                return (
-                  <button
-                    key={opt.name}
-                    type="button"
-                    disabled={submitting}
-                    className={`chip-btn ${active ? 'active' : ''}`}
-                    onClick={() => setIconName(opt.name)}
-                  >
-                    <Icon size={15} aria-hidden="true" />
-                    {opt.label}
-                  </button>
-                )
-              })}
-            </div>
-          </div>
 
           <div className="field">
             <span className="field-label">Warna</span>

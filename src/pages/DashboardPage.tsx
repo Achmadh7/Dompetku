@@ -11,7 +11,9 @@ import {
 } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { AnimatedNumber, CurtainMask } from '../components/AnimatedNumber'
 import { IconGlyph } from '../components/IconGlyph'
+import { MonthSelectorBar } from '../components/MonthSelectorBar'
 import {
   StateEmptyCard,
   StateErrorCard,
@@ -41,7 +43,6 @@ export function DashboardPage() {
     useDompetku()
 
   const [typeFilter, setTypeFilter] = useState<TransactionType | 'all'>('all')
-  const [walletFilter, setWalletFilter] = useState<string>('all')
   const [searchInput, setSearchInput] = useState('')
   const debouncedSearch = useDebounce(searchInput, 220)
   const [editingWallet, setEditingWallet] = useState<Wallet | null>(null)
@@ -63,13 +64,6 @@ export function DashboardPage() {
 
     return list.filter((item) => {
       if (typeFilter !== 'all' && item.type !== typeFilter) return false
-      if (
-        walletFilter !== 'all' &&
-        item.walletId !== walletFilter &&
-        item.destinationWalletId !== walletFilter
-      ) {
-        return false
-      }
       if (q) {
         const haystack = [
           getTransactionDisplayTitle(item),
@@ -83,7 +77,7 @@ export function DashboardPage() {
       }
       return true
     })
-  }, [txState.data, typeFilter, walletFilter, debouncedSearch])
+  }, [txState.data, typeFilter, debouncedSearch])
 
   const groupedTransactions = useMemo(() => {
     const groups: Array<{ header: string; items: TransactionItem[] }> = []
@@ -103,8 +97,7 @@ export function DashboardPage() {
   const primaryWallet = activeWallets[0] ?? null
   const displayedWallets = activeWallets.slice(0, 2)
   const totalTxCount = txState.data?.length ?? 0
-  const hasActiveFilters =
-    typeFilter !== 'all' || walletFilter !== 'all' || searchInput.trim().length > 0
+  const hasActiveFilters = typeFilter !== 'all' || searchInput.trim().length > 0
 
   const renderBalanceCard = () => {
     if (summaryState.loading && !summaryState.data) {
@@ -136,7 +129,7 @@ export function DashboardPage() {
             )}
             <button
               type="button"
-              className="icon-btn"
+              className={`icon-btn eye-toggle-btn${hideBalance ? ' is-masked' : ''}`}
               aria-pressed={hideBalance}
               title={hideBalance ? 'Tampilkan saldo' : 'Sembunyikan saldo'}
               aria-label={hideBalance ? 'Tampilkan saldo' : 'Sembunyikan saldo'}
@@ -148,10 +141,10 @@ export function DashboardPage() {
         </div>
 
         <div
-          className={`tabular balance-val${hideBalance ? ' masked' : ''}`}
+          className="tabular"
           style={{ fontSize: 25, fontWeight: 700, marginTop: 2, letterSpacing: '-0.025em' }}
         >
-          {formatCurrency(s.totalWalletBalance)}
+          <AnimatedNumber value={s.totalWalletBalance} masked={hideBalance} />
         </div>
 
         {displayedWallets.length > 0 && (
@@ -172,8 +165,8 @@ export function DashboardPage() {
                   <span className="w-tile-name">{wallet.name.toUpperCase()}</span>
                   <span className="w-tile-tag">{idx === 0 ? 'Utama' : 'Aktif'}</span>
                 </div>
-                <div className={`tabular w-tile-bal balance-val${hideBalance ? ' masked' : ''}`}>
-                  {formatCurrency(wallet.currentBalance)}
+                <div className="tabular w-tile-bal">
+                  <AnimatedNumber value={wallet.currentBalance} masked={hideBalance} />
                 </div>
               </button>
             ))}
@@ -203,18 +196,24 @@ export function DashboardPage() {
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
           <strong style={{ fontSize: 15 }}>Ringkasan Pengeluaran</strong>
           <span
-            className={`tabular balance-val${hideBalance ? ' masked' : ''}`}
+            className="tabular"
             style={{ fontSize: 12, color: '#5EEAD4', fontWeight: 600 }}
           >
-            Masuk {formatCurrency(s.totalIncome)}
+            <AnimatedNumber
+              value={s.totalIncome}
+              format={(n) => `Masuk ${formatCurrency(n)}`}
+              masked={hideBalance}
+              maskText="Masuk Rp ••••••"
+              align="end"
+            />
           </span>
         </div>
 
         <div
-          className={`tabular balance-val${hideBalance ? ' masked' : ''}`}
+          className="tabular"
           style={{ fontSize: 25, fontWeight: 700, letterSpacing: '-0.02em' }}
         >
-          {formatCurrency(s.totalExpense)}
+          <AnimatedNumber value={s.totalExpense} masked={hideBalance} />
         </div>
 
         <div className="kpi-1card">
@@ -223,23 +222,27 @@ export function DashboardPage() {
               {netLabel}
             </span>
             <span
-              className={`tabular balance-val${hideBalance ? ' masked' : ''}`}
+              className="tabular"
               style={{ fontSize: 15.5, fontWeight: 700, color: netColor, whiteSpace: 'nowrap' }}
             >
-              {formatCurrency(s.netCashflow, { showPlusSign: s.netCashflow > 0 })}
+              <AnimatedNumber
+                value={s.netCashflow}
+                format={(n) => formatCurrency(n, { showPlusSign: n > 0 })}
+                masked={hideBalance}
+              />
             </span>
           </div>
           <div className="kpi-sub-row">
             <div className="kpi-sub-item">
               <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>Transaksi</span>
               <strong className="tabular" style={{ fontSize: 12.5 }}>
-                {totalTxCount} Kali
+                <AnimatedNumber value={totalTxCount} format={(n) => `${n} Kali`} />
               </strong>
             </div>
             <div className="kpi-sub-item">
               <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>Dompet</span>
               <strong className="tabular" style={{ fontSize: 12.5 }}>
-                {activeWallets.length} Aktif
+                <AnimatedNumber value={activeWallets.length} format={(n) => `${n} Aktif`} />
               </strong>
             </div>
           </div>
@@ -304,13 +307,21 @@ export function DashboardPage() {
         <div className="stack-col auth-stagger-3">
           <section className="glass-card" style={{ overflow: 'hidden' }} aria-label="Riwayat transaksi">
             <div className="tx-card-head">
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+              <div className="tx-card-title-row">
                 <strong style={{ fontSize: 15 }}>Aktivitas Terkini</strong>
-                <span className="pill-badge tabular">{filteredTransactions.length} transaksi</span>
+                <div className="tx-card-meta-group">
+                  <MonthSelectorBar compact />
+                  <span className="pill-badge tabular">
+                    <AnimatedNumber
+                      value={filteredTransactions.length}
+                      format={(n) => `${n} transaksi`}
+                    />
+                  </span>
+                </div>
               </div>
 
               <div className="tx-filter-top">
-                <div style={{ position: 'relative', flex: '1 1 160px', minWidth: 0 }}>
+                <div style={{ position: 'relative', width: '100%' }}>
                   <Search
                     size={14}
                     aria-hidden="true"
@@ -331,23 +342,6 @@ export function DashboardPage() {
                     onChange={(e) => setSearchInput(e.target.value)}
                   />
                 </div>
-
-                {activeWallets.length > 0 && (
-                  <select
-                    className="select"
-                    aria-label="Filter dompet"
-                    style={{ width: 'auto', minWidth: 124, minHeight: 36 }}
-                    value={walletFilter}
-                    onChange={(e) => setWalletFilter(e.target.value)}
-                  >
-                    <option value="all">Semua dompet</option>
-                    {activeWallets.map((w) => (
-                      <option key={w.id} value={w.id}>
-                        {w.name}
-                      </option>
-                    ))}
-                  </select>
-                )}
               </div>
 
               <div className="chip-row">
@@ -375,7 +369,6 @@ export function DashboardPage() {
                     className="chip-btn"
                     onClick={() => {
                       setTypeFilter('all')
-                      setWalletFilter('all')
                       setSearchInput('')
                     }}
                   >
@@ -412,7 +405,6 @@ export function DashboardPage() {
                         className="btn btn-sm"
                         onClick={() => {
                           setTypeFilter('all')
-                          setWalletFilter('all')
                           setSearchInput('')
                         }}
                       >
@@ -510,10 +502,17 @@ export function DashboardPage() {
                           </div>
 
                           <div
-                            className={`tabular balance-val${hideBalance ? ' masked' : ''}`}
+                            className="tabular"
                             style={{ fontWeight: 700, fontSize: 14, color: amountColor, flexShrink: 0 }}
                           >
-                            {signedAmount}
+                            <CurtainMask
+                              masked={hideBalance}
+                              maskText="Rp ••••••"
+                              srText={signedAmount}
+                              align="end"
+                            >
+                              {signedAmount}
+                            </CurtainMask>
                           </div>
                         </button>
                       )

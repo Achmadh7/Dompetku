@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AppShell } from '../components/AppShell'
+import { CashflowTrendChart } from '../components/Charts'
 import { MonthSelectorBar } from '../components/MonthSelectorBar'
 import { DompetkuProvider } from '../hooks/useDompetkuData'
 import {
@@ -12,9 +13,12 @@ import {
 import { DashboardPage } from '../pages/DashboardPage'
 import { LoginPage } from '../pages/LoginPage'
 import { SettingsPage } from '../pages/SettingsPage'
+import { WalletFormModal } from '../components/WalletFormModal'
 
 const mockSignIn = vi.hoisted(() => vi.fn())
 const mockSignOut = vi.hoisted(() => vi.fn())
+const mockResetAllUserData = vi.hoisted(() => vi.fn())
+const mockCreateWallet = vi.hoisted(() => vi.fn())
 
 vi.mock('../hooks/useAuth', () => ({
   useAuth: () => ({
@@ -35,10 +39,6 @@ vi.mock('../hooks/useAuth', () => ({
   }),
 }))
 
-vi.mock('../components/VantaNetCanvas', () => ({
-  VantaNetCanvas: () => null,
-}))
-
 vi.mock('../services/analyticsService', () => ({
   fetchMonthlySummary: vi.fn().mockResolvedValue({
     period: { year: 2026, month: 12 },
@@ -51,6 +51,8 @@ vi.mock('../services/analyticsService', () => ({
 }))
 
 vi.mock('../services/walletService', () => ({
+  createWallet: mockCreateWallet,
+  updateWallet: vi.fn(),
   fetchWallets: vi.fn().mockResolvedValue([
     {
       id: 'w1',
@@ -83,6 +85,10 @@ vi.mock('../services/walletService', () => ({
   ]),
 }))
 
+vi.mock('../services/seeder', () => ({
+  resetAllUserData: mockResetAllUserData,
+}))
+
 vi.mock('../services/transactionService', () => ({
   fetchMonthlyTransactions: vi.fn().mockResolvedValue([
     {
@@ -102,6 +108,10 @@ vi.mock('../services/transactionService', () => ({
       categoryColorHex: '#DC2626',
     },
   ]),
+}))
+
+vi.mock('../services/seeder', () => ({
+  resetAllUserData: mockResetAllUserData,
 }))
 
 describe('MonthSelectorBar', () => {
@@ -214,9 +224,14 @@ describe('DashboardPage Pin Layout', () => {
     const eyeBtn = screen.getByRole('button', { name: 'Sembunyikan saldo' })
     expect(eyeBtn).toHaveAttribute('aria-pressed', 'false')
     fireEvent.click(eyeBtn)
-    expect(screen.getByRole('button', { name: 'Tampilkan saldo' })).toHaveAttribute(
+    const showBtn = screen.getByRole('button', { name: 'Tampilkan saldo' })
+    expect(showBtn).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getAllByText('Rp ••••••').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Masuk Rp ••••••').length).toBeGreaterThan(0)
+    fireEvent.click(showBtn)
+    expect(screen.getByRole('button', { name: 'Sembunyikan saldo' })).toHaveAttribute(
       'aria-pressed',
-      'true',
+      'false',
     )
 
     const walletPair = screen.getByRole('group', { name: 'Ringkasan dompet utama' })
@@ -224,21 +239,55 @@ describe('DashboardPage Pin Layout', () => {
       within(walletPair).getByRole('button', { name: /Dompet BCA Utama:/i }),
     ).toBeInTheDocument()
     expect(within(walletPair).getByRole('button', { name: /Dompet GoPay:/i })).toBeInTheDocument()
+
+    expect(screen.getByRole('button', { name: 'Bulan sebelumnya' })).toBeInTheDocument()
+    expect(screen.queryByRole('combobox', { name: 'Filter dompet' })).not.toBeInTheDocument()
+  })
+})
+
+describe('CashflowTrendChart Persistent Info', () => {
+  it('always displays the selected period summary without hover and switches on hover/click', () => {
+    render(
+      <CashflowTrendChart
+        points={[
+          { year: 2026, month: 11, totalIncome: 1_000_000, totalExpense: 400_000, netCashflow: 600_000 },
+          { year: 2026, month: 12, totalIncome: 5_000_000, totalExpense: 1_500_000, netCashflow: 3_500_000 },
+        ]}
+      />,
+    )
+
+    expect(screen.getByText('Des 2026')).toBeInTheDocument()
+    expect(screen.getByText('+Rp 5.000.000')).toBeInTheDocument()
+    expect(screen.getByText('-Rp 1.500.000')).toBeInTheDocument()
+
+    const novBar = screen.getByRole('button', { name: /Nov 2026/i })
+    fireEvent.mouseEnter(novBar)
+    expect(screen.getByText('Nov 2026')).toBeInTheDocument()
+    expect(screen.getByText('+Rp 1.000.000')).toBeInTheDocument()
+
+    fireEvent.mouseLeave(novBar)
+    expect(screen.getByText('Des 2026')).toBeInTheDocument()
+
+    fireEvent.click(novBar)
+    expect(screen.getByText('Nov 2026')).toBeInTheDocument()
   })
 })
 
 describe('SettingsPage SignOut Modal', () => {
   afterEach(() => {
     mockSignOut.mockReset()
+    mockResetAllUserData.mockReset()
   })
 
   it('displays error inside the confirmation dialog if sign-out fails', async () => {
     mockSignOut.mockRejectedValueOnce(new Error('network error'))
 
     render(
-      <MemoryRouter>
-        <SettingsPage />
-      </MemoryRouter>,
+      <DompetkuProvider>
+        <MemoryRouter>
+          <SettingsPage />
+        </MemoryRouter>
+      </DompetkuProvider>,
     )
 
     fireEvent.click(screen.getByRole('button', { name: 'Keluar dari Akun' }))
@@ -248,6 +297,61 @@ describe('SettingsPage SignOut Modal', () => {
     await waitFor(() => {
       expect(within(dialog).getByRole('alert')).toHaveTextContent(
         'Gagal keluar dari akun. Silakan coba lagi.',
+      )
+    })
+  })
+
+  it('opens confirmation dialog and resets all user data when confirmed', async () => {
+    mockResetAllUserData.mockResolvedValueOnce(undefined)
+
+    render(
+      <DompetkuProvider>
+        <MemoryRouter>
+          <SettingsPage />
+        </MemoryRouter>
+      </DompetkuProvider>,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: /Hapus semua data/i }))
+    const dialog = screen.getByRole('dialog', { name: 'Hapus Semua Data?' })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Hapus Semua Data' }))
+
+    await waitFor(() => {
+      expect(mockResetAllUserData).toHaveBeenCalledTimes(1)
+      expect(screen.getByRole('status')).toHaveTextContent(
+        'Seluruh data transaksi, dompet, dan kategori khusus telah dihapus.',
+      )
+    })
+  })
+})
+
+describe('WalletFormModal Auto Icon', () => {
+  afterEach(() => {
+    mockCreateWallet.mockReset()
+  })
+
+  it('auto-assigns icon from wallet type without rendering manual icon picker', async () => {
+    mockCreateWallet.mockResolvedValueOnce({ id: 'w-new' })
+
+    render(<WalletFormModal open existing={null} onClose={vi.fn()} onSaved={vi.fn()} />)
+
+    expect(screen.queryByText('Ikon')).not.toBeInTheDocument()
+
+    fireEvent.change(screen.getByLabelText('Nama dompet'), {
+      target: { value: 'Bank Mandiri' },
+    })
+    fireEvent.change(screen.getByLabelText('Tipe sumber dana'), {
+      target: { value: 'bank' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Tambah Dompet' }))
+
+    await waitFor(() => {
+      expect(mockCreateWallet).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: 'Bank Mandiri',
+          type: 'bank',
+          iconName: 'account_balance',
+        }),
       )
     })
   })

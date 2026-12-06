@@ -8,7 +8,7 @@ import {
   Tag,
   Wallet as WalletIcon,
 } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { useCallback, useLayoutEffect, useRef, useState } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { useAuth } from '../hooks/useAuth'
 import { useOnlineStatus } from '../hooks/useOnlineStatus'
@@ -16,7 +16,6 @@ import { IosInstallBanner } from './IosInstallBanner'
 import { MonthSelectorBar } from './MonthSelectorBar'
 import { OfflineBanner } from './StateViews'
 import { TransactionFormModal } from './TransactionFormModal'
-import { VantaNetCanvas } from './VantaNetCanvas'
 
 const NAV_GROUPS = [
   {
@@ -43,12 +42,35 @@ const MOBILE_NAV_ITEMS = [
   { to: '/pengaturan', label: 'Pengaturan', icon: Settings },
 ] as const
 
-const PAGE_TITLES: Record<string, string> = {
-  '/beranda': 'Beranda',
-  '/analitik': 'Analitik',
-  '/dompet': 'Dompet',
-  '/pengaturan': 'Pengaturan',
-  '/pengaturan/kategori': 'Kelola Kategori',
+const PAGE_HEADERS: Record<
+  string,
+  { title: string; subtitle: string; icon: typeof Home }
+> = {
+  '/beranda': {
+    title: 'Beranda',
+    subtitle: 'Ringkasan saldo & arus kas',
+    icon: Home,
+  },
+  '/analitik': {
+    title: 'Analitik',
+    subtitle: 'Tren 6 bulan & proporsi kategori',
+    icon: BarChart3,
+  },
+  '/dompet': {
+    title: 'Dompet',
+    subtitle: 'Kelola dompet & saldo aktif',
+    icon: CreditCard,
+  },
+  '/pengaturan': {
+    title: 'Pengaturan',
+    subtitle: 'Akun & preferensi aplikasi',
+    icon: Settings,
+  },
+  '/pengaturan/kategori': {
+    title: 'Kelola Kategori',
+    subtitle: 'Atur kategori pemasukan & pengeluaran',
+    icon: Tag,
+  },
 }
 
 const SIDEBAR_COLLAPSED_KEY = 'dompetku.sidebarCollapsed'
@@ -70,8 +92,63 @@ export function AppShell() {
 
   const [instantTooltip, setInstantTooltip] = useState(false)
   const tooltipTimerRef = useRef<number | null>(null)
+  const navGroupsRef = useRef<HTMLElement | null>(null)
+  const [indicator, setIndicator] = useState<{ top: number; height: number; visible: boolean }>({
+    top: 0,
+    height: 0,
+    visible: false,
+  })
+  const [indicatorReady, setIndicatorReady] = useState(false)
 
-  const pageTitle = PAGE_TITLES[location.pathname] ?? 'Dompetku'
+  const measureNavIndicator = useCallback(() => {
+    const container = navGroupsRef.current
+    if (!container) return
+    const activeLink = container.querySelector<HTMLElement>('.nav-item.active')
+    if (!activeLink) {
+      setIndicator((prev) => (prev.visible ? { ...prev, visible: false } : prev))
+      return
+    }
+    const containerRect = container.getBoundingClientRect()
+    const linkRect = activeLink.getBoundingClientRect()
+    const nextTop = linkRect.top - containerRect.top
+    const nextHeight = linkRect.height
+    setIndicator((prev) =>
+      prev.visible && Math.abs(prev.top - nextTop) < 0.5 && Math.abs(prev.height - nextHeight) < 0.5
+        ? prev
+        : { top: nextTop, height: nextHeight, visible: true },
+    )
+    setIndicatorReady((ready) => {
+      if (!ready) {
+        requestAnimationFrame(() => setIndicatorReady(true))
+      }
+      return ready
+    })
+  }, [])
+
+  useLayoutEffect(() => {
+    measureNavIndicator()
+  }, [location.pathname, sidebarCollapsed, measureNavIndicator])
+
+  useLayoutEffect(() => {
+    const container = navGroupsRef.current
+    if (!container || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(() => measureNavIndicator())
+    observer.observe(container)
+    return () => observer.disconnect()
+  }, [measureNavIndicator])
+
+  const activeMobileIndex = MOBILE_NAV_ITEMS.findIndex((item) =>
+    location.pathname === item.to || location.pathname.startsWith(`${item.to}/`),
+  )
+
+  const pageMeta = PAGE_HEADERS[location.pathname] ?? {
+    title: 'Dompetku',
+    subtitle: 'Ringkasan keuangan pribadi',
+    icon: WalletIcon,
+  }
+  const PageIcon = pageMeta.icon
+  const headerSubtitle =
+    location.pathname === '/pengaturan' && user?.email ? user.email : pageMeta.subtitle
   const initials = (user?.displayName ?? 'D').slice(0, 1).toUpperCase()
 
   const handleNavMouseEnter = () => {
@@ -93,8 +170,6 @@ export function AppShell() {
       <a href="#mainWorkspace" className="skip-link">
         Lewati ke konten utama
       </a>
-
-      <VantaNetCanvas />
 
       <div className="shell">
         <div className="sidebar-slot">
@@ -123,12 +198,21 @@ export function AppShell() {
             </div>
 
             <nav
+              ref={navGroupsRef}
               className="nav-groups"
               data-instant={instantTooltip ? 'true' : 'false'}
               onPointerEnter={handleNavMouseEnter}
               onPointerLeave={handleNavMouseLeave}
               aria-label="Menu aplikasi"
             >
+              <div
+                className={`nav-indicator${indicator.visible ? ' visible' : ''}${indicatorReady ? ' ready' : ''}`}
+                aria-hidden="true"
+                style={{
+                  height: indicator.height,
+                  transform: `translateY(${indicator.top}px)`,
+                }}
+              />
               {NAV_GROUPS.map((group, groupIndex) => (
                 <div key={group.label} className="nav-group">
                   {groupIndex > 0 && <div className="group-divider" aria-hidden="true" />}
@@ -194,11 +278,26 @@ export function AppShell() {
         <div className="main-area">
           <header className="floating-header auth-stagger-1">
             <div className="header-left">
-              <h1 className="page-title">{pageTitle}</h1>
+              <div className="header-title-icon" aria-hidden="true">
+                <PageIcon size={16} />
+              </div>
+              <div style={{ minWidth: 0 }}>
+                <h1 className="page-title">{pageMeta.title}</h1>
+                <div className="page-subtitle">{headerSubtitle}</div>
+              </div>
             </div>
-            {(location.pathname === '/beranda' || location.pathname === '/analitik') && (
+            {(location.pathname === '/analitik' || location.pathname === '/pengaturan') && (
               <div className="header-actions">
-                <MonthSelectorBar compact />
+                {location.pathname === '/analitik' && <MonthSelectorBar compact />}
+                {location.pathname === '/pengaturan' && (
+                  <span className="pill-badge">
+                    <span
+                      className={`status-dot ${isOnline ? 'online' : 'offline'}`}
+                      aria-hidden="true"
+                    />
+                    {isOnline ? 'Sinkron Aktif' : 'Offline'}
+                  </span>
+                )}
               </div>
             )}
           </header>
@@ -214,6 +313,15 @@ export function AppShell() {
 
         <div className="mobile-dock-wrap auth-stagger-3">
           <nav className="mobile-floating-dock" aria-label="Navigasi bawah">
+            {activeMobileIndex >= 0 && (
+              <div
+                className="mobile-dock-indicator"
+                aria-hidden="true"
+                style={{
+                  transform: `translateX(calc(${activeMobileIndex} * (100% + 4px)))`,
+                }}
+              />
+            )}
             {MOBILE_NAV_ITEMS.map(({ to, label, icon: Icon }) => (
               <NavLink
                 key={to}

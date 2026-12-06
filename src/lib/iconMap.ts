@@ -24,6 +24,7 @@ import {
   Wallet,
   type LucideIcon,
 } from 'lucide-react'
+import type { WalletType } from '../types/dompetku'
 
 export interface IconOption {
   name: string
@@ -39,6 +40,14 @@ export const WALLET_ICON_OPTIONS: IconOption[] = [
   { name: 'account_balance_wallet', label: 'Dompet', icon: Wallet },
   { name: 'credit_card', label: 'Kartu', icon: CreditCard },
 ]
+
+export const WALLET_TYPE_ICON_MAP: Record<WalletType, string> = {
+  cash: 'payments',
+  bank: 'account_balance',
+  ewallet: 'smartphone',
+  savings: 'savings',
+  other: 'account_balance_wallet',
+}
 
 export const CATEGORY_ICON_OPTIONS: IconOption[] = [
   { name: 'restaurant', label: 'Makan', icon: Utensils },

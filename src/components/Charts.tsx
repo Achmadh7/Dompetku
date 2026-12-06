@@ -6,14 +6,21 @@ import {
 } from '../lib/formatters'
 import { sanitizeHexColor } from '../lib/iconMap'
 import type { CategoryBreakdownItem, MonthlyCashflowPoint } from '../types/dompetku'
+import { AnimatedNumber } from './AnimatedNumber'
 
 export function CashflowTrendChart({ points }: { points: MonthlyCashflowPoint[] }) {
+  const [selectedIdx, setSelectedIdx] = useState<number>(() => Math.max(0, points.length - 1))
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null)
 
   const maxValue = Math.max(
     1,
     ...points.flatMap((p) => [p.totalIncome, p.totalExpense]),
   )
+
+  const safeSelectedIdx =
+    points.length > 0 ? Math.min(selectedIdx, points.length - 1) : -1
+  const displayIdx = hoveredIdx !== null && points[hoveredIdx] ? hoveredIdx : safeSelectedIdx
+  const activePoint = displayIdx >= 0 ? points[displayIdx] : null
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
@@ -45,11 +52,11 @@ export function CashflowTrendChart({ points }: { points: MonthlyCashflowPoint[] 
       <div
         style={{
           display: 'grid',
-          gridTemplateColumns: `repeat(${points.length}, minmax(0, 1fr))`,
-          gap: 10,
+          gridTemplateColumns: `repeat(${Math.max(1, points.length)}, minmax(0, 1fr))`,
+          gap: 8,
           alignItems: 'end',
           height: 185,
-          paddingTop: 18,
+          paddingTop: 14,
           borderBottom: '1px solid var(--border-subtle)',
         }}
       >
@@ -60,14 +67,19 @@ export function CashflowTrendChart({ points }: { points: MonthlyCashflowPoint[] 
             (pt.totalExpense / maxValue) * 100,
           )
           const label = formatShortPeriodLabel({ year: pt.year, month: pt.month })
+          const isHighlighted = idx === displayIdx
 
           return (
-            <div
+            <button
               key={`${pt.year}-${pt.month}`}
+              type="button"
+              aria-pressed={idx === safeSelectedIdx}
+              aria-label={`${label} ${pt.year}: Pemasukan ${formatCurrency(pt.totalIncome)}, Pengeluaran ${formatCurrency(pt.totalExpense)}`}
               onMouseEnter={() => setHoveredIdx(idx)}
               onMouseLeave={() => setHoveredIdx(null)}
               onFocus={() => setHoveredIdx(idx)}
-              tabIndex={0}
+              onBlur={() => setHoveredIdx(null)}
+              onClick={() => setSelectedIdx(idx)}
               style={{
                 height: '100%',
                 display: 'flex',
@@ -76,7 +88,13 @@ export function CashflowTrendChart({ points }: { points: MonthlyCashflowPoint[] 
                 alignItems: 'center',
                 gap: 6,
                 position: 'relative',
-                paddingBottom: 6,
+                padding: '6px 4px',
+                border: 0,
+                borderRadius: 10,
+                background: isHighlighted ? 'var(--surface-tile)' : 'transparent',
+                font: 'inherit',
+                cursor: 'pointer',
+                transition: 'background-color 150ms ease',
               }}
             >
               <div
@@ -97,8 +115,8 @@ export function CashflowTrendChart({ points }: { points: MonthlyCashflowPoint[] 
                     minHeight: pt.totalIncome > 0 ? 4 : 2,
                     borderRadius: '6px 6px 2px 2px',
                     background: 'var(--income)',
-                    opacity: pt.totalIncome > 0 ? 0.92 : 0.2,
-                    transition: 'height 220ms var(--ease-out)',
+                    opacity: pt.totalIncome > 0 ? (isHighlighted ? 1 : 0.78) : 0.2,
+                    transition: 'height 220ms var(--ease-out), opacity 150ms ease',
                   }}
                 />
                 <div
@@ -109,43 +127,54 @@ export function CashflowTrendChart({ points }: { points: MonthlyCashflowPoint[] 
                     minHeight: pt.totalExpense > 0 ? 4 : 2,
                     borderRadius: '6px 6px 2px 2px',
                     background: 'var(--expense)',
-                    opacity: pt.totalExpense > 0 ? 0.92 : 0.2,
-                    transition: 'height 220ms var(--ease-out)',
+                    opacity: pt.totalExpense > 0 ? (isHighlighted ? 1 : 0.78) : 0.2,
+                    transition: 'height 220ms var(--ease-out), opacity 150ms ease',
                   }}
                 />
               </div>
-              <span style={{ fontSize: 11.5, color: 'var(--text-muted)', fontWeight: 600 }}>
+              <span
+                style={{
+                  fontSize: 12,
+                  color: isHighlighted ? 'var(--text-primary)' : 'var(--text-muted)',
+                  fontWeight: isHighlighted ? 700 : 600,
+                }}
+              >
                 {label}
               </span>
-            </div>
+            </button>
           )
         })}
       </div>
 
-      {hoveredIdx !== null && points[hoveredIdx] && (
+      {activePoint && (
         <div
           className="metric-box"
           style={{
             display: 'flex',
             flexWrap: 'wrap',
             justifyContent: 'space-between',
+            alignItems: 'center',
             gap: 10,
             fontSize: 12.5,
           }}
         >
           <strong>
             {formatShortPeriodLabel({
-              year: points[hoveredIdx].year,
-              month: points[hoveredIdx].month,
+              year: activePoint.year,
+              month: activePoint.month,
             })}{' '}
-            {points[hoveredIdx].year}
+            {activePoint.year}
           </strong>
-          <span className="tabular" style={{ color: 'var(--income)' }}>
-            +{formatCompactCurrency(points[hoveredIdx].totalIncome)}
-          </span>
-          <span className="tabular" style={{ color: 'var(--expense)' }}>
-            -{formatCompactCurrency(points[hoveredIdx].totalExpense)}
-          </span>
+          <AnimatedNumber
+            value={activePoint.totalIncome}
+            format={(n) => `+${formatCurrency(n)}`}
+            style={{ color: 'var(--income)', fontWeight: 600 }}
+          />
+          <AnimatedNumber
+            value={activePoint.totalExpense}
+            format={(n) => `-${formatCurrency(n)}`}
+            style={{ color: 'var(--expense)', fontWeight: 600 }}
+          />
         </div>
       )}
     </div>
@@ -219,7 +248,7 @@ export function CategoryDonutChart({
         >
           <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>Total</span>
           <strong className="tabular" style={{ fontSize: 13.5, marginTop: 2 }}>
-            {formatCompactCurrency(total)}
+            <AnimatedNumber value={total} format={(n) => formatCompactCurrency(n)} />
           </strong>
         </div>
       </div>

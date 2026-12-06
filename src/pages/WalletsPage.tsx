@@ -1,5 +1,6 @@
 import { Archive, ArchiveRestore, ArrowLeftRight, Pencil, Plus } from 'lucide-react'
 import { useState } from 'react'
+import { AnimatedNumber } from '../components/AnimatedNumber'
 import { IconGlyph } from '../components/IconGlyph'
 import {
   StateEmptyCard,
@@ -57,26 +58,29 @@ export function WalletsPage() {
 
   return (
     <>
-      <section
-        className="glass-card card-pad"
-        style={{
-          display: 'flex',
-          flexWrap: 'wrap',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          gap: 16,
-        }}
-      >
+      <section className="glass-card card-pad strip-bar auth-stagger-1" aria-label="Ringkasan dan kontrol dompet">
         <div>
-          <div style={{ fontSize: 13, color: 'var(--text-muted)', fontWeight: 500 }}>
-            Total Saldo Dompet Aktif
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <span style={{ fontSize: 12.5, color: 'var(--text-muted)', fontWeight: 500 }}>
+              Total Saldo Dompet Aktif
+            </span>
+            <span className="pill-badge tabular">
+              <AnimatedNumber value={activeWallets.length} format={(n) => `${n} dompet aktif`} />
+            </span>
           </div>
-          <div className="tabular" style={{ fontSize: 26, fontWeight: 700, marginTop: 4 }}>
-            {formatCurrency(totalBalance)}
+          <div className="tabular" style={{ fontSize: 25, fontWeight: 700, marginTop: 4, letterSpacing: '-0.025em' }}>
+            <AnimatedNumber value={totalBalance} />
           </div>
         </div>
 
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
+        <div className="strip-actions">
+          <button
+            type="button"
+            className={`chip-btn ${includeArchived ? 'active' : ''}`}
+            onClick={() => setIncludeArchived((v) => !v)}
+          >
+            {includeArchived ? 'Menampilkan terarsip' : 'Tampilkan dompet terarsip'}
+          </button>
           <button
             type="button"
             className="btn"
@@ -104,19 +108,6 @@ export function WalletsPage() {
           </button>
         </div>
       </section>
-
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
-        <button
-          type="button"
-          className={`chip-btn ${includeArchived ? 'active' : ''}`}
-          onClick={() => setIncludeArchived((v) => !v)}
-        >
-          {includeArchived ? 'Menampilkan dompet terarsip' : 'Tampilkan dompet terarsip'}
-        </button>
-        <span style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
-          {activeWallets.length} dompet aktif
-        </span>
-      </div>
 
       {actionError && (
         <div className="error-box" role="alert">
@@ -147,7 +138,7 @@ export function WalletsPage() {
           }
         />
       ) : (
-        <div className="wallets-grid">
+        <div className="wallets-grid cascade-list">
           {wallets.map((wallet) => {
             const color = sanitizeHexColor(wallet.colorHex)
             return (
@@ -197,7 +188,7 @@ export function WalletsPage() {
                 <div>
                   <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>Saldo saat ini</div>
                   <div className="tabular" style={{ fontSize: 21, fontWeight: 700, marginTop: 2 }}>
-                    {formatCurrency(wallet.currentBalance)}
+                    <AnimatedNumber value={wallet.currentBalance} />
                   </div>
                   <div className="tabular" style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>
                     Saldo awal: {formatCurrency(wallet.initialBalance)}

@@ -1,5 +1,6 @@
 import { X } from 'lucide-react'
 import { useMemo, useState } from 'react'
+import { AnimatedNumber } from '../components/AnimatedNumber'
 import { CashflowTrendChart, CategoryDonutChart } from '../components/Charts'
 import { IconGlyph } from '../components/IconGlyph'
 import {
@@ -68,7 +69,7 @@ export function AnalyticsPage() {
       ) : summaryState.error ? (
         <StateErrorCard message={summaryState.error} onRetry={summaryState.reload} />
       ) : summaryState.data ? (
-        <section className="glass-card card-pad" aria-label="Perbandingan bulan sebelumnya">
+        <section className="glass-card card-pad auth-stagger-1" aria-label="Perbandingan bulan sebelumnya">
           <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-muted)', marginBottom: 10 }}>
             Perbandingan terhadap Bulan Sebelumnya
           </div>
@@ -79,7 +80,7 @@ export function AnalyticsPage() {
                 className="tabular"
                 style={{ fontSize: 17, fontWeight: 700, color: 'var(--expense)', marginTop: 4 }}
               >
-                {formatCurrency(summaryState.data.totalExpense)}
+                <AnimatedNumber value={summaryState.data.totalExpense} />
               </div>
               <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>
                 {formatDeltaLabel(summaryState.data.expenseChangePercent)}
@@ -91,7 +92,7 @@ export function AnalyticsPage() {
                 className="tabular"
                 style={{ fontSize: 17, fontWeight: 700, color: 'var(--income)', marginTop: 4 }}
               >
-                {formatCurrency(summaryState.data.totalIncome)}
+                <AnimatedNumber value={summaryState.data.totalIncome} />
               </div>
               <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>
                 {formatDeltaLabel(summaryState.data.incomeChangePercent)}
@@ -103,10 +104,13 @@ export function AnalyticsPage() {
 
       <div className="analytics-grid">
         {/* 6-Month Cashflow Trend */}
-        <section className="glass-card card-pad" aria-label="Grafik tren 6 bulan">
-          <strong style={{ fontSize: 15.5, display: 'block', marginBottom: 12 }}>
-            Tren Arus Kas 6 Bulan
-          </strong>
+        <section className="glass-card card-pad analytics-card auth-stagger-2" aria-label="Grafik tren 6 bulan">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, marginBottom: 12 }}>
+            <strong style={{ fontSize: 15.5 }}>Tren Arus Kas 6 Bulan</strong>
+            <span className="pill-badge">
+              {formatShortPeriodLabel(period)} {period.year}
+            </span>
+          </div>
 
           {trendState.loading && !trendState.data ? (
             <StateLoadingCard message="Memuat grafik tren 6 bulan..." minHeight={240} />
@@ -118,7 +122,7 @@ export function AnalyticsPage() {
         </section>
 
         {/* Category Breakdown */}
-        <section className="glass-card card-pad" aria-label="Proporsi kategori">
+        <section className="glass-card card-pad analytics-card auth-stagger-3" aria-label="Proporsi kategori">
           <div
             style={{
               display: 'flex',
@@ -174,7 +178,7 @@ export function AnalyticsPage() {
                 onSelectCategory={(item) => setSelectedCategory(item)}
               />
 
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <div key={breakdownType} className="analytics-breakdown-list cascade-list">
                 {breakdownState.data.map((item) => {
                   const color = sanitizeHexColor(item.colorHex)
                   return (
