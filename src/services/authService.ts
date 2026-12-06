@@ -2,12 +2,15 @@ import { Capacitor } from '@capacitor/core'
 import { SocialLogin } from '@capgo/capacitor-social-login'
 import {
   GoogleAuthProvider,
+  createUserWithEmailAndPassword,
   getRedirectResult,
   onAuthStateChanged,
   signInWithCredential,
+  signInWithEmailAndPassword,
   signInWithPopup,
   signInWithRedirect,
   signOut as firebaseSignOut,
+  updateProfile,
   type User,
 } from 'firebase/auth'
 import { auth, GOOGLE_WEB_CLIENT_ID, resolveWebAuthDomain } from '../lib/firebase'
@@ -15,6 +18,14 @@ import { detectIosPwaStatus } from '../lib/iosPwa'
 import { DompetkuError, type AppUserProfile } from '../types/dompetku'
 import { mapFirebaseError } from './firestoreHelpers'
 import { clearSeedCache, ensureUserSeeded } from './seeder'
+
+export function normalizeEmail(raw: string): string {
+  const email = raw.trim().toLowerCase()
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    throw new DompetkuError('Masukkan alamat email yang valid.')
+  }
+  return email
+}
 
 export function mapFirebaseUser(user: User | null): AppUserProfile | null {
   if (!user) return null
@@ -91,12 +102,21 @@ function mapNativeSignInError(error: unknown): DompetkuError {
   return mapFirebaseError(error)
 }
 
+async function finishGoogleIdTokenSignIn(idToken: string): Promise<void> {
+  const credential = await signInWithCredential(auth, GoogleAuthProvider.credential(idToken))
+  if (credential.user) {
+    void ensureUserSeeded().catch(() => undefined)
+  }
+}
+
 async function signInWithNativeGoogle(): Promise<void> {
   await ensureNativeSocialLogin()
   const { result } = await SocialLogin.login({
     provider: 'google',
     options: {
-      style: 'standard',
+      style: 'bottom',
+      filterByAuthorizedAccounts: false,
+      autoSelectEnabled: false,
     },
   })
 
@@ -104,12 +124,14 @@ async function signInWithNativeGoogle(): Promise<void> {
     throw new DompetkuError('Token autentikasi Google tidak diterima dari perangkat.')
   }
 
-  const credential = await signInWithCredential(
-    auth,
-    GoogleAuthProvider.credential(result.idToken),
-  )
-  if (credential.user) {
-    void ensureUserSeeded().catch(() => undefined)
+  await finishGoogleIdTokenSignIn(result.idToken)
+}
+
+export async function signInWithGoogleIdToken(idToken: string): Promise<void> {
+  try {
+    await finishGoogleIdTokenSignIn(idToken)
+  } catch (error) {
+    throw mapFirebaseError(error)
   }
 }
 
@@ -173,6 +195,45 @@ export async function signInWithGoogle(): Promise<void> {
       }
       throw mapFirebaseError(error)
     }
+  } catch (error) {
+    throw mapFirebaseError(error)
+  }
+}
+
+export async function signInWithEmailPassword(rawEmail: string, password: string): Promise<void> {
+  try {
+    const email = normalizeEmail(rawEmail)
+    if (!password) {
+      throw new DompetkuError('Kata sandi wajib diisi.')
+    }
+    const credential = await signInWithEmailAndPassword(auth, email, password)
+    if (credential.user) {
+      void ensureUserSeeded().catch(() => undefined)
+    }
+  } catch (error) {
+    throw mapFirebaseError(error)
+  }
+}
+
+export async function registerWithEmailPassword(
+  fullName: string,
+  rawEmail: string,
+  password: string,
+): Promise<AppUserProfile | null> {
+  try {
+    const trimmedName = fullName.trim()
+    if (trimmedName.length < 2) {
+      throw new DompetkuError('Nama lengkap minimal 2 karakter.')
+    }
+    const email = normalizeEmail(rawEmail)
+    if (password.length < 8) {
+      throw new DompetkuError('Kata sandi minimal 8 karakter.')
+    }
+
+    const credential = await createUserWithEmailAndPassword(auth, email, password)
+    await updateProfile(credential.user, { displayName: trimmedName })
+    void ensureUserSeeded().catch(() => undefined)
+    return mapFirebaseUser({ ...credential.user, displayName: trimmedName } as User)
   } catch (error) {
     throw mapFirebaseError(error)
   }

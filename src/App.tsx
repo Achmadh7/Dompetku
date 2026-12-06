@@ -13,6 +13,9 @@ const DashboardPage = lazy(() =>
 const AnalyticsPage = lazy(() =>
   import('./pages/AnalyticsPage').then((m) => ({ default: m.AnalyticsPage })),
 )
+const BudgetsPage = lazy(() =>
+  import('./pages/BudgetsPage').then((m) => ({ default: m.BudgetsPage })),
+)
 const WalletsPage = lazy(() =>
   import('./pages/WalletsPage').then((m) => ({ default: m.WalletsPage })),
 )
@@ -61,6 +64,7 @@ function AppRoutes() {
             <Route element={user ? <AppShell /> : <Navigate to="/login" replace />}>
               <Route path="/beranda" element={<DashboardPage />} />
               <Route path="/analitik" element={<AnalyticsPage />} />
+              <Route path="/anggaran" element={<BudgetsPage />} />
               <Route path="/dompet" element={<WalletsPage />} />
               <Route path="/pengaturan" element={<SettingsPage />} />
               <Route path="/pengaturan/kategori" element={<CategoriesPage />} />

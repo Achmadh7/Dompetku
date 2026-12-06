@@ -115,6 +115,50 @@ export interface MonthPeriod {
   month: number
 }
 
+export type BudgetHealthStatus = 'safe' | 'warning' | 'exceeded'
+
+export interface BudgetRule {
+  id: string
+  userId: string
+  categoryId: string
+  monthlyLimit: number
+  alertThresholdPct: number
+  createdAt: Date | null
+  updatedAt: Date | null
+}
+
+export interface BudgetInput {
+  categoryId: string
+  monthlyLimit: number
+  alertThresholdPct: number
+}
+
+export interface BudgetStatusItem {
+  id: string
+  categoryId: string
+  categoryName: string
+  iconName: string
+  colorHex: string
+  monthlyLimit: number
+  alertThresholdPct: number
+  spentAmount: number
+  remainingAmount: number
+  usagePercent: number
+  status: BudgetHealthStatus
+}
+
+export interface MonthlyBudgetOverview {
+  year: number
+  month: number
+  totalLimit: number
+  totalSpent: number
+  totalRemaining: number
+  overallPercent: number
+  warningCount: number
+  exceededCount: number
+  items: BudgetStatusItem[]
+}
+
 export class DompetkuError extends Error {
   constructor(message: string) {
     super(message)

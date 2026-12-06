@@ -51,6 +51,18 @@ service cloud.firestore {
               && request.resource.data.category_id is string)
           );
       }
+
+      match /budgets/{budgetId} {
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId)
+          && request.resource.data.category_id is string
+          && request.resource.data.category_id == budgetId
+          && request.resource.data.monthly_limit is number
+          && request.resource.data.monthly_limit > 0
+          && request.resource.data.alert_threshold_pct is number
+          && request.resource.data.alert_threshold_pct >= 50
+          && request.resource.data.alert_threshold_pct <= 100;
+      }
     }
   }
 }

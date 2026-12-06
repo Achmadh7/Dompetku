@@ -1,13 +1,15 @@
-import { Trash2, X } from 'lucide-react'
+import { AlertTriangle, Trash2, X } from 'lucide-react'
 import { useEffect, useState, type FormEvent } from 'react'
 import { useDompetku } from '../hooks/useDompetkuData'
 import { useOnlineStatus } from '../hooks/useOnlineStatus'
 import {
   formatCurrency,
   formatRupiahInput,
+  getCurrentMonthPeriod,
   parseCurrencyInput,
   toDateTimeLocalValue,
 } from '../lib/formatters'
+import { fetchBudgetOverview, getBudgetHealthStatus } from '../services/budgetService'
 import { fetchCategories } from '../services/categoryService'
 import {
   createTransaction,
@@ -20,6 +22,7 @@ import {
   TRANSACTION_TYPE_LABELS,
   getTransactionDisplayTitle,
   type Category,
+  type MonthlyBudgetOverview,
   type TransactionType,
   type Wallet,
 } from '../types/dompetku'
@@ -40,6 +43,7 @@ export function TransactionFormModal() {
 
   const [wallets, setWallets] = useState<Wallet[]>([])
   const [categories, setCategories] = useState<Category[]>([])
+  const [budgetOverview, setBudgetOverview] = useState<MonthlyBudgetOverview | null>(null)
   const [loadingOptions, setLoadingOptions] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [confirmingDelete, setConfirmingDelete] = useState(false)
@@ -117,9 +121,61 @@ export function TransactionFormModal() {
     }
   }, [type, categories, wallets, walletId, destinationWalletId, categoryId])
 
+  useEffect(() => {
+    if (!txModal.open || type !== 'expense') {
+      setBudgetOverview(null)
+      return
+    }
+    const parsed = new Date(dateValue)
+    const targetPeriod = Number.isNaN(parsed.getTime())
+      ? getCurrentMonthPeriod()
+      : { year: parsed.getFullYear(), month: parsed.getMonth() + 1 }
+
+    let active = true
+    fetchBudgetOverview(targetPeriod)
+      .then((overview) => {
+        if (active) setBudgetOverview(overview)
+      })
+      .catch(() => {
+        if (active) setBudgetOverview(null)
+      })
+
+    return () => {
+      active = false
+    }
+  }, [txModal.open, type, dateValue])
+
   if (!txModal.open) return null
 
   const filteredCategories = categories.filter((c) => c.type === type)
+  const matchedBudget =
+    type === 'expense'
+      ? budgetOverview?.items.find((b) => b.categoryId === categoryId)
+      : undefined
+  const parsedAmount = parseCurrencyInput(amountText) ?? 0
+  const parsedDateObj = new Date(dateValue)
+  const sameExistingBudgetPeriod =
+    Boolean(existing) &&
+    existing?.type === 'expense' &&
+    existing?.categoryId === categoryId &&
+    !Number.isNaN(parsedDateObj.getTime()) &&
+    existing.transactionDate.getFullYear() === parsedDateObj.getFullYear() &&
+    existing.transactionDate.getMonth() === parsedDateObj.getMonth()
+
+  const projectedSpent = matchedBudget
+    ? Math.max(0, matchedBudget.spentAmount - (sameExistingBudgetPeriod && existing ? existing.amount : 0)) +
+      parsedAmount
+    : 0
+  const projectedStatus = matchedBudget
+    ? getBudgetHealthStatus(
+        projectedSpent,
+        matchedBudget.monthlyLimit,
+        matchedBudget.alertThresholdPct,
+      )
+    : 'safe'
+  const projectedPct = matchedBudget
+    ? Math.round((projectedSpent / matchedBudget.monthlyLimit) * 100)
+    : 0
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault()
@@ -344,6 +400,17 @@ export function TransactionFormModal() {
               onChange={(e) => setNote(e.target.value)}
             />
           </label>
+
+          {matchedBudget && (projectedStatus === 'warning' || projectedStatus === 'exceeded') && (
+            <div className={`budget-warning-note ${projectedStatus}`} role="status">
+              <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: 1 }} aria-hidden="true" />
+              <span className="tabular">
+                {projectedStatus === 'exceeded'
+                  ? `Pengeluaran ${matchedBudget.categoryName} akan mencapai ${projectedPct}% (${formatCurrency(projectedSpent)} dari batas ${formatCurrency(matchedBudget.monthlyLimit)}).`
+                  : `Mendekati batas anggaran ${matchedBudget.categoryName} (${projectedPct}% dari ${formatCurrency(matchedBudget.monthlyLimit)}).`}
+              </span>
+            </div>
+          )}
 
           {error && (
             <div className="error-box" role="alert">

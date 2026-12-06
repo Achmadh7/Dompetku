@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AppShell } from '../components/AppShell'
@@ -10,15 +10,22 @@ import {
   getCurrentMonthPeriod,
   getPreviousMonthPeriod,
 } from '../lib/formatters'
+import { BudgetsPage } from '../pages/BudgetsPage'
 import { DashboardPage } from '../pages/DashboardPage'
 import { LoginPage } from '../pages/LoginPage'
 import { SettingsPage } from '../pages/SettingsPage'
 import { WalletFormModal } from '../components/WalletFormModal'
 
 const mockSignIn = vi.hoisted(() => vi.fn())
+const mockSignInWithGoogleToken = vi.hoisted(() => vi.fn())
+const mockSignInWithEmail = vi.hoisted(() => vi.fn())
+const mockRegisterWithEmail = vi.hoisted(() => vi.fn())
 const mockSignOut = vi.hoisted(() => vi.fn())
 const mockResetAllUserData = vi.hoisted(() => vi.fn())
 const mockCreateWallet = vi.hoisted(() => vi.fn())
+const mockFetchBudgetOverview = vi.hoisted(() => vi.fn())
+const mockUpsertBudget = vi.hoisted(() => vi.fn())
+const mockDeleteBudget = vi.hoisted(() => vi.fn())
 
 vi.mock('../hooks/useAuth', () => ({
   useAuth: () => ({
@@ -34,6 +41,9 @@ vi.mock('../hooks/useAuth', () => ({
     isSigningIn: false,
     isSigningOut: false,
     signIn: mockSignIn,
+    signInWithGoogleToken: mockSignInWithGoogleToken,
+    signInWithEmail: mockSignInWithEmail,
+    registerWithEmail: mockRegisterWithEmail,
     signOut: mockSignOut,
     clearAuthError: vi.fn(),
   }),
@@ -89,6 +99,56 @@ vi.mock('../services/seeder', () => ({
   resetAllUserData: mockResetAllUserData,
 }))
 
+vi.mock('../services/budgetService', async () => {
+  const actual = await vi.importActual<typeof import('../services/budgetService')>(
+    '../services/budgetService',
+  )
+  mockFetchBudgetOverview.mockResolvedValue({
+    year: 2026,
+    month: 12,
+    totalLimit: 0,
+    totalSpent: 0,
+    totalRemaining: 0,
+    overallPercent: 0,
+    warningCount: 0,
+    exceededCount: 0,
+    items: [],
+  })
+  return {
+    ...actual,
+    fetchBudgetOverview: mockFetchBudgetOverview,
+    upsertBudget: mockUpsertBudget,
+    deleteBudget: mockDeleteBudget,
+  }
+})
+
+vi.mock('../services/categoryService', () => ({
+  fetchCategories: vi.fn().mockResolvedValue([
+    {
+      id: 'c1',
+      userId: 'u1',
+      name: 'Makan & Minum',
+      type: 'expense',
+      iconName: 'restaurant',
+      colorHex: '#EA580C',
+      sortOrder: 1,
+      isDefault: true,
+      isArchived: false,
+    },
+    {
+      id: 'c2',
+      userId: 'u1',
+      name: 'Transportasi',
+      type: 'expense',
+      iconName: 'directions_car',
+      colorHex: '#0284C7',
+      sortOrder: 2,
+      isDefault: true,
+      isArchived: false,
+    },
+  ]),
+}))
+
 vi.mock('../services/transactionService', () => ({
   fetchMonthlyTransactions: vi.fn().mockResolvedValue([
     {
@@ -108,10 +168,6 @@ vi.mock('../services/transactionService', () => ({
       categoryColorHex: '#DC2626',
     },
   ]),
-}))
-
-vi.mock('../services/seeder', () => ({
-  resetAllUserData: mockResetAllUserData,
 }))
 
 describe('MonthSelectorBar', () => {
@@ -157,6 +213,10 @@ describe('AppShell Compact Pill Dock', () => {
     expect(within(sidebar).getByRole('link', { name: 'Pengaturan' })).not.toHaveClass('active')
 
     const mobileDock = screen.getByRole('navigation', { name: 'Navigasi bawah' })
+    expect(within(mobileDock).getByRole('link', { name: 'Anggaran' })).toHaveAttribute(
+      'href',
+      '/anggaran',
+    )
     expect(within(mobileDock).getByRole('link', { name: 'Pengaturan' })).toHaveClass('active')
     expect(screen.queryByRole('button', { name: 'Catat transaksi' })).not.toBeInTheDocument()
 
@@ -169,28 +229,123 @@ describe('AppShell Compact Pill Dock', () => {
   })
 })
 
-describe('LoginPage Onboarding', () => {
+describe('LoginPage Liquid Glass & Email Auth', () => {
   afterEach(() => {
-    vi.useRealTimers()
     mockSignIn.mockReset()
+    mockSignInWithGoogleToken.mockReset()
+    mockSignInWithEmail.mockReset()
+    mockRegisterWithEmail.mockReset()
   })
 
-  it('switches between the 3 onboarding steps and triggers Google sign-in', () => {
-    vi.useFakeTimers()
-
+  it('supports email sign-in, Google sign-in, and liquid curtain slide to register', async () => {
     render(<LoginPage />)
 
-    expect(screen.getByText('Dompet Tunai')).toBeInTheDocument()
+    const portal = screen.getByRole('main', { name: 'Autentikasi Dompetku' })
+    expect(portal).not.toHaveClass('is-flipped')
 
-    fireEvent.click(screen.getByRole('tab', { name: 'Lihat langkah 2: Transfer' }))
-    act(() => {
-      vi.advanceTimersByTime(200)
+    fireEvent.click(screen.getByRole('button', { name: /Lanjutkan dengan Google/i }))
+    expect(mockSignIn).toHaveBeenCalledTimes(1)
+
+    const loginPane = screen.getByRole('region', { name: 'Masuk' })
+    fireEvent.change(within(loginPane).getByLabelText('Email'), {
+      target: { value: 'budi@example.com' },
+    })
+    fireEvent.change(within(loginPane).getByLabelText('Kata Sandi'), {
+      target: { value: 'rahasia123' },
+    })
+    fireEvent.click(within(loginPane).getByRole('button', { name: /^Masuk$/i }))
+
+    await waitFor(() => {
+      expect(mockSignInWithEmail).toHaveBeenCalledWith('budi@example.com', 'rahasia123')
     })
 
-    expect(screen.getByText('Laporan Bulanan')).toBeInTheDocument()
+    fireEvent.click(within(loginPane).getByRole('button', { name: 'Buat akun' }))
+    expect(portal).toHaveClass('is-flipped')
 
-    fireEvent.click(screen.getByRole('button', { name: /Masuk dengan Google/i }))
-    expect(mockSignIn).toHaveBeenCalledTimes(1)
+    const registerPane = screen.getByRole('region', { name: 'Buat Akun' })
+    fireEvent.change(within(registerPane).getByLabelText('Nama Lengkap'), {
+      target: { value: 'Budi Santoso' },
+    })
+    fireEvent.change(within(registerPane).getByLabelText('Email'), {
+      target: { value: 'budi@example.com' },
+    })
+    fireEvent.change(within(registerPane).getByLabelText('Kata Sandi'), {
+      target: { value: 'rahasia123' },
+    })
+    fireEvent.click(within(registerPane).getByRole('button', { name: /Buat Akun/i }))
+
+    await waitFor(() => {
+      expect(mockRegisterWithEmail).toHaveBeenCalledWith(
+        'Budi Santoso',
+        'budi@example.com',
+        'rahasia123',
+      )
+    })
+
+    fireEvent.click(within(registerPane).getByRole('button', { name: 'Masuk' }))
+    expect(portal).not.toHaveClass('is-flipped')
+  })
+
+  it('supports Varian 1A mobile top liquid curtain toggle, sheen flash, and validation shake parity', async () => {
+    const { container, unmount } = render(<LoginPage />)
+    const portal = container.querySelector('.liquid-card')
+    const curtainBanner = container.querySelector('.mob-curtain-banner')
+    const sheen = container.querySelector('.mob-curtain-sheen')
+
+    expect(curtainBanner).not.toBeNull()
+    expect(container.querySelector('.mob-rim-pulse')).not.toBeNull()
+    expect(portal).not.toHaveClass('is-flipped')
+
+    // Clicking mobile curtain ghost button flips card to register and flashes sheen
+    fireEvent.click(within(curtainBanner as HTMLElement).getByRole('button', { name: 'Daftar' }))
+    expect(portal).toHaveClass('is-flipped')
+    await waitFor(() => {
+      expect(sheen).toHaveClass('is-flashing')
+    })
+
+    // Clicking mobile curtain Masuk button flips back
+    fireEvent.click(within(curtainBanner as HTMLElement).getByRole('button', { name: 'Masuk' }))
+    expect(portal).not.toHaveClass('is-flipped')
+
+    // Repeated invalid submit alternates shake-a / shake-b without clearing form
+    const loginPane = screen.getByRole('region', { name: 'Masuk' })
+    fireEvent.click(within(loginPane).getByRole('button', { name: /^Masuk$/i }))
+    const emailShell = within(loginPane).getByLabelText('Email').closest('.liquid-inp-shell')
+    expect(emailShell).toHaveClass('is-invalid')
+    expect(emailShell).toHaveClass('shake-b')
+
+    fireEvent.click(within(loginPane).getByRole('button', { name: /^Masuk$/i }))
+    expect(emailShell).toHaveClass('shake-a')
+    unmount()
+  })
+
+  it('opens mobile Google bottom sheet on web HP (<=639px) before falling back to OAuth page', () => {
+    const origMatchMedia = window.matchMedia
+    try {
+      window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+        matches: query.includes('639px'),
+        media: query,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      }))
+
+      const { unmount } = render(<LoginPage />)
+      fireEvent.click(screen.getByRole('button', { name: /Lanjutkan dengan Google/i }))
+
+      expect(mockSignIn).not.toHaveBeenCalled()
+      const dialog = screen.getByRole('dialog', { name: 'Masuk dengan Google' })
+      expect(dialog).toBeInTheDocument()
+
+      fireEvent.click(within(dialog).getByRole('button', { name: /Lanjutkan lewat Akun Google/i }))
+      expect(mockSignIn).toHaveBeenCalledTimes(1)
+      unmount()
+    } finally {
+      window.matchMedia = origMatchMedia
+    }
   })
 })
 
@@ -354,5 +509,96 @@ describe('WalletFormModal Auto Icon', () => {
         }),
       )
     })
+  })
+})
+
+describe('BudgetsPage & Beranda Status Anggaran', () => {
+  afterEach(() => {
+    mockUpsertBudget.mockReset()
+    mockDeleteBudget.mockReset()
+    mockFetchBudgetOverview.mockResolvedValue({
+      year: 2026,
+      month: 12,
+      totalLimit: 0,
+      totalSpent: 0,
+      totalRemaining: 0,
+      overallPercent: 0,
+      warningCount: 0,
+      exceededCount: 0,
+      items: [],
+    })
+  })
+
+  it('creates a monthly category budget on BudgetsPage', async () => {
+    mockUpsertBudget.mockResolvedValueOnce({ id: 'c1' })
+
+    render(
+      <DompetkuProvider>
+        <MemoryRouter>
+          <BudgetsPage />
+        </MemoryRouter>
+      </DompetkuProvider>,
+    )
+
+    await waitFor(() => {
+      expect(screen.getByText('Belum ada anggaran bulanan')).toBeInTheDocument()
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Buat Anggaran Pertama' }))
+    const dialog = screen.getByRole('dialog', { name: 'Atur Anggaran Bulanan' })
+    fireEvent.change(within(dialog).getByPlaceholderText('Contoh: 1.500.000'), {
+      target: { value: '1500000' },
+    })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Simpan Anggaran' }))
+
+    await waitFor(() => {
+      expect(mockUpsertBudget).toHaveBeenCalledWith({
+        categoryId: 'c1',
+        monthlyLimit: 1_500_000,
+        alertThresholdPct: 80,
+      })
+    })
+  })
+
+  it('shows Status Anggaran card on DashboardPage only when budgets exist', async () => {
+    mockFetchBudgetOverview.mockResolvedValueOnce({
+      year: 2026,
+      month: 12,
+      totalLimit: 1_000_000,
+      totalSpent: 850_000,
+      totalRemaining: 150_000,
+      overallPercent: 85,
+      warningCount: 1,
+      exceededCount: 0,
+      items: [
+        {
+          id: 'c1',
+          categoryId: 'c1',
+          categoryName: 'Makan & Minum',
+          iconName: 'restaurant',
+          colorHex: '#EA580C',
+          monthlyLimit: 1_000_000,
+          alertThresholdPct: 80,
+          spentAmount: 850_000,
+          remainingAmount: 150_000,
+          usagePercent: 85,
+          status: 'warning',
+        },
+      ],
+    })
+
+    render(
+      <DompetkuProvider>
+        <MemoryRouter>
+          <DashboardPage />
+        </MemoryRouter>
+      </DompetkuProvider>,
+    )
+
+    await waitFor(() => {
+      expect(screen.getByText('Status Anggaran')).toBeInTheDocument()
+    })
+    expect(screen.getByText('1 mendekati batas')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Lihat semua' })).toHaveAttribute('href', '/anggaran')
   })
 })

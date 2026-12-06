@@ -29,6 +29,7 @@ import {
   formatTime,
 } from '../lib/formatters'
 import { fetchMonthlySummary } from '../services/analyticsService'
+import { fetchBudgetOverview, getBudgetHealthStatus } from '../services/budgetService'
 import { fetchMonthlyTransactions } from '../services/transactionService'
 import { fetchWallets } from '../services/walletService'
 import {
@@ -55,6 +56,10 @@ export function DashboardPage() {
   const walletsState = useAsyncData(() => fetchWallets(false), [refreshNonce])
   const txState = useAsyncData(
     () => fetchMonthlyTransactions(period),
+    [period.year, period.month, refreshNonce],
+  )
+  const budgetState = useAsyncData(
+    () => fetchBudgetOverview(period),
     [period.year, period.month, refreshNonce],
   )
 
@@ -251,6 +256,66 @@ export function DashboardPage() {
     )
   }
 
+  const renderBudgetOverview = () => {
+    const b = budgetState.data
+    if (!b || b.items.length === 0) return null
+
+    const status = getBudgetHealthStatus(b.totalSpent, b.totalLimit, 80)
+    const barRatio = Math.min(1, Math.max(0, b.overallPercent / 100))
+
+    return (
+      <section className="glass-card card-pad" aria-label="Ringkasan status anggaran">
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+          <strong style={{ fontSize: 14.5 }}>Status Anggaran</strong>
+          <Link
+            to="/anggaran"
+            style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--brand)', textDecoration: 'none' }}
+          >
+            Lihat semua
+          </Link>
+        </div>
+
+        <div
+          className="tabular"
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'baseline',
+            gap: 8,
+            marginTop: 8,
+            fontSize: 13,
+          }}
+        >
+          <strong>
+            <AnimatedNumber value={b.totalSpent} masked={hideBalance} />
+          </strong>
+          <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+            dari <AnimatedNumber value={b.totalLimit} masked={hideBalance} />
+          </span>
+        </div>
+
+        <div className="budget-bar-track" style={{ marginTop: 7 }} aria-hidden="true">
+          <div
+            className={`budget-bar-fill ${status}`}
+            style={{ transform: `scaleX(${barRatio})` }}
+          />
+        </div>
+
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8, fontSize: 12 }}>
+          {b.exceededCount > 0 && (
+            <span className="budget-status-pill exceeded">{b.exceededCount} terlampaui</span>
+          )}
+          {b.warningCount > 0 && (
+            <span className="budget-status-pill warning">{b.warningCount} mendekati batas</span>
+          )}
+          {b.exceededCount === 0 && b.warningCount === 0 && (
+            <span className="budget-status-pill safe">{b.items.length} anggaran aman</span>
+          )}
+        </div>
+      </section>
+    )
+  }
+
   return (
     <>
       <div className="dash-grid">
@@ -301,6 +366,7 @@ export function DashboardPage() {
           </div>
 
           {renderExpenseOverview()}
+          {renderBudgetOverview()}
         </div>
 
         {/* Right / Bottom Zone: Wide Activity History */}

@@ -6,6 +6,7 @@ import {
   PanelLeftOpen,
   Settings,
   Tag,
+  Target,
   Wallet as WalletIcon,
 } from 'lucide-react'
 import { useCallback, useLayoutEffect, useRef, useState } from 'react'
@@ -23,6 +24,7 @@ const NAV_GROUPS = [
     items: [
       { to: '/beranda', label: 'Beranda', icon: Home, end: true },
       { to: '/analitik', label: 'Analitik', icon: BarChart3, end: true },
+      { to: '/anggaran', label: 'Anggaran', icon: Target, end: true },
       { to: '/dompet', label: 'Dompet', icon: CreditCard, end: true },
     ],
   },
@@ -38,6 +40,7 @@ const NAV_GROUPS = [
 const MOBILE_NAV_ITEMS = [
   { to: '/beranda', label: 'Beranda', icon: Home },
   { to: '/analitik', label: 'Analitik', icon: BarChart3 },
+  { to: '/anggaran', label: 'Anggaran', icon: Target },
   { to: '/dompet', label: 'Dompet', icon: CreditCard },
   { to: '/pengaturan', label: 'Pengaturan', icon: Settings },
 ] as const
@@ -55,6 +58,11 @@ const PAGE_HEADERS: Record<
     title: 'Analitik',
     subtitle: 'Tren 6 bulan & proporsi kategori',
     icon: BarChart3,
+  },
+  '/anggaran': {
+    title: 'Anggaran',
+    subtitle: 'Batas pengeluaran bulanan per kategori',
+    icon: Target,
   },
   '/dompet': {
     title: 'Dompet',
@@ -286,9 +294,13 @@ export function AppShell() {
                 <div className="page-subtitle">{headerSubtitle}</div>
               </div>
             </div>
-            {(location.pathname === '/analitik' || location.pathname === '/pengaturan') && (
+            {(location.pathname === '/analitik' ||
+              location.pathname === '/anggaran' ||
+              location.pathname === '/pengaturan') && (
               <div className="header-actions">
-                {location.pathname === '/analitik' && <MonthSelectorBar compact />}
+                {(location.pathname === '/analitik' || location.pathname === '/anggaran') && (
+                  <MonthSelectorBar compact />
+                )}
                 {location.pathname === '/pengaturan' && (
                   <span className="pill-badge">
                     <span

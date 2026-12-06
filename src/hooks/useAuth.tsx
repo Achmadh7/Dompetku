@@ -10,7 +10,10 @@ import {
 } from 'react'
 import {
   completeRedirectSignIn,
+  registerWithEmailPassword,
+  signInWithEmailPassword,
   signInWithGoogle,
+  signInWithGoogleIdToken,
   signOutUser,
   subscribeAuthState,
 } from '../services/authService'
@@ -23,6 +26,9 @@ interface AuthContextValue {
   isSigningIn: boolean
   isSigningOut: boolean
   signIn: () => Promise<void>
+  signInWithGoogleToken: (idToken: string) => Promise<void>
+  signInWithEmail: (email: string, password: string) => Promise<void>
+  registerWithEmail: (fullName: string, email: string, password: string) => Promise<void>
   signOut: () => Promise<void>
   clearAuthError: () => void
 }
@@ -92,6 +98,60 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [])
 
+  const signInWithGoogleToken = useCallback(async (idToken: string) => {
+    setIsSigningIn(true)
+    setAuthError(null)
+    try {
+      await signInWithGoogleIdToken(idToken)
+    } catch (err) {
+      setAuthError(
+        err instanceof DompetkuError
+          ? err.message
+          : 'Gagal masuk dengan Google. Silakan coba lagi.',
+      )
+    } finally {
+      setIsSigningIn(false)
+    }
+  }, [])
+
+  const signInWithEmail = useCallback(async (email: string, password: string) => {
+    setIsSigningIn(true)
+    setAuthError(null)
+    try {
+      await signInWithEmailPassword(email, password)
+    } catch (err) {
+      setAuthError(
+        err instanceof DompetkuError
+          ? err.message
+          : 'Gagal masuk dengan email. Silakan coba lagi.',
+      )
+    } finally {
+      setIsSigningIn(false)
+    }
+  }, [])
+
+  const registerWithEmail = useCallback(
+    async (fullName: string, email: string, password: string) => {
+      setIsSigningIn(true)
+      setAuthError(null)
+      try {
+        const profile = await registerWithEmailPassword(fullName, email, password)
+        if (profile) {
+          setUser(profile)
+        }
+      } catch (err) {
+        setAuthError(
+          err instanceof DompetkuError
+            ? err.message
+            : 'Gagal membuat akun. Silakan coba lagi.',
+        )
+      } finally {
+        setIsSigningIn(false)
+      }
+    },
+    [],
+  )
+
   const signOut = useCallback(async () => {
     setIsSigningOut(true)
     setAuthError(null)
@@ -116,10 +176,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       isSigningIn,
       isSigningOut,
       signIn,
+      signInWithGoogleToken,
+      signInWithEmail,
+      registerWithEmail,
       signOut,
       clearAuthError,
     }),
-    [user, initializing, authError, isSigningIn, isSigningOut, signIn, signOut, clearAuthError],
+    [
+      user,
+      initializing,
+      authError,
+      isSigningIn,
+      isSigningOut,
+      signIn,
+      signInWithGoogleToken,
+      signInWithEmail,
+      registerWithEmail,
+      signOut,
+      clearAuthError,
+    ],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

@@ -10,6 +10,7 @@ import {
 import { auth, db } from '../lib/firebase'
 import {
   DompetkuError,
+  type BudgetRule,
   type Category,
   type CategoryType,
   type Wallet,
@@ -40,6 +41,10 @@ export function categoriesColRef(userId: string): CollectionReference<DocumentDa
 
 export function transactionsColRef(userId: string): CollectionReference<DocumentData> {
   return collection(db, 'users', userId, 'transactions')
+}
+
+export function budgetsColRef(userId: string): CollectionReference<DocumentData> {
+  return collection(db, 'users', userId, 'budgets')
 }
 
 export function parseFirestoreDate(raw: unknown): Date | null {
@@ -89,6 +94,19 @@ export function mapCategoryDoc(snap: DocumentSnapshot<DocumentData>, userId: str
   }
 }
 
+export function mapBudgetDoc(snap: DocumentSnapshot<DocumentData>, userId: string): BudgetRule {
+  const data = snap.data() ?? {}
+  return {
+    id: snap.id,
+    userId: typeof data.user_id === 'string' ? data.user_id : userId,
+    categoryId: typeof data.category_id === 'string' ? data.category_id : snap.id,
+    monthlyLimit: Number(data.monthly_limit ?? 0),
+    alertThresholdPct: Number(data.alert_threshold_pct ?? 80),
+    createdAt: parseFirestoreDate(data.created_at),
+    updatedAt: parseFirestoreDate(data.updated_at),
+  }
+}
+
 export function withTimeout<T>(promise: Promise<T>, ms = REQUEST_TIMEOUT_MS): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const timer = window.setTimeout(() => {
@@ -132,7 +150,22 @@ export function mapFirebaseError(error: unknown): DompetkuError {
       case 'auth/user-disabled':
         return new DompetkuError('Akun ini sedang dinonaktifkan.')
       case 'auth/account-exists-with-different-credential':
-        return new DompetkuError('Email sudah terdaftar dengan metode masuk lain.')
+        return new DompetkuError('Akun ini sudah terdaftar dengan metode masuk lain.')
+      case 'auth/email-already-in-use':
+        return new DompetkuError('Email ini sudah terdaftar. Silakan masuk.')
+      case 'auth/invalid-credential':
+      case 'auth/wrong-password':
+      case 'auth/user-not-found':
+      case 'auth/invalid-email':
+        return new DompetkuError('Email atau kata sandi salah.')
+      case 'auth/weak-password':
+        return new DompetkuError('Kata sandi terlalu lemah (minimal 6 karakter).')
+      case 'auth/too-many-requests':
+        return new DompetkuError('Terlalu banyak percobaan. Tunggu sebentar lalu coba lagi.')
+      case 'auth/operation-not-allowed':
+        return new DompetkuError(
+          'Metode login Email/Password belum diaktifkan di Firebase Console.',
+        )
       case 'unavailable':
       case 'deadline-exceeded':
         return new DompetkuError(

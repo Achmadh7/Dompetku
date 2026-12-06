@@ -3,6 +3,7 @@ import type { User } from 'firebase/auth'
 import { auth, db } from '../lib/firebase'
 import { DompetkuError } from '../types/dompetku'
 import {
+  budgetsColRef,
   categoriesColRef,
   mapFirebaseError,
   requireUserId,
@@ -139,16 +140,18 @@ async function seedUser(user: User): Promise<void> {
 export async function resetAllUserData(): Promise<void> {
   try {
     const uid = requireUserId()
-    const [txSnap, walletSnap, catSnap] = await Promise.all([
+    const [txSnap, walletSnap, catSnap, budgetSnap] = await Promise.all([
       withTimeout(getDocs(transactionsColRef(uid))),
       withTimeout(getDocs(walletsColRef(uid))),
       withTimeout(getDocs(categoriesColRef(uid))),
+      withTimeout(getDocs(budgetsColRef(uid))),
     ])
 
     const allRefs = [
       ...txSnap.docs.map((d) => d.ref),
       ...walletSnap.docs.map((d) => d.ref),
       ...catSnap.docs.map((d) => d.ref),
+      ...budgetSnap.docs.map((d) => d.ref),
     ]
 
     const CHUNK_SIZE = 400

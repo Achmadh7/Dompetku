@@ -1,202 +1,85 @@
-import { ArrowLeftRight, BarChart3, Wallet } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { Capacitor } from '@capacitor/core'
+import { ArrowLeft, ArrowRight, Eye, EyeOff, Lock, Mail, User, Wallet, X } from 'lucide-react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { IosInstallBanner } from '../components/IosInstallBanner'
 import { OfflineBanner } from '../components/StateViews'
 import { useAuth } from '../hooks/useAuth'
 import { useOnlineStatus } from '../hooks/useOnlineStatus'
+import { GOOGLE_WEB_CLIENT_ID } from '../lib/firebase'
 
-interface OnboardingRow {
-  title: string
-  desc: string
-  badge: string
-  value: string
+interface GoogleAccountsIdApi {
+  initialize: (cfg: {
+    client_id: string
+    callback: (res: { credential?: string }) => void
+    use_fedcm_for_prompt?: boolean
+    itp_support?: boolean
+  }) => void
+  renderButton: (
+    parent: HTMLElement,
+    options: {
+      theme?: string
+      size?: string
+      shape?: string
+      width?: number
+      text?: string
+      locale?: string
+    },
+  ) => void
+  prompt: (
+    cb?: (notification: {
+      isNotDisplayed?: () => boolean
+      isSkippedMoment?: () => boolean
+    }) => void,
+  ) => void
+  cancel?: () => void
 }
 
-interface OnboardingState {
-  label: string
-  line1: string
-  line2: string
-  rows: readonly OnboardingRow[]
+declare global {
+  interface Window {
+    google?: {
+      accounts?: {
+        id?: GoogleAccountsIdApi
+      }
+    }
+  }
 }
 
-const STATES: readonly OnboardingState[] = [
-  {
-    label: 'Dompet',
-    line1: 'Semua',
-    line2: 'Dompet',
-    rows: [
-      { title: 'Dompet Tunai', desc: 'Bawaan akun baru', badge: 'TUNAI', value: 'Rp 1,45 jt' },
-      { title: 'Rekening Bank', desc: 'BCA & tabungan utama', badge: 'BANK', value: 'Rp 11,2 jt' },
-      { title: 'Dompet Digital', desc: 'GoPay & transaksi harian', badge: 'QRIS', value: 'Rp 1,67 jt' },
-    ],
-  },
-  {
-    label: 'Transfer',
-    line1: 'Transfer',
-    line2: 'Netral',
-    rows: [
-      { title: 'Dari Bank Utama', desc: 'Saldo berkurang otomatis', badge: 'KELUAR', value: 'Rp 500 rb' },
-      { title: 'Masuk ke GoPay', desc: 'Saldo bertambah seketika', badge: 'MASUK', value: 'Rp 500 rb' },
-      { title: 'Laporan Bulanan', desc: 'Tidak dihitung pengeluaran', badge: 'NETRAL', value: 'Beban Rp 0' },
-    ],
-  },
-  {
-    label: 'Analitik',
-    line1: 'Analitik',
-    line2: 'Cerdas',
-    rows: [
-      { title: 'Grafik Arus Kas', desc: 'Pantau 6 bulan terakhir', badge: 'TREN', value: 'Rp 3,85 jt' },
-      { title: '13 Kategori Awal', desc: 'Makan, transport & gaji', badge: 'SIAP', value: 'Otomatis' },
-      { title: 'Lintas Perangkat', desc: 'Web, PWA & Android', badge: 'SYNC', value: 'Aktif' },
-    ],
-  },
-]
+let gsiScriptPromise: Promise<GoogleAccountsIdApi | null> | null = null
 
-const TREND_BARS = [
-  { h: '45%', accent: false },
-  { h: '62%', accent: false },
-  { h: '85%', accent: true },
-  { h: '55%', accent: false },
-  { h: '70%', accent: true },
-] as const
-
-function HeroProp({ step }: { step: number }) {
-  if (step === 0) {
-    return (
-      <div style={{ position: 'relative', width: 224, height: 140 }}>
-        <div
-          style={{
-            position: 'absolute',
-            inset: '0 12px 18px 0',
-            borderRadius: 18,
-            background: '#1B1D21',
-            transform: 'rotate(-7deg) translateY(6px)',
-            padding: 14,
-            color: '#FFFFFF',
-            border: '1px solid rgba(255, 255, 255, 0.18)',
-          }}
-        >
-          <div style={{ fontSize: 10, opacity: 0.72 }}>TUNAI + DIGITAL</div>
-          <div className="mono" style={{ fontSize: 13, fontWeight: 600, marginTop: 4 }}>
-            Rp 3.120.000
-          </div>
-        </div>
-        <div
-          style={{
-            position: 'absolute',
-            inset: '22px 0 0 18px',
-            borderRadius: 18,
-            background: '#FFFFFF',
-            color: '#1B1D21',
-            padding: 16,
-            boxShadow: '0 18px 34px rgba(0, 0, 0, 0.22)',
-            transform: 'rotate(3deg)',
-            display: 'flex',
-            flexDirection: 'column',
-            justifyContent: 'space-between',
-          }}
-        >
-          <div
-            style={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              fontSize: 10,
-              color: '#6B7280',
-              fontWeight: 600,
-            }}
-          >
-            <span>[Contoh Data]</span>
-            <span>3 AKTIF</span>
-          </div>
-          <div>
-            <div style={{ fontSize: 11, color: '#4B5563' }}>Total Saldo Bersih</div>
-            <div className="mono" style={{ fontSize: 20, fontWeight: 700, marginTop: 2 }}>
-              Rp 14.320.000
-            </div>
-          </div>
-        </div>
-      </div>
-    )
+function loadGoogleGsiApi(): Promise<GoogleAccountsIdApi | null> {
+  if (typeof window === 'undefined' || typeof document === 'undefined') {
+    return Promise.resolve(null)
   }
+  const existing = window.google?.accounts?.id
+  if (existing) return Promise.resolve(existing)
+  if (gsiScriptPromise) return gsiScriptPromise
 
-  if (step === 1) {
-    return (
-      <div
-        style={{
-          width: 236,
-          background: '#FFFFFF',
-          color: '#1B1D21',
-          borderRadius: 20,
-          padding: 18,
-          boxShadow: '0 20px 36px rgba(0, 0, 0, 0.18)',
-          transform: 'rotate(-2deg)',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 12,
-        }}
-      >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <span style={{ fontSize: 11, fontWeight: 700, color: '#D97706' }}>MUTASI ATOMIK</span>
-          <span style={{ fontSize: 10, color: '#6B7280' }}>[Contoh Data]</span>
-        </div>
-        <div className="mono" style={{ fontSize: 16, fontWeight: 700 }}>
-          BCA Utama → GoPay
-        </div>
-        <div
-          style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            paddingTop: 8,
-            borderTop: '1px solid #E5E7EB',
-            fontSize: 12,
-          }}
-        >
-          <span style={{ color: '#4B5563' }}>Beban Bulanan</span>
-          <strong className="mono" style={{ color: '#0F766E' }}>
-            Rp 0 (Netral)
-          </strong>
-        </div>
-      </div>
-    )
-  }
+  gsiScriptPromise = new Promise((resolve) => {
+    let settled = false
+    const finish = (api: GoogleAccountsIdApi | null) => {
+      if (settled) return
+      settled = true
+      if (!api) gsiScriptPromise = null
+      resolve(api)
+    }
 
-  return (
-    <div
-      style={{
-        width: 228,
-        background: '#1B1D21',
-        color: '#FFFFFF',
-        borderRadius: 20,
-        padding: 18,
-        boxShadow: '0 20px 36px rgba(0, 0, 0, 0.22)',
-        transform: 'rotate(2deg)',
-        display: 'flex',
-        flexDirection: 'column',
-        gap: 12,
-      }}
-    >
-      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10, color: '#9CA3AF' }}>
-        <span>TREN 6 BULAN</span>
-        <span>[Contoh Data]</span>
-      </div>
-      <div className="mono" style={{ fontSize: 17, fontWeight: 700, color: '#5EEAD4' }}>
-        Turun 8% dari bln lalu
-      </div>
-      <div style={{ display: 'flex', alignItems: 'flex-end', gap: 8, height: 44 }}>
-        {TREND_BARS.map((bar, idx) => (
-          <div
-            key={idx}
-            style={{
-              flex: 1,
-              height: bar.h,
-              background: bar.accent ? '#2DD4BF' : '#374151',
-              borderRadius: 4,
-            }}
-          />
-        ))}
-      </div>
-    </div>
-  )
+    const timeout = window.setTimeout(() => finish(null), 3500)
+    const script = document.createElement('script')
+    script.src = 'https://accounts.google.com/gsi/client'
+    script.async = true
+    script.defer = true
+    script.onload = () => {
+      window.clearTimeout(timeout)
+      finish(window.google?.accounts?.id ?? null)
+    }
+    script.onerror = () => {
+      window.clearTimeout(timeout)
+      finish(null)
+    }
+    document.head.appendChild(script)
+  })
+
+  return gsiScriptPromise
 }
 
 function GoogleGlyph() {
@@ -207,219 +90,614 @@ function GoogleGlyph() {
   )
 }
 
-const STEP_ICONS = [Wallet, ArrowLeftRight, BarChart3] as const
-
 export function LoginPage() {
-  const { signIn, isSigningIn, authError } = useAuth()
+  const {
+    signIn,
+    signInWithGoogleToken,
+    signInWithEmail,
+    registerWithEmail,
+    isSigningIn,
+    authError,
+    clearAuthError,
+  } = useAuth()
   const isOnline = useOnlineStatus()
-  const [step, setStep] = useState(0)
-  const [exiting, setExiting] = useState(false)
-  const [autoCycle, setAutoCycle] = useState(true)
-  const swapTimerRef = useRef<number | null>(null)
 
-  const transitionTo = (nextStep: number) => {
-    if (nextStep === step) return
-    if (swapTimerRef.current) window.clearTimeout(swapTimerRef.current)
+  const [isRegister, setIsRegister] = useState(false)
+  const [loginEmail, setLoginEmail] = useState('')
+  const [loginPassword, setLoginPassword] = useState('')
+  const [showLoginPassword, setShowLoginPassword] = useState(false)
 
-    const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-    if (reducedMotion) {
-      setStep(nextStep)
-      return
-    }
+  const [regName, setRegName] = useState('')
+  const [regEmail, setRegEmail] = useState('')
+  const [regPassword, setRegPassword] = useState('')
+  const [showRegPassword, setShowRegPassword] = useState(false)
 
-    setExiting(true)
-    swapTimerRef.current = window.setTimeout(() => {
-      setStep(nextStep)
-      setExiting(false)
-    }, 180)
-  }
+  const [localError, setLocalError] = useState<string | null>(null)
+  const [invalidField, setInvalidField] = useState<'name' | 'email' | 'password' | null>(null)
+  const [shakeParity, setShakeParity] = useState(0)
+  const [sheenActive, setSheenActive] = useState(false)
+  const [googleSheetOpen, setGoogleSheetOpen] = useState(false)
+  const [gisStatus, setGisStatus] = useState<'loading' | 'ready' | 'fallback'>('loading')
+  const gisSlotRef = useRef<HTMLDivElement | null>(null)
+  const displayError = localError ?? authError
 
   useEffect(() => {
-    if (!autoCycle) return
-    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return
-
-    const id = window.setInterval(() => {
-      transitionTo((step + 1) % STATES.length)
-    }, 4200)
-
-    return () => window.clearInterval(id)
-  }, [autoCycle, step])
-
-  useEffect(() => {
+    document.documentElement.classList.add('login-screen-lock')
+    document.body.classList.add('login-screen-lock')
     return () => {
-      if (swapTimerRef.current) window.clearTimeout(swapTimerRef.current)
+      document.documentElement.classList.remove('login-screen-lock')
+      document.body.classList.remove('login-screen-lock')
     }
   }, [])
 
-  const handleSelectStep = (idx: number) => {
-    setAutoCycle(false)
-    transitionTo(idx)
+  useEffect(() => {
+    if (!sheenActive) return
+    const timer = window.setTimeout(() => setSheenActive(false), 580)
+    return () => window.clearTimeout(timer)
+  }, [sheenActive])
+
+  useEffect(() => {
+    if (!googleSheetOpen) return
+    let cancelled = false
+    setGisStatus('loading')
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setGoogleSheetOpen(false)
+    }
+    window.addEventListener('keydown', onKeyDown)
+
+    void loadGoogleGsiApi().then((gid) => {
+      if (cancelled) return
+      if (!gid) {
+        setGisStatus('fallback')
+        return
+      }
+      try {
+        gid.initialize({
+          client_id: GOOGLE_WEB_CLIENT_ID,
+          use_fedcm_for_prompt: true,
+          itp_support: true,
+          callback: (res) => {
+            if (res?.credential) {
+              setGoogleSheetOpen(false)
+              void signInWithGoogleToken(res.credential)
+            }
+          },
+        })
+        if (gisSlotRef.current) {
+          gisSlotRef.current.innerHTML = ''
+          gid.renderButton(gisSlotRef.current, {
+            theme: 'outline',
+            size: 'large',
+            shape: 'pill',
+            width: Math.min(340, Math.max(260, gisSlotRef.current.clientWidth || 300)),
+            text: 'continue_with',
+            locale: 'id',
+          })
+        }
+        gid.prompt((moment) => {
+          if (!cancelled && (moment?.isNotDisplayed?.() || moment?.isSkippedMoment?.())) {
+            setGisStatus('ready')
+          }
+        })
+        setGisStatus('ready')
+      } catch {
+        setGisStatus('fallback')
+      }
+    })
+
+    return () => {
+      cancelled = true
+      window.removeEventListener('keydown', onKeyDown)
+      window.google?.accounts?.id?.cancel?.()
+    }
+  }, [googleSheetOpen, signInWithGoogleToken])
+
+  const flagInvalid = (field: 'name' | 'email' | 'password', message: string) => {
+    setLocalError(message)
+    setInvalidField(field)
+    setShakeParity((prev) => (prev === 0 ? 1 : 0))
+  }
+
+  const invalidCls = (active: boolean) =>
+    active ? ` is-invalid ${shakeParity === 0 ? 'shake-a' : 'shake-b'}` : ''
+
+  const switchMode = (nextRegister: boolean) => {
+    if (nextRegister !== isRegister) {
+      setSheenActive(false)
+      window.requestAnimationFrame(() => setSheenActive(true))
+    }
+    setIsRegister(nextRegister)
+    setLocalError(null)
+    setInvalidField(null)
+    clearAuthError()
+  }
+
+  const handleEmailSignIn = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!isOnline || isSigningIn) return
+    setLocalError(null)
+    setInvalidField(null)
+    clearAuthError()
+
+    if (!loginEmail.trim()) {
+      flagInvalid('email', 'Email wajib diisi.')
+      return
+    }
+    if (!loginPassword) {
+      flagInvalid('password', 'Kata sandi wajib diisi.')
+      return
+    }
+    await signInWithEmail(loginEmail, loginPassword)
+  }
+
+  const handleEmailRegister = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!isOnline || isSigningIn) return
+    setLocalError(null)
+    setInvalidField(null)
+    clearAuthError()
+
+    if (regName.trim().length < 2) {
+      flagInvalid('name', 'Nama lengkap minimal 2 karakter.')
+      return
+    }
+    if (!regEmail.trim()) {
+      flagInvalid('email', 'Email wajib diisi.')
+      return
+    }
+    if (regPassword.length < 8) {
+      flagInvalid('password', 'Kata sandi minimal 8 karakter.')
+      return
+    }
+    await registerWithEmail(regName, regEmail, regPassword)
   }
 
   const handleGoogleSignIn = () => {
     if (!isOnline || isSigningIn) return
+    setLocalError(null)
+    setInvalidField(null)
+    clearAuthError()
+
+    const isMobileWeb =
+      !Capacitor.isNativePlatform() &&
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(max-width: 639px)').matches
+
+    if (isMobileWeb) {
+      setGoogleSheetOpen(true)
+      return
+    }
     void signIn()
   }
 
-  const active = STATES[step]
-
   return (
-    <div className="onboarding-page">
-      <div className="onboarding-banners">
+    <div className="liquid-page">
+      <div className="liquid-bg" aria-hidden="true">
+        <div className="liquid-blob liquid-blob-a" />
+        <div className="liquid-blob liquid-blob-b" />
+      </div>
+
+      <div className="liquid-banners">
         {!isOnline && <OfflineBanner />}
         <IosInstallBanner />
       </div>
 
-      <section
-        className={`onboarding-window auth-login-enter${isSigningIn ? ' signing-in' : ''}`}
-        aria-label="Selamat datang di Dompetku"
+      <main
+        className={`liquid-card auth-login-enter${isRegister ? ' is-flipped' : ''}${
+          isSigningIn ? ' signing-in' : ''
+        }`}
+        aria-label="Autentikasi Dompetku"
       >
-        <div className="onboarding-grid">
-          <div className="onboarding-blob" data-step={step}>
-            <div className="onboarding-blob-shape" aria-hidden="true" />
-            <div className="onboarding-orb-a" aria-hidden="true" />
-            <div className="onboarding-orb-b" aria-hidden="true" />
+        <div className="liquid-top-rim" aria-hidden="true" />
+        <div className="mob-rim-pulse" aria-hidden="true" />
 
-            <div>
-              <div
-                style={{
-                  position: 'relative',
-                  zIndex: 2,
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 8,
-                  fontSize: 14,
-                  fontWeight: 600,
-                }}
+        {/* Mobile Top Liquid Curtain Banner (Varian 1A, strictly hidden on tablet/desktop >=640px) */}
+        <div className="mob-curtain-banner">
+          <div className="mob-curtain-orb" aria-hidden="true" />
+          <div
+            className={`mob-curtain-sheen${sheenActive ? ' is-flashing' : ''}`}
+            aria-hidden="true"
+          />
+          <div className="mob-curtain-track">
+            <div className="mob-curtain-slide" aria-hidden={isRegister}>
+              <div className="mob-curtain-copy">
+                <h2>Baru di Sini?</h2>
+                <p>Daftar untuk atur dompet &amp; anggaran Anda.</p>
+              </div>
+              <button
+                type="button"
+                className="mob-curtain-ghost"
+                tabIndex={isRegister ? -1 : 0}
+                onClick={() => switchMode(true)}
               >
-                <span
-                  style={{
-                    width: 24,
-                    height: 24,
-                    borderRadius: 7,
-                    background: 'rgba(255, 255, 255, 0.22)',
-                    display: 'grid',
-                    placeItems: 'center',
-                  }}
-                  aria-hidden="true"
-                >
-                  <Wallet size={14} />
-                </span>
-                <span>Dompetku</span>
-              </div>
-
-              <div className="onboarding-title-mask">
-                <h1 className={`onboarding-hero-title display-font${exiting ? ' exiting' : ''}`}>
-                  {active.line1}
-                  <br />
-                  {active.line2}
-                </h1>
-              </div>
+                <span>Daftar</span>
+                <ArrowRight size={14} aria-hidden="true" />
+              </button>
             </div>
-
-            <div className={`onboarding-prop-stage${exiting ? ' exiting' : ''}`}>
-              <HeroProp step={step} />
+            <div className="mob-curtain-slide" aria-hidden={!isRegister}>
+              <div className="mob-curtain-copy">
+                <h2>Sudah Punya Akun?</h2>
+                <p>Masuk lagi ke catatan saldo Anda.</p>
+              </div>
+              <button
+                type="button"
+                className="mob-curtain-ghost"
+                tabIndex={isRegister ? 0 : -1}
+                onClick={() => switchMode(false)}
+              >
+                <ArrowLeft size={14} aria-hidden="true" />
+                <span>Masuk</span>
+              </button>
             </div>
           </div>
+        </div>
 
-          <div className="onboarding-right">
-            <div>
-              <h2
-                className="display-font"
-                style={{
-                  margin: 0,
-                  fontSize: 30,
-                  lineHeight: '34px',
-                  letterSpacing: '-0.025em',
-                  fontWeight: 600,
-                }}
-              >
-                Ringkasan
-                <br />
-                Dompetku
-              </h2>
-
-              <div style={{ marginTop: 20 }}>
-                <div
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    padding: '0 4px 8px',
-                    fontSize: 11,
-                    fontWeight: 600,
-                    letterSpacing: '0.06em',
-                    color: 'var(--text-muted)',
-                    borderBottom: '1px solid var(--row-divider)',
-                  }}
-                >
-                  <span>FITUR UTAMA</span>
-                  <span>CONTOH DATA</span>
-                </div>
-
-                <div className={`onboarding-rows${exiting ? ' exiting' : ''}`}>
-                  {active.rows.map((row) => (
-                    <div key={row.title} className="onboarding-row">
-                      <div>
-                        <div style={{ fontSize: 15, fontWeight: 600 }}>{row.title}</div>
-                        <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>{row.desc}</div>
-                      </div>
-                      <div className="onboarding-row-badge mono">{row.badge}</div>
-                      <div className="mono" style={{ fontSize: 12.5, fontWeight: 600, textAlign: 'right', minWidth: 74 }}>
-                        {row.value}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
+        {/* Wrapper acts as display:contents on desktop/tablet, frosted form body on HP */}
+        <div className="liquid-sheet-wrap">
+          {/* Sign In Panel */}
+          <section
+            className="liquid-panel sign-in"
+            aria-label="Masuk"
+            aria-hidden={isRegister}
+          >
+            <div className="liquid-brand-mini">
+              <span className="liquid-brand-dot" aria-hidden="true">
+                <Wallet size={14} />
+              </span>
+              <span>Dompetku</span>
             </div>
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              {authError && (
+            <h1 className="liquid-title">Selamat Datang</h1>
+            <p className="liquid-subtext">Masuk dengan email untuk melanjutkan</p>
+
+            <form onSubmit={handleEmailSignIn} className="liquid-form" noValidate>
+              <div className="liquid-field">
+                <label htmlFor="login-email" className="field-label">
+                  Email
+                </label>
+                <div
+                  className={`liquid-inp-shell${invalidCls(!isRegister && invalidField === 'email')}`}
+                >
+                  <Mail size={16} className="liquid-inp-ico" aria-hidden="true" />
+                  <input
+                    id="login-email"
+                    type="email"
+                    inputMode="email"
+                    autoComplete="email"
+                    className="liquid-inp"
+                    placeholder="Alamat email"
+                    value={loginEmail}
+                    disabled={isSigningIn}
+                    tabIndex={isRegister ? -1 : 0}
+                    onChange={(e) => {
+                      setLoginEmail(e.target.value)
+                      if (localError) setLocalError(null)
+                      if (invalidField === 'email') setInvalidField(null)
+                      if (authError) clearAuthError()
+                    }}
+                  />
+                </div>
+              </div>
+
+              <div className="liquid-field">
+                <label htmlFor="login-password" className="field-label">
+                  Kata Sandi
+                </label>
+                <div
+                  className={`liquid-inp-shell liquid-pw-wrap${invalidCls(
+                    !isRegister && invalidField === 'password',
+                  )}`}
+                >
+                  <Lock size={16} className="liquid-inp-ico" aria-hidden="true" />
+                  <input
+                    id="login-password"
+                    type={showLoginPassword ? 'text' : 'password'}
+                    autoComplete="current-password"
+                    className="liquid-inp liquid-inp-pw"
+                    placeholder="Kata sandi"
+                    value={loginPassword}
+                    disabled={isSigningIn}
+                    tabIndex={isRegister ? -1 : 0}
+                    onChange={(e) => {
+                      setLoginPassword(e.target.value)
+                      if (localError) setLocalError(null)
+                      if (invalidField === 'password') setInvalidField(null)
+                      if (authError) clearAuthError()
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className="liquid-pw-toggle"
+                    aria-label={showLoginPassword ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'}
+                    tabIndex={isRegister ? -1 : 0}
+                    onClick={() => setShowLoginPassword((prev) => !prev)}
+                  >
+                    {showLoginPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                  </button>
+                </div>
+              </div>
+
+              {!isRegister && displayError && (
                 <div className="error-box" role="alert">
-                  {authError}
+                  {displayError}
                 </div>
               )}
-              <div style={{ fontSize: 12, lineHeight: '18px', color: 'var(--text-muted)' }}>
-                Gratis dipakai. Akun baru otomatis mendapat dompet Tunai dan 13 kategori awal, sinkron di Web,
-                PWA iPhone, dan Android.
+
+              <button
+                type="submit"
+                className="liquid-btn-primary"
+                disabled={isSigningIn || !isOnline}
+                tabIndex={isRegister ? -1 : 0}
+              >
+                {isSigningIn ? 'Memproses...' : 'Masuk'}
+              </button>
+            </form>
+
+            <div className="liquid-or">ATAU</div>
+
+            <button
+              type="button"
+              className="liquid-btn-google"
+              disabled={isSigningIn || !isOnline}
+              tabIndex={isRegister ? -1 : 0}
+              onClick={handleGoogleSignIn}
+            >
+              <GoogleGlyph />
+              <span>Lanjutkan dengan Google</span>
+            </button>
+
+            <div className="liquid-foot">
+              Belum punya akun?{' '}
+              <button
+                type="button"
+                className="liquid-foot-link"
+                tabIndex={isRegister ? -1 : 0}
+                onClick={() => switchMode(true)}
+              >
+                Buat akun
+              </button>
+            </div>
+          </section>
+
+          {/* Sign Up Panel */}
+          <section
+            className="liquid-panel sign-up"
+            aria-label="Buat Akun"
+            aria-hidden={!isRegister}
+          >
+            <div className="liquid-brand-mini">
+              <span className="liquid-brand-dot" aria-hidden="true">
+                <Wallet size={14} />
+              </span>
+              <span>Dompetku</span>
+            </div>
+
+            <h1 className="liquid-title">Buat Akun</h1>
+            <p className="liquid-subtext">Mulai atur dompet &amp; anggaran bulanan Anda</p>
+
+            <form onSubmit={handleEmailRegister} className="liquid-form" noValidate>
+              <div className="liquid-field">
+                <label htmlFor="reg-name" className="field-label">
+                  Nama Lengkap
+                </label>
+                <div
+                  className={`liquid-inp-shell${invalidCls(isRegister && invalidField === 'name')}`}
+                >
+                  <User size={16} className="liquid-inp-ico" aria-hidden="true" />
+                  <input
+                    id="reg-name"
+                    type="text"
+                    autoComplete="name"
+                    maxLength={60}
+                    className="liquid-inp"
+                    placeholder="Nama lengkap"
+                    value={regName}
+                    disabled={isSigningIn}
+                    tabIndex={isRegister ? 0 : -1}
+                    onChange={(e) => {
+                      setRegName(e.target.value)
+                      if (localError) setLocalError(null)
+                      if (invalidField === 'name') setInvalidField(null)
+                      if (authError) clearAuthError()
+                    }}
+                  />
+                </div>
               </div>
+
+              <div className="liquid-field">
+                <label htmlFor="reg-email" className="field-label">
+                  Email
+                </label>
+                <div
+                  className={`liquid-inp-shell${invalidCls(isRegister && invalidField === 'email')}`}
+                >
+                  <Mail size={16} className="liquid-inp-ico" aria-hidden="true" />
+                  <input
+                    id="reg-email"
+                    type="email"
+                    inputMode="email"
+                    autoComplete="email"
+                    className="liquid-inp"
+                    placeholder="Alamat email"
+                    value={regEmail}
+                    disabled={isSigningIn}
+                    tabIndex={isRegister ? 0 : -1}
+                    onChange={(e) => {
+                      setRegEmail(e.target.value)
+                      if (localError) setLocalError(null)
+                      if (invalidField === 'email') setInvalidField(null)
+                      if (authError) clearAuthError()
+                    }}
+                  />
+                </div>
+              </div>
+
+              <div className="liquid-field">
+                <label htmlFor="reg-password" className="field-label">
+                  Kata Sandi
+                </label>
+                <div
+                  className={`liquid-inp-shell liquid-pw-wrap${invalidCls(
+                    isRegister && invalidField === 'password',
+                  )}`}
+                >
+                  <Lock size={16} className="liquid-inp-ico" aria-hidden="true" />
+                  <input
+                    id="reg-password"
+                    type={showRegPassword ? 'text' : 'password'}
+                    autoComplete="new-password"
+                    className="liquid-inp liquid-inp-pw"
+                    placeholder="Minimal 8 karakter"
+                    value={regPassword}
+                    disabled={isSigningIn}
+                    tabIndex={isRegister ? 0 : -1}
+                    onChange={(e) => {
+                      setRegPassword(e.target.value)
+                      if (localError) setLocalError(null)
+                      if (invalidField === 'password') setInvalidField(null)
+                      if (authError) clearAuthError()
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className="liquid-pw-toggle"
+                    aria-label={showRegPassword ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'}
+                    tabIndex={isRegister ? 0 : -1}
+                    onClick={() => setShowRegPassword((prev) => !prev)}
+                  >
+                    {showRegPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                  </button>
+                </div>
+              </div>
+
+              {isRegister && displayError && (
+                <div className="error-box" role="alert">
+                  {displayError}
+                </div>
+              )}
+
+              <button
+                type="submit"
+                className="liquid-btn-primary"
+                disabled={isSigningIn || !isOnline}
+                tabIndex={isRegister ? 0 : -1}
+              >
+                {isSigningIn ? 'Mendaftar...' : 'Buat Akun'}
+              </button>
+            </form>
+
+            <div className="liquid-foot">
+              Sudah punya akun?{' '}
+              <button
+                type="button"
+                className="liquid-foot-link"
+                tabIndex={isRegister ? 0 : -1}
+                onClick={() => switchMode(false)}
+              >
+                Masuk
+              </button>
+            </div>
+          </section>
+        </div>
+
+        {/* Sliding Liquid Curtain (Desktop/Tablet >=640px) */}
+        <div className="liquid-curtain-shell">
+          <div className="liquid-curtain">
+            <div className="liquid-curtain-view view-left" aria-hidden={!isRegister}>
+              <h2>Sudah Punya Akun?</h2>
+              <p>Masuk kembali untuk memantau saldo dompet dan anggaran bulan ini.</p>
+              <button
+                type="button"
+                className="liquid-btn-ghost"
+                tabIndex={isRegister ? 0 : -1}
+                onClick={() => switchMode(false)}
+              >
+                Masuk
+              </button>
+            </div>
+            <div className="liquid-curtain-view view-right" aria-hidden={isRegister}>
+              <h2>Baru di Sini?</h2>
+              <p>Daftar sekarang dan kelola keuangan pribadi Anda dengan rapi.</p>
+              <button
+                type="button"
+                className="liquid-btn-ghost"
+                tabIndex={isRegister ? -1 : 0}
+                onClick={() => switchMode(true)}
+              >
+                Daftar
+              </button>
             </div>
           </div>
         </div>
+      </main>
 
-        <div className="onboarding-footer">
-          <div className="onboarding-stepper" role="tablist" aria-label="Tahap onboarding">
-            <div className="onboarding-stepper-line" aria-hidden="true" />
-            {STATES.map((s, idx) => {
-              const Icon = STEP_ICONS[idx]
-              return (
-                <button
-                  key={s.label}
-                  type="button"
-                  role="tab"
-                  aria-selected={step === idx}
-                  aria-label={`Lihat langkah ${idx + 1}: ${s.label}`}
-                  className={`onboarding-step-btn${step === idx ? ' active' : ''}`}
-                  onClick={() => handleSelectStep(idx)}
-                >
-                  <Icon size={14} aria-hidden="true" />
-                </button>
-              )
-            })}
-          </div>
-
-          <button
-            type="button"
-            className="onboarding-cta"
-            disabled={isSigningIn || !isOnline}
-            onClick={handleGoogleSignIn}
+      {googleSheetOpen && (
+        <div
+          className="modal-backdrop google-sheet-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="google-sheet-title"
+          onClick={() => setGoogleSheetOpen(false)}
+        >
+          <div
+            className="modal-panel google-sheet-panel"
+            onClick={(e) => e.stopPropagation()}
           >
-            <GoogleGlyph />
-            <span>{isSigningIn ? 'Menghubungkan...' : 'Masuk dengan Google'}</span>
-            {!isSigningIn && <span aria-hidden="true">→</span>}
-          </button>
+            <div className="google-sheet-handle" aria-hidden="true" />
+            <div className="google-sheet-head">
+              <div className="google-sheet-title-wrap">
+                <span className="google-sheet-ico" aria-hidden="true">
+                  <GoogleGlyph />
+                </span>
+                <div>
+                  <h2 id="google-sheet-title" className="google-sheet-title">
+                    Masuk dengan Google
+                  </h2>
+                  <p className="google-sheet-sub">
+                    Pilih akun Google Anda langsung tanpa berpindah halaman.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="icon-btn google-sheet-close"
+                aria-label="Tutup"
+                onClick={() => setGoogleSheetOpen(false)}
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="google-gis-wrap">
+              <div ref={gisSlotRef} className="google-gis-slot" />
+              {gisStatus === 'loading' && (
+                <div className="google-gis-status">Menyiapkan pemilih akun Google...</div>
+              )}
+              {gisStatus === 'fallback' && (
+                <div className="google-gis-status">
+                  Pemilih akun cepat tidak tersedia di browser ini. Gunakan tombol di bawah untuk
+                  melanjutkan masuk dengan Google.
+                </div>
+              )}
+            </div>
+
+            <button
+              type="button"
+              className="liquid-btn-google google-sheet-fallback-btn"
+              disabled={isSigningIn || !isOnline}
+              onClick={() => {
+                setGoogleSheetOpen(false)
+                void signIn()
+              }}
+            >
+              <GoogleGlyph />
+              <span>Lanjutkan lewat Akun Google</span>
+            </button>
+          </div>
         </div>
-      </section>
+      )}
     </div>
   )
 }

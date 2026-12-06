@@ -4,6 +4,7 @@ import { TransactionFormModal } from '../components/TransactionFormModal'
 import { DompetkuProvider, useDompetku } from '../hooks/useDompetkuData'
 
 const mockCreateTransaction = vi.fn()
+const mockFetchBudgetOverview = vi.fn()
 
 vi.mock('../services/walletService', () => ({
   fetchWallets: vi.fn().mockResolvedValue([
@@ -71,6 +72,16 @@ vi.mock('../services/transactionService', () => ({
   deleteTransaction: vi.fn(),
 }))
 
+vi.mock('../services/budgetService', async () => {
+  const actual = await vi.importActual<typeof import('../services/budgetService')>(
+    '../services/budgetService',
+  )
+  return {
+    ...actual,
+    fetchBudgetOverview: (...args: unknown[]) => mockFetchBudgetOverview(...args),
+  }
+})
+
 function ModalHarness() {
   const { openCreateTransaction } = useDompetku()
   return (
@@ -87,6 +98,18 @@ describe('TransactionFormModal', () => {
   beforeEach(() => {
     mockCreateTransaction.mockReset()
     mockCreateTransaction.mockResolvedValue({ id: 'tx-new' })
+    mockFetchBudgetOverview.mockReset()
+    mockFetchBudgetOverview.mockResolvedValue({
+      year: 2026,
+      month: 12,
+      totalLimit: 0,
+      totalSpent: 0,
+      totalRemaining: 0,
+      overallPercent: 0,
+      warningCount: 0,
+      exceededCount: 0,
+      items: [],
+    })
     Object.defineProperty(navigator, 'onLine', { value: true, configurable: true })
   })
 
@@ -156,5 +179,50 @@ describe('TransactionFormModal', () => {
         }),
       )
     })
+  })
+
+  it('displays non-blocking budget warning when expense crosses category limit', async () => {
+    mockFetchBudgetOverview.mockResolvedValue({
+      year: 2026,
+      month: 12,
+      totalLimit: 1_000_000,
+      totalSpent: 850_000,
+      totalRemaining: 150_000,
+      overallPercent: 85,
+      warningCount: 1,
+      exceededCount: 0,
+      items: [
+        {
+          id: 'c1',
+          categoryId: 'c1',
+          categoryName: 'Makan & Minum',
+          iconName: 'restaurant',
+          colorHex: '#EA580C',
+          monthlyLimit: 1_000_000,
+          alertThresholdPct: 80,
+          spentAmount: 850_000,
+          remainingAmount: 150_000,
+          usagePercent: 85,
+          status: 'warning',
+        },
+      ],
+    })
+
+    render(
+      <DompetkuProvider>
+        <ModalHarness />
+      </DompetkuProvider>,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Buka Modal' }))
+    await waitFor(() => {
+      expect(screen.getByRole('status')).toHaveTextContent(/Mendekati batas anggaran Makan & Minum/i)
+    })
+
+    fireEvent.change(screen.getByPlaceholderText('Contoh: 150.000'), {
+      target: { value: '200000' },
+    })
+
+    expect(screen.getByRole('status')).toHaveTextContent(/akan mencapai 105%/i)
   })
 })

@@ -6,6 +6,9 @@ const {
   mockSocialLogin,
   mockSocialLogout,
   mockSignInWithCredential,
+  mockSignInWithEmailAndPassword,
+  mockCreateUserWithEmailAndPassword,
+  mockUpdateProfile,
   mockSignInWithPopup,
   mockSignOut,
   mockGoogleCredential,
@@ -16,6 +19,9 @@ const {
   mockSocialLogin: vi.fn(),
   mockSocialLogout: vi.fn(),
   mockSignInWithCredential: vi.fn(),
+  mockSignInWithEmailAndPassword: vi.fn(),
+  mockCreateUserWithEmailAndPassword: vi.fn(),
+  mockUpdateProfile: vi.fn(),
   mockSignInWithPopup: vi.fn(),
   mockSignOut: vi.fn(),
   mockGoogleCredential: vi.fn((token: string) => ({ idToken: token })),
@@ -43,12 +49,15 @@ vi.mock('firebase/auth', () => {
   }
   return {
     GoogleAuthProvider: MockGoogleAuthProvider,
+    createUserWithEmailAndPassword: mockCreateUserWithEmailAndPassword,
     getRedirectResult: vi.fn(),
     onAuthStateChanged: vi.fn(),
     signInWithCredential: mockSignInWithCredential,
+    signInWithEmailAndPassword: mockSignInWithEmailAndPassword,
     signInWithPopup: mockSignInWithPopup,
     signInWithRedirect: vi.fn(),
     signOut: mockSignOut,
+    updateProfile: mockUpdateProfile,
   }
 })
 
@@ -63,7 +72,15 @@ vi.mock('../services/seeder', () => ({
   ensureUserSeeded: vi.fn(() => Promise.resolve('uid-1')),
 }))
 
-import { completeRedirectSignIn, signInWithGoogle, signOutUser } from '../services/authService'
+import {
+  completeRedirectSignIn,
+  mapFirebaseUser,
+  normalizeEmail,
+  registerWithEmailPassword,
+  signInWithEmailPassword,
+  signInWithGoogle,
+  signOutUser,
+} from '../services/authService'
 import { DompetkuError } from '../types/dompetku'
 
 describe('authService native Android flow', () => {
@@ -98,7 +115,11 @@ describe('authService native Android flow', () => {
     })
     expect(mockSocialLogin).toHaveBeenCalledWith({
       provider: 'google',
-      options: { style: 'standard' },
+      options: {
+        style: 'bottom',
+        filterByAuthorizedAccounts: false,
+        autoSelectEnabled: false,
+      },
     })
     expect(mockGoogleCredential).toHaveBeenCalledWith('google-id-token-123')
     expect(mockSignInWithCredential).toHaveBeenCalledTimes(1)
@@ -125,5 +146,51 @@ describe('authService native Android flow', () => {
     expect(mockClearSeedCache).toHaveBeenCalledTimes(1)
     expect(mockSocialLogout).toHaveBeenCalledWith({ provider: 'google' })
     expect(mockSignOut).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('authService email + password flow', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it('normalizes valid email addresses and rejects invalid ones', () => {
+    expect(normalizeEmail(' Budi@Example.COM ')).toBe('budi@example.com')
+    expect(() => normalizeEmail('bukan-email')).toThrow(DompetkuError)
+
+    const mapped = mapFirebaseUser({
+      uid: 'u-email',
+      email: 'budi@example.com',
+      displayName: 'Budi Santoso',
+      photoURL: null,
+    } as never)
+
+    expect(mapped).toEqual({
+      id: 'u-email',
+      email: 'budi@example.com',
+      fullName: 'Budi Santoso',
+      avatarUrl: null,
+      displayName: 'Budi Santoso',
+    })
+  })
+
+  it('signs in and registers with email + password via Firebase Auth', async () => {
+    mockSignInWithEmailAndPassword.mockResolvedValueOnce({ user: { uid: 'u-email' } })
+    await signInWithEmailPassword('budi@example.com', 'rahasia123')
+    expect(mockSignInWithEmailAndPassword).toHaveBeenCalledWith(
+      expect.anything(),
+      'budi@example.com',
+      'rahasia123',
+    )
+
+    mockCreateUserWithEmailAndPassword.mockResolvedValueOnce({
+      user: { uid: 'u-new', email: 'budi@example.com', displayName: null, photoURL: null },
+    })
+    mockUpdateProfile.mockResolvedValueOnce(undefined)
+
+    const profile = await registerWithEmailPassword('Budi Santoso', 'Budi@Example.com', 'rahasia123')
+    expect(mockUpdateProfile).toHaveBeenCalledWith(expect.anything(), { displayName: 'Budi Santoso' })
+    expect(profile?.displayName).toBe('Budi Santoso')
+    expect(profile?.email).toBe('budi@example.com')
   })
 })
