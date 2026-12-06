@@ -1,7 +1,6 @@
 import { Capacitor } from '@capacitor/core'
 import { initializeApp, getApps, type FirebaseApp } from 'firebase/app'
 import {
-  CustomProvider,
   initializeAppCheck,
   ReCaptchaEnterpriseProvider,
   ReCaptchaV3Provider,
@@ -81,38 +80,21 @@ export let db: Firestore = createFirestoreInstance(app)
 
 let appCheckInstance: AppCheck | null = null
 
-interface NativePlayIntegrityWindow extends Window {
-  DompetkuPlayIntegrity?: {
-    getAppCheckToken: () => Promise<{ token: string; expireTimeMillis: number }>
-  }
-}
-
 /**
- * Env-gated Firebase App Check initialization.
- * Isolated per platform (Web/PWA vs Native Android) so local dev / unsigned APK
+ * Env-gated Firebase App Check initialization for web/PWA builds so local dev
  * without Firebase Console App Check keys does not break.
  */
 export function initializeAppCheckIfConfigured(): AppCheck | null {
-  if (appCheckInstance || typeof window === 'undefined' || import.meta.env.MODE === 'test') {
+  if (
+    appCheckInstance ||
+    typeof window === 'undefined' ||
+    import.meta.env.MODE === 'test' ||
+    Capacitor.isNativePlatform()
+  ) {
     return appCheckInstance
   }
 
   try {
-    if (Capacitor.isNativePlatform()) {
-      const androidEnabled = import.meta.env.VITE_FIREBASE_APPCHECK_ANDROID_ENABLED === 'true'
-      const bridge = (window as NativePlayIntegrityWindow).DompetkuPlayIntegrity
-      if (!androidEnabled || !bridge?.getAppCheckToken) {
-        return null
-      }
-      appCheckInstance = initializeAppCheck(app, {
-        provider: new CustomProvider({
-          getToken: () => bridge.getAppCheckToken(),
-        }),
-        isTokenAutoRefreshEnabled: true,
-      })
-      return appCheckInstance
-    }
-
     const siteKey = import.meta.env.VITE_FIREBASE_APPCHECK_RECAPTCHA_SITE_KEY
     if (!siteKey) {
       return null

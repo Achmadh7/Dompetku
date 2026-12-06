@@ -19,3 +19,14 @@ coverage
 *.swp
 .vscode/*
 !.vscode/extensions.json
+
+# Build & TypeScript incremental cache
+*.tsbuildinfo
+
+# Firebase CLI cache
+.firebase/
+
+# Android signing secrets & keystores
+*.jks
+*.keystore
+key.properties

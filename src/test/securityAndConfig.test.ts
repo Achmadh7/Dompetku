@@ -68,6 +68,11 @@ describe('Security Hardening Verification (Phase 1)', () => {
     expect(rules).toContain('match /monthly_aggregates/{periodKey}')
     expect(rules).toContain('match /recurring_rules/{ruleId}')
     expect(rules).toContain('match /debts/{debtId}')
+    const legacySection = rules.slice(
+      rules.indexOf('match /recurring_rules/{ruleId}'),
+      rules.indexOf('match /installments/{installmentId}'),
+    )
+    expect(legacySection).not.toContain('allow create, update')
     expect(rules).toContain('match /installments/{installmentId}')
     expect(rules).toContain('match /bills/{billId}')
     expect(rules).toContain('match /goals/{goalId}')

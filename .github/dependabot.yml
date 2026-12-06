@@ -1,11 +1,11 @@
 version: 2
 updates:
-  - package-ecosystem: "pub"
+  - package-ecosystem: "npm"
     directory: "/"
     schedule:
       interval: "weekly"
     groups:
-      pub-minor-patch:
+      npm-minor-patch:
         update-types:
           - "minor"
           - "patch"
