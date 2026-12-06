@@ -1,7 +1,7 @@
 import { X } from 'lucide-react'
 import { useEffect, useState, type FormEvent } from 'react'
 import { useOnlineStatus } from '../hooks/useOnlineStatus'
-import { CATEGORY_ICON_OPTIONS, COLOR_HEX_PALETTE } from '../lib/iconMap'
+import { CATEGORY_ICON_OPTIONS, COLOR_HEX_PALETTE, sanitizeHexColor } from '../lib/iconMap'
 import { createCategory, updateCategory } from '../services/categoryService'
 import { DompetkuError, type Category, type CategoryType } from '../types/dompetku'
 
@@ -35,7 +35,7 @@ export function CategoryFormModal({
     setName(existing?.name ?? '')
     setType(existing?.type ?? initialType)
     setIconName(existing?.iconName ?? 'category')
-    setColorHex(existing?.colorHex ?? COLOR_HEX_PALETTE[0])
+    setColorHex(sanitizeHexColor(existing?.colorHex, COLOR_HEX_PALETTE[0]))
     setError(null)
   }, [open, existing, initialType])
 
@@ -71,7 +71,7 @@ export function CategoryFormModal({
         name: trimmedName,
         type,
         iconName,
-        colorHex,
+        colorHex: sanitizeHexColor(colorHex, COLOR_HEX_PALETTE[0]),
       }
       if (existing) {
         await updateCategory(existing.id, payload)

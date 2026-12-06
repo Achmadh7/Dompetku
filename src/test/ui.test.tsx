@@ -286,25 +286,24 @@ describe('LoginPage Liquid Glass & Email Auth', () => {
     expect(portal).not.toHaveClass('is-flipped')
   })
 
-  it('supports Varian 1A mobile top liquid curtain toggle, sheen flash, and validation shake parity', async () => {
+  it('supports curved dome curtain toggle and validation shake parity on mobile', async () => {
     const { container, unmount } = render(<LoginPage />)
     const portal = container.querySelector('.liquid-card')
-    const curtainBanner = container.querySelector('.mob-curtain-banner')
-    const sheen = container.querySelector('.mob-curtain-sheen')
+    const domeCurtain = container.querySelector('.mob-dome-curtain')
+    const topPanel = container.querySelector('.mob-t-top') as HTMLElement
+    const bottomPanel = container.querySelector('.mob-t-bottom') as HTMLElement
 
-    expect(curtainBanner).not.toBeNull()
-    expect(container.querySelector('.mob-rim-pulse')).not.toBeNull()
+    expect(domeCurtain).not.toBeNull()
+    expect(topPanel).not.toBeNull()
+    expect(bottomPanel).not.toBeNull()
     expect(portal).not.toHaveClass('is-flipped')
 
-    // Clicking mobile curtain ghost button flips card to register and flashes sheen
-    fireEvent.click(within(curtainBanner as HTMLElement).getByRole('button', { name: 'Daftar' }))
+    // Clicking Daftar inside top dome sweeps dome down (is-flipped)
+    fireEvent.click(within(topPanel).getByRole('button', { name: 'Daftar' }))
     expect(portal).toHaveClass('is-flipped')
-    await waitFor(() => {
-      expect(sheen).toHaveClass('is-flashing')
-    })
 
-    // Clicking mobile curtain Masuk button flips back
-    fireEvent.click(within(curtainBanner as HTMLElement).getByRole('button', { name: 'Masuk' }))
+    // Clicking Masuk inside bottom dome sweeps dome back up
+    fireEvent.click(within(bottomPanel).getByRole('button', { name: 'Masuk' }))
     expect(portal).not.toHaveClass('is-flipped')
 
     // Repeated invalid submit alternates shake-a / shake-b without clearing form
@@ -340,7 +339,7 @@ describe('LoginPage Liquid Glass & Email Auth', () => {
       const dialog = screen.getByRole('dialog', { name: 'Masuk dengan Google' })
       expect(dialog).toBeInTheDocument()
 
-      fireEvent.click(within(dialog).getByRole('button', { name: /Lanjutkan lewat Akun Google/i }))
+      fireEvent.click(within(dialog).getByRole('button', { name: /Masuk lewat Akun Google|Lanjutkan lewat Akun Google/i }))
       expect(mockSignIn).toHaveBeenCalledTimes(1)
       unmount()
     } finally {

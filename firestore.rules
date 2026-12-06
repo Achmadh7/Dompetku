@@ -6,28 +6,117 @@ service cloud.firestore {
       return request.auth != null && request.auth.uid == userId;
     }
 
+    function isFiniteNumberInRange(val, minVal, maxVal) {
+      return val is number && val >= minVal && val <= maxVal;
+    }
+
+    function isValidHexColor(val) {
+      return val is string && val.matches('^#[0-9A-Fa-f]{6}$');
+    }
+
+    function isValidIconName(val) {
+      return val is string && val.size() >= 1 && val.size() <= 40;
+    }
+
+    function isValidOptionalNote(val) {
+      return val == null || (val is string && val.size() <= 280);
+    }
+
+    function isValidPeriodKey(val) {
+      return val is string && val.matches('^[0-9]{4}-(0[1-9]|1[0-2])$');
+    }
+
+    function walletExists(userId, walletId) {
+      return walletId is string
+        && exists(/databases/$(database)/documents/users/$(userId)/wallets/$(walletId));
+    }
+
+    function categoryMatchesType(userId, categoryId, expectedType) {
+      return categoryId is string
+        && get(/databases/$(database)/documents/users/$(userId)/categories/$(categoryId)).data.type == expectedType;
+    }
+
+    function isUserResettingOrDeleting(userId) {
+      return get(/databases/$(database)/documents/users/$(userId)).data.seeded == false;
+    }
+
     match /users/{userId} {
-      allow read, write: if isOwner(userId);
+      allow read: if isOwner(userId);
+      allow delete: if isOwner(userId);
+      allow create, update: if isOwner(userId)
+        && request.resource.data.keys().hasOnly([
+          'email',
+          'full_name',
+          'avatar_url',
+          'currency',
+          'timezone',
+          'seeded',
+          'created_at',
+          'updated_at'
+        ])
+        && (!('email' in request.resource.data) || request.resource.data.email == null || (request.resource.data.email is string && request.resource.data.email.size() <= 254))
+        && (!('full_name' in request.resource.data) || request.resource.data.full_name == null || (request.resource.data.full_name is string && request.resource.data.full_name.size() <= 80))
+        && (!('avatar_url' in request.resource.data) || request.resource.data.avatar_url == null || (request.resource.data.avatar_url is string && request.resource.data.avatar_url.size() <= 512))
+        && (!('currency' in request.resource.data) || (request.resource.data.currency is string && request.resource.data.currency.size() <= 8))
+        && (!('timezone' in request.resource.data) || (request.resource.data.timezone is string && request.resource.data.timezone.size() >= 1 && request.resource.data.timezone.size() <= 64))
+        && (!('seeded' in request.resource.data) || request.resource.data.seeded is bool);
 
       match /wallets/{walletId} {
-        allow read, delete: if isOwner(userId);
+        allow read: if isOwner(userId);
+        // Block arbitrary deletion to protect historical transaction integrity; allow only during controlled reset/account deletion.
+        allow delete: if isOwner(userId) && isUserResettingOrDeleting(userId);
         allow create, update: if isOwner(userId)
+          && request.resource.data.keys().hasOnly([
+            'user_id',
+            'name',
+            'type',
+            'initial_balance',
+            'current_balance',
+            'color_hex',
+            'icon_name',
+            'sort_order',
+            'is_archived',
+            'created_at',
+            'updated_at'
+          ])
+          && request.resource.data.user_id == userId
           && request.resource.data.name is string
           && request.resource.data.name.size() >= 1
           && request.resource.data.name.size() <= 60
           && request.resource.data.type in ['cash', 'bank', 'ewallet', 'savings', 'other']
-          && request.resource.data.initial_balance is number
-          && request.resource.data.current_balance is number
+          && isFiniteNumberInRange(request.resource.data.initial_balance, -1000000000000, 1000000000000)
+          && isFiniteNumberInRange(request.resource.data.current_balance, -1000000000000, 1000000000000)
+          && isValidHexColor(request.resource.data.color_hex)
+          && isValidIconName(request.resource.data.icon_name)
+          && isFiniteNumberInRange(request.resource.data.sort_order, -10000, 10000)
           && request.resource.data.is_archived is bool;
       }
 
       match /categories/{categoryId} {
-        allow read, delete: if isOwner(userId);
+        allow read: if isOwner(userId);
+        // Block arbitrary deletion to protect historical transaction integrity; allow only during controlled reset/account deletion.
+        allow delete: if isOwner(userId) && isUserResettingOrDeleting(userId);
         allow create, update: if isOwner(userId)
+          && request.resource.data.keys().hasOnly([
+            'user_id',
+            'name',
+            'type',
+            'icon_name',
+            'color_hex',
+            'sort_order',
+            'is_default',
+            'is_archived',
+            'created_at',
+            'updated_at'
+          ])
+          && request.resource.data.user_id == userId
           && request.resource.data.name is string
           && request.resource.data.name.size() >= 1
           && request.resource.data.name.size() <= 50
           && request.resource.data.type in ['income', 'expense']
+          && isValidIconName(request.resource.data.icon_name)
+          && isValidHexColor(request.resource.data.color_hex)
+          && isFiniteNumberInRange(request.resource.data.sort_order, -10000, 10000)
           && request.resource.data.is_default is bool
           && request.resource.data.is_archived is bool;
       }
@@ -35,33 +124,261 @@ service cloud.firestore {
       match /transactions/{transactionId} {
         allow read, delete: if isOwner(userId);
         allow create, update: if isOwner(userId)
-          && request.resource.data.wallet_id is string
+          && request.resource.data.keys().hasOnly([
+            'user_id',
+            'wallet_id',
+            'destination_wallet_id',
+            'category_id',
+            'type',
+            'amount',
+            'transaction_date',
+            'note',
+            'fee_amount',
+            'linked_transaction_id',
+            'split_group_id',
+            'dedup_hash',
+            'client_request_id',
+            'recurring_rule_id',
+            'debt_id',
+            'goal_id',
+            'created_at',
+            'updated_at'
+          ])
+          && request.resource.data.user_id == userId
+          && walletExists(userId, request.resource.data.wallet_id)
           && request.resource.data.type in ['income', 'expense', 'transfer']
-          && request.resource.data.amount is number
-          && request.resource.data.amount > 0
+          && isFiniteNumberInRange(request.resource.data.amount, 0.01, 1000000000000)
           && request.resource.data.transaction_date is timestamp
+          && isValidOptionalNote(request.resource.data.note)
+          && (!('fee_amount' in request.resource.data) || request.resource.data.fee_amount == null || isFiniteNumberInRange(request.resource.data.fee_amount, 0, 1000000000000))
+          && (!('linked_transaction_id' in request.resource.data) || request.resource.data.linked_transaction_id == null || (request.resource.data.linked_transaction_id is string && request.resource.data.linked_transaction_id.size() <= 128))
+          && (!('split_group_id' in request.resource.data) || request.resource.data.split_group_id == null || (request.resource.data.split_group_id is string && request.resource.data.split_group_id.size() <= 128))
+          && (!('dedup_hash' in request.resource.data) || request.resource.data.dedup_hash == null || (request.resource.data.dedup_hash is string && request.resource.data.dedup_hash.size() <= 128))
+          && (!('client_request_id' in request.resource.data) || request.resource.data.client_request_id == null || (request.resource.data.client_request_id is string && request.resource.data.client_request_id.size() <= 128))
+          && (!('recurring_rule_id' in request.resource.data) || request.resource.data.recurring_rule_id == null || (request.resource.data.recurring_rule_id is string && request.resource.data.recurring_rule_id.size() <= 128))
+          && (!('debt_id' in request.resource.data) || request.resource.data.debt_id == null || (request.resource.data.debt_id is string && request.resource.data.debt_id.size() <= 128))
+          && (!('goal_id' in request.resource.data) || request.resource.data.goal_id == null || (request.resource.data.goal_id is string && request.resource.data.goal_id.size() <= 128))
           && (
             (request.resource.data.type == 'transfer'
-              && request.resource.data.destination_wallet_id is string
+              && walletExists(userId, request.resource.data.destination_wallet_id)
               && request.resource.data.destination_wallet_id != request.resource.data.wallet_id
               && request.resource.data.category_id == null)
             ||
             (request.resource.data.type in ['income', 'expense']
               && request.resource.data.destination_wallet_id == null
-              && request.resource.data.category_id is string)
+              && categoryMatchesType(userId, request.resource.data.category_id, request.resource.data.type))
           );
       }
 
       match /budgets/{budgetId} {
         allow read, delete: if isOwner(userId);
         allow create, update: if isOwner(userId)
-          && request.resource.data.category_id is string
-          && request.resource.data.category_id == budgetId
-          && request.resource.data.monthly_limit is number
-          && request.resource.data.monthly_limit > 0
-          && request.resource.data.alert_threshold_pct is number
-          && request.resource.data.alert_threshold_pct >= 50
-          && request.resource.data.alert_threshold_pct <= 100;
+          && request.resource.data.keys().hasOnly([
+            'user_id',
+            'category_id',
+            'period_key',
+            'monthly_limit',
+            'alert_threshold_pct',
+            'rollover_enabled',
+            'created_at',
+            'updated_at'
+          ])
+          && request.resource.data.user_id == userId
+          && categoryMatchesType(userId, request.resource.data.category_id, 'expense')
+          && (
+            budgetId == request.resource.data.category_id
+            || budgetId == ('default_' + request.resource.data.category_id)
+            || (
+              ('period_key' in request.resource.data)
+              && isValidPeriodKey(request.resource.data.period_key)
+              && budgetId == (request.resource.data.period_key + '_' + request.resource.data.category_id)
+            )
+          )
+          && isFiniteNumberInRange(request.resource.data.monthly_limit, 1, 1000000000000)
+          && isFiniteNumberInRange(request.resource.data.alert_threshold_pct, 50, 100)
+          && (!('rollover_enabled' in request.resource.data) || request.resource.data.rollover_enabled is bool);
+      }
+
+      match /monthly_aggregates/{periodKey} {
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId)
+          && isValidPeriodKey(periodKey)
+          && request.resource.data.keys().hasOnly([
+            'user_id',
+            'period_key',
+            'year',
+            'month',
+            'total_income',
+            'total_expense',
+            'net_cashflow',
+            'tx_count',
+            'category_expense_totals',
+            'category_income_totals',
+            'updated_at'
+          ])
+          && request.resource.data.user_id == userId
+          && request.resource.data.period_key == periodKey
+          && isFiniteNumberInRange(request.resource.data.year, 1970, 2200)
+          && isFiniteNumberInRange(request.resource.data.month, 1, 12)
+          && isFiniteNumberInRange(request.resource.data.total_income, 0, 10000000000000)
+          && isFiniteNumberInRange(request.resource.data.total_expense, 0, 10000000000000)
+          && isFiniteNumberInRange(request.resource.data.net_cashflow, -10000000000000, 10000000000000)
+          && isFiniteNumberInRange(request.resource.data.tx_count, 0, 1000000);
+      }
+
+      match /recurring_rules/{ruleId} {
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId)
+          && request.resource.data.keys().hasOnly([
+            'user_id',
+            'title',
+            'type',
+            'wallet_id',
+            'destination_wallet_id',
+            'category_id',
+            'amount',
+            'note',
+            'frequency',
+            'interval',
+            'next_run_date',
+            'end_date',
+            'is_active',
+            'created_at',
+            'updated_at'
+          ])
+          && request.resource.data.user_id == userId
+          && request.resource.data.title is string
+          && request.resource.data.title.size() >= 1
+          && request.resource.data.title.size() <= 80
+          && request.resource.data.type in ['income', 'expense', 'transfer']
+          && walletExists(userId, request.resource.data.wallet_id)
+          && isFiniteNumberInRange(request.resource.data.amount, 0.01, 1000000000000)
+          && isValidOptionalNote(request.resource.data.note)
+          && request.resource.data.frequency in ['daily', 'weekly', 'monthly', 'yearly']
+          && isFiniteNumberInRange(request.resource.data.interval, 1, 365)
+          && request.resource.data.next_run_date is timestamp
+          && (!('end_date' in request.resource.data) || request.resource.data.end_date == null || request.resource.data.end_date is timestamp)
+          && request.resource.data.is_active is bool
+          && (
+            (request.resource.data.type == 'transfer'
+              && walletExists(userId, request.resource.data.destination_wallet_id)
+              && request.resource.data.destination_wallet_id != request.resource.data.wallet_id
+              && request.resource.data.category_id == null)
+            ||
+            (request.resource.data.type in ['income', 'expense']
+              && request.resource.data.destination_wallet_id == null
+              && categoryMatchesType(userId, request.resource.data.category_id, request.resource.data.type))
+          );
+      }
+
+      match /tx_templates/{templateId} {
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId)
+          && request.resource.data.keys().hasOnly([
+            'user_id',
+            'name',
+            'type',
+            'wallet_id',
+            'destination_wallet_id',
+            'category_id',
+            'amount',
+            'note',
+            'created_at',
+            'updated_at'
+          ])
+          && request.resource.data.user_id == userId
+          && request.resource.data.name is string
+          && request.resource.data.name.size() >= 1
+          && request.resource.data.name.size() <= 60
+          && request.resource.data.type in ['income', 'expense', 'transfer']
+          && walletExists(userId, request.resource.data.wallet_id)
+          && isFiniteNumberInRange(request.resource.data.amount, 0.01, 1000000000000)
+          && isValidOptionalNote(request.resource.data.note)
+          && (
+            (request.resource.data.type == 'transfer'
+              && walletExists(userId, request.resource.data.destination_wallet_id)
+              && request.resource.data.destination_wallet_id != request.resource.data.wallet_id
+              && request.resource.data.category_id == null)
+            ||
+            (request.resource.data.type in ['income', 'expense']
+              && request.resource.data.destination_wallet_id == null
+              && categoryMatchesType(userId, request.resource.data.category_id, request.resource.data.type))
+          );
+      }
+
+      match /debts/{debtId} {
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId)
+          && request.resource.data.keys().hasOnly([
+            'user_id',
+            'type',
+            'counterparty',
+            'total_amount',
+            'paid_amount',
+            'due_date',
+            'status',
+            'note',
+            'created_at',
+            'updated_at'
+          ])
+          && request.resource.data.user_id == userId
+          && request.resource.data.type in ['payable', 'receivable']
+          && request.resource.data.counterparty is string
+          && request.resource.data.counterparty.size() >= 1
+          && request.resource.data.counterparty.size() <= 80
+          && isFiniteNumberInRange(request.resource.data.total_amount, 0.01, 1000000000000)
+          && isFiniteNumberInRange(request.resource.data.paid_amount, 0, request.resource.data.total_amount)
+          && (!('due_date' in request.resource.data) || request.resource.data.due_date == null || request.resource.data.due_date is timestamp)
+          && request.resource.data.status in ['open', 'partial', 'settled']
+          && isValidOptionalNote(request.resource.data.note);
+      }
+
+      match /goals/{goalId} {
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId)
+          && request.resource.data.keys().hasOnly([
+            'user_id',
+            'wallet_id',
+            'name',
+            'target_amount',
+            'current_amount',
+            'target_date',
+            'status',
+            'note',
+            'created_at',
+            'updated_at'
+          ])
+          && request.resource.data.user_id == userId
+          && walletExists(userId, request.resource.data.wallet_id)
+          && request.resource.data.name is string
+          && request.resource.data.name.size() >= 1
+          && request.resource.data.name.size() <= 80
+          && isFiniteNumberInRange(request.resource.data.target_amount, 1, 1000000000000)
+          && isFiniteNumberInRange(request.resource.data.current_amount, 0, 1000000000000)
+          && (!('target_date' in request.resource.data) || request.resource.data.target_date == null || request.resource.data.target_date is timestamp)
+          && request.resource.data.status in ['active', 'completed', 'archived']
+          && isValidOptionalNote(request.resource.data.note);
+      }
+
+      match /category_rules/{ruleId} {
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId)
+          && request.resource.data.keys().hasOnly([
+            'user_id',
+            'keyword',
+            'type',
+            'category_id',
+            'priority',
+            'created_at',
+            'updated_at'
+          ])
+          && request.resource.data.user_id == userId
+          && request.resource.data.keyword is string
+          && request.resource.data.keyword.size() >= 2
+          && request.resource.data.keyword.size() <= 60
+          && request.resource.data.type in ['income', 'expense']
+          && categoryMatchesType(userId, request.resource.data.category_id, request.resource.data.type)
+          && isFiniteNumberInRange(request.resource.data.priority, 0, 1000);
       }
     }
   }

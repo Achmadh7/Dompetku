@@ -16,6 +16,9 @@ def androidxEspressoCoreVersion = rootProject.ext.androidxEspressoCoreVersion
 android {
     namespace = "id.dompetku.dompetku"
     compileSdk = rootProject.ext.compileSdkVersion
+    buildFeatures {
+        buildConfig = true
+    }
     defaultConfig {
         applicationId "id.dompetku.dompetku"
         minSdkVersion rootProject.ext.minSdkVersion
@@ -45,10 +48,24 @@ android {
             minifyEnabled true
             shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
-            signingConfig keystorePropertiesFile.exists()
-                ? signingConfigs.release
-                : signingConfigs.debug
+            if (keystorePropertiesFile.exists()) {
+                signingConfig signingConfigs.release
+            }
         }
+    }
+}
+
+gradle.taskGraph.whenReady { taskGraph ->
+    def isReleaseTask = taskGraph.allTasks.any { task ->
+        task.name.equalsIgnoreCase('assembleRelease') || task.name.equalsIgnoreCase('bundleRelease')
+    }
+    def allowUnsigned = project.hasProperty('allowUnsignedRelease') &&
+        project.property('allowUnsignedRelease').toString().toBoolean()
+    if (isReleaseTask && !keystorePropertiesFile.exists() && !allowUnsigned) {
+        throw new GradleException(
+            'Release build requires android/key.properties with production keystore credentials. ' +
+            'Debug signing fallback is disabled for release builds.'
+        )
     }
 }
 

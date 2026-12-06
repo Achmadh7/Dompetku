@@ -1,6 +1,10 @@
 export type WalletType = 'cash' | 'bank' | 'ewallet' | 'savings' | 'other'
 export type CategoryType = 'expense' | 'income'
 export type TransactionType = 'expense' | 'income' | 'transfer'
+export type RecurringFrequency = 'daily' | 'weekly' | 'monthly' | 'yearly'
+export type DebtType = 'payable' | 'receivable'
+export type DebtStatus = 'open' | 'partial' | 'settled'
+export type GoalStatus = 'active' | 'completed' | 'archived'
 
 export interface AppUserProfile {
   id: string
@@ -8,6 +12,9 @@ export interface AppUserProfile {
   fullName: string | null
   avatarUrl: string | null
   displayName: string
+  emailVerified?: boolean
+  providerIds?: string[]
+  timezone?: string
 }
 
 export interface Wallet {
@@ -52,6 +59,15 @@ export interface TransactionItem {
   categoryName: string | null
   categoryIconName: string | null
   categoryColorHex: string | null
+  feeAmount?: number | null
+  linkedTransactionId?: string | null
+  splitGroupId?: string | null
+  dedupHash?: string | null
+  clientRequestId?: string | null
+  recurringRuleId?: string | null
+  debtId?: string | null
+  goalId?: string | null
+  pendingSync?: boolean
 }
 
 export interface WalletInput {
@@ -77,6 +93,40 @@ export interface TransactionInput {
   amount: number
   transactionDate: Date
   note: string | null
+  feeAmount?: number | null
+  feeCategoryId?: string | null
+  dedupHash?: string | null
+  clientRequestId?: string | null
+  recurringRuleId?: string | null
+  debtId?: string | null
+  goalId?: string | null
+}
+
+export interface SplitAllocationInput {
+  categoryId: string
+  amount: number
+  note?: string | null
+}
+
+export interface SplitTransactionInput {
+  walletId: string
+  type: 'expense' | 'income'
+  totalAmount: number
+  transactionDate: Date
+  note: string | null
+  allocations: SplitAllocationInput[]
+}
+
+export interface TransactionDraft {
+  type?: TransactionType
+  amount?: number
+  note?: string
+  transactionDate?: Date
+  walletHint?: string | null
+  categoryId?: string | null
+  walletId?: string | null
+  destinationWalletId?: string | null
+  feeAmount?: number | null
 }
 
 export interface MonthlySummary {
@@ -90,6 +140,19 @@ export interface MonthlySummary {
   totalWalletBalance: number
   expenseChangePercent: number | null
   incomeChangePercent: number | null
+}
+
+export interface MonthlyAggregateDoc {
+  periodKey: string
+  year: number
+  month: number
+  totalIncome: number
+  totalExpense: number
+  netCashflow: number
+  txCount: number
+  categoryExpenseTotals: Record<string, number>
+  categoryIncomeTotals: Record<string, number>
+  updatedAt: Date | null
 }
 
 export interface MonthlyCashflowPoint {
@@ -121,8 +184,10 @@ export interface BudgetRule {
   id: string
   userId: string
   categoryId: string
+  periodKey?: string | null
   monthlyLimit: number
   alertThresholdPct: number
+  rolloverEnabled?: boolean
   createdAt: Date | null
   updatedAt: Date | null
 }
@@ -131,6 +196,8 @@ export interface BudgetInput {
   categoryId: string
   monthlyLimit: number
   alertThresholdPct: number
+  periodKey?: string | null
+  rolloverEnabled?: boolean
 }
 
 export interface BudgetStatusItem {
@@ -145,6 +212,12 @@ export interface BudgetStatusItem {
   remainingAmount: number
   usagePercent: number
   status: BudgetHealthStatus
+  baseLimit?: number
+  rolloverAmount?: number
+  rolloverEnabled?: boolean
+  isMonthOverride?: boolean
+  dailySafeToSpend?: number
+  projectedMonthEndSpend?: number
 }
 
 export interface MonthlyBudgetOverview {
@@ -157,6 +230,150 @@ export interface MonthlyBudgetOverview {
   warningCount: number
   exceededCount: number
   items: BudgetStatusItem[]
+  unbudgetedSpent?: number
+  unbudgetedCategoryCount?: number
+  dailySafeToSpendTotal?: number
+  projectedTotalMonthEndSpend?: number
+}
+
+export interface RecurringRule {
+  id: string
+  userId: string
+  title: string
+  type: TransactionType
+  walletId: string
+  destinationWalletId: string | null
+  categoryId: string | null
+  amount: number
+  note: string | null
+  frequency: RecurringFrequency
+  interval: number
+  nextRunDate: Date
+  endDate: Date | null
+  isActive: boolean
+  createdAt: Date | null
+  updatedAt: Date | null
+}
+
+export interface RecurringRuleInput {
+  title: string
+  type: TransactionType
+  walletId: string
+  destinationWalletId: string | null
+  categoryId: string | null
+  amount: number
+  note: string | null
+  frequency: RecurringFrequency
+  interval: number
+  nextRunDate: Date
+  endDate?: Date | null
+  isActive?: boolean
+}
+
+export interface TransactionTemplate {
+  id: string
+  userId: string
+  name: string
+  type: TransactionType
+  walletId: string
+  destinationWalletId: string | null
+  categoryId: string | null
+  amount: number
+  note: string | null
+  createdAt: Date | null
+  updatedAt: Date | null
+}
+
+export interface TransactionTemplateInput {
+  name: string
+  type: TransactionType
+  walletId: string
+  destinationWalletId: string | null
+  categoryId: string | null
+  amount: number
+  note: string | null
+}
+
+export interface DebtItem {
+  id: string
+  userId: string
+  type: DebtType
+  counterparty: string
+  totalAmount: number
+  paidAmount: number
+  remainingAmount: number
+  dueDate: Date | null
+  status: DebtStatus
+  note: string | null
+  createdAt: Date | null
+  updatedAt: Date | null
+}
+
+export interface DebtInput {
+  type: DebtType
+  counterparty: string
+  totalAmount: number
+  paidAmount?: number
+  dueDate?: Date | null
+  note?: string | null
+}
+
+export interface SavingsGoal {
+  id: string
+  userId: string
+  walletId: string
+  name: string
+  targetAmount: number
+  currentAmount: number
+  targetDate: Date | null
+  status: GoalStatus
+  note: string | null
+  createdAt: Date | null
+  updatedAt: Date | null
+}
+
+export interface SavingsGoalInput {
+  walletId: string
+  name: string
+  targetAmount: number
+  currentAmount?: number
+  targetDate?: Date | null
+  note?: string | null
+}
+
+export interface CategoryKeywordRule {
+  id: string
+  userId: string
+  keyword: string
+  type: CategoryType
+  categoryId: string
+  priority: number
+}
+
+export interface NetWorthMetrics {
+  totalAssets: number
+  totalReceivables: number
+  totalLiabilities: number
+  netWorth: number
+  savingsRatePct: number | null
+}
+
+export interface WalletReconciliationItem {
+  walletId: string
+  walletName: string
+  initialBalance: number
+  recordedBalance: number
+  expectedBalance: number
+  discrepancy: number
+}
+
+export interface OutboxTransactionEntry {
+  clientRequestId: string
+  userId: string
+  input: Omit<TransactionInput, 'transactionDate'> & { transactionDateIso: string }
+  createdAtIso: string
+  attempts: number
+  lastError: string | null
 }
 
 export class DompetkuError extends Error {

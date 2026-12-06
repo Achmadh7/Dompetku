@@ -4,8 +4,19 @@ const config: CapacitorConfig = {
   appId: 'id.dompetku.dompetku',
   appName: 'Dompetku',
   webDir: 'dist',
+  server: {
+    allowNavigation: [
+      'dompetkuu.web.app',
+      'dompetkuu.firebaseapp.com',
+      'dompetku-12ce8.web.app',
+      'dompetku-12ce8.firebaseapp.com',
+      'accounts.google.com',
+      'apis.google.com',
+    ],
+  },
   android: {
     allowMixedContent: false,
+    webContentsDebuggingEnabled: false,
   },
   plugins: {
     SocialLogin: {

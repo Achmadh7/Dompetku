@@ -1,20 +1,46 @@
-import { doc, getDoc, getDocs, limit, query, serverTimestamp, writeBatch } from 'firebase/firestore'
+import {
+  doc,
+  getDoc,
+  getDocs,
+  limit,
+  query,
+  serverTimestamp,
+  setDoc,
+  writeBatch,
+  type DocumentReference,
+} from 'firebase/firestore'
 import type { User } from 'firebase/auth'
 import { auth, db } from '../lib/firebase'
+import { DEFAULT_TIMEZONE, setActiveUserTimezone } from '../lib/timezone'
 import { DompetkuError } from '../types/dompetku'
+import { invalidateUserCache } from './dataStore'
 import {
   budgetsColRef,
   categoriesColRef,
+  categoryRulesColRef,
+  debtsColRef,
+  goalsColRef,
   mapFirebaseError,
+  monthlyAggregatesColRef,
+  recurringRulesColRef,
   requireUserId,
   transactionsColRef,
+  txTemplatesColRef,
   userDocRef,
   walletsColRef,
   withTimeout,
 } from './firestoreHelpers'
+import { clearKnownAggregatePeriods } from './monthlyAggregateService'
+import { clearOutboxForUser } from './outboxService'
 
 const STARTER_CATEGORIES: ReadonlyArray<
-  readonly [name: string, type: 'expense' | 'income', iconName: string, colorHex: string, sortOrder: number]
+  readonly [
+    name: string,
+    type: 'expense' | 'income',
+    iconName: string,
+    colorHex: string,
+    sortOrder: number,
+  ]
 > = [
   ['Makan & Minum', 'expense', 'restaurant', '#EA580C', 1],
   ['Transportasi', 'expense', 'directions_car', '#0284C7', 2],
@@ -31,44 +57,106 @@ const STARTER_CATEGORIES: ReadonlyArray<
   ['Lainnya', 'income', 'more_horiz', '#475569', 6],
 ]
 
+const SEEDED_STORAGE_PREFIX = 'dompetku.seeded.'
 const seededUids = new Set<string>()
 const inFlightSeeds = new Map<string, Promise<void>>()
 
+function readPersistedSeedFlag(uid: string): boolean {
+  try {
+    return typeof sessionStorage !== 'undefined' &&
+      sessionStorage.getItem(`${SEEDED_STORAGE_PREFIX}${uid}`) === '1'
+  } catch {
+    return false
+  }
+}
+
+function writePersistedSeedFlag(uid: string): void {
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      sessionStorage.setItem(`${SEEDED_STORAGE_PREFIX}${uid}`, '1')
+    }
+  } catch {
+    // ignore restricted storage
+  }
+}
+
+function clearPersistedSeedFlags(): void {
+  try {
+    if (typeof sessionStorage === 'undefined') return
+    const toRemove: string[] = []
+    for (let i = 0; i < sessionStorage.length; i++) {
+      const k = sessionStorage.key(i)
+      if (k && k.startsWith(SEEDED_STORAGE_PREFIX)) {
+        toRemove.push(k)
+      }
+    }
+    for (const k of toRemove) {
+      sessionStorage.removeItem(k)
+    }
+  } catch {
+    // ignore restricted storage
+  }
+}
+
 export function markUserSeeded(uid: string): void {
   seededUids.add(uid)
+  writePersistedSeedFlag(uid)
 }
 
 export function clearSeedCache(): void {
   seededUids.clear()
   inFlightSeeds.clear()
+  clearPersistedSeedFlags()
 }
 
-export async function ensureUserSeeded(): Promise<string> {
+export async function ensureUserSeeded(displayNameOverride?: string): Promise<string> {
   const user = auth.currentUser
   if (!user) {
     throw new DompetkuError('Sesi login tidak ditemukan. Silakan masuk ulang.')
   }
 
-  if (!seededUids.has(user.uid)) {
-    let task = inFlightSeeds.get(user.uid)
-    if (!task) {
-      task = withTimeout(seedUser(user)).finally(() => {
-        inFlightSeeds.delete(user.uid)
-      })
-      inFlightSeeds.set(user.uid, task)
-    }
-    await task
+  const hasOverride = Boolean(displayNameOverride?.trim())
+  if (!hasOverride && (seededUids.has(user.uid) || readPersistedSeedFlag(user.uid))) {
+    seededUids.add(user.uid)
+    return user.uid
   }
+
+  let task = inFlightSeeds.get(user.uid)
+  if (!task || hasOverride) {
+    task = withTimeout(seedUser(user, displayNameOverride)).finally(() => {
+      inFlightSeeds.delete(user.uid)
+    })
+    inFlightSeeds.set(user.uid, task)
+  }
+  await task
 
   return user.uid
 }
 
-async function seedUser(user: User): Promise<void> {
+async function seedUser(user: User, displayNameOverride?: string): Promise<void> {
   const userRef = userDocRef(user.uid)
   const profileSnap = await withTimeout(getDoc(userRef))
-  const alreadySeeded = profileSnap.exists() && Boolean(profileSnap.data()?.seeded)
+  const profileData = profileSnap.data()
+
+  if (typeof profileData?.timezone === 'string') {
+    setActiveUserTimezone(profileData.timezone)
+  } else {
+    setActiveUserTimezone(DEFAULT_TIMEZONE)
+  }
+
+  const alreadySeeded = profileSnap.exists() && Boolean(profileData?.seeded)
   if (alreadySeeded) {
-    seededUids.add(user.uid)
+    const desiredName = displayNameOverride?.trim()
+    if (desiredName && profileData?.full_name !== desiredName) {
+      await withTimeout(
+        setDoc(
+          userRef,
+          { full_name: desiredName, updated_at: serverTimestamp() },
+          { merge: true },
+        ),
+      )
+    }
+    markUserSeeded(user.uid)
     return
   }
 
@@ -78,7 +166,7 @@ async function seedUser(user: User): Promise<void> {
   ])
 
   const batch = writeBatch(db)
-  const trimmedName = user.displayName?.trim() ?? ''
+  const trimmedName = (displayNameOverride ?? user.displayName ?? '').trim()
   const fallbackName = (user.email ?? '').split('@')[0] || 'Pengguna Dompetku'
 
   batch.set(
@@ -88,10 +176,13 @@ async function seedUser(user: User): Promise<void> {
       full_name: trimmedName || fallbackName,
       avatar_url: user.photoURL ?? null,
       currency: 'IDR',
-      timezone: 'Asia/Jakarta',
+      timezone:
+        typeof profileData?.timezone === 'string' && profileData.timezone.trim()
+          ? profileData.timezone.trim()
+          : DEFAULT_TIMEZONE,
       seeded: true,
       created_at: profileSnap.exists()
-        ? (profileSnap.data()?.created_at ?? serverTimestamp())
+        ? (profileData?.created_at ?? serverTimestamp())
         : serverTimestamp(),
       updated_at: serverTimestamp(),
     },
@@ -134,45 +225,102 @@ async function seedUser(user: User): Promise<void> {
   }
 
   await batch.commit()
-  seededUids.add(user.uid)
+  markUserSeeded(user.uid)
 }
 
-export async function resetAllUserData(): Promise<void> {
-  try {
-    const uid = requireUserId()
-    const [txSnap, walletSnap, catSnap, budgetSnap] = await Promise.all([
-      withTimeout(getDocs(transactionsColRef(uid))),
-      withTimeout(getDocs(walletsColRef(uid))),
-      withTimeout(getDocs(categoriesColRef(uid))),
-      withTimeout(getDocs(budgetsColRef(uid))),
-    ])
-
-    const allRefs = [
-      ...txSnap.docs.map((d) => d.ref),
-      ...walletSnap.docs.map((d) => d.ref),
-      ...catSnap.docs.map((d) => d.ref),
-      ...budgetSnap.docs.map((d) => d.ref),
-    ]
-
-    const CHUNK_SIZE = 400
-    for (let i = 0; i < allRefs.length; i += CHUNK_SIZE) {
-      const batch = writeBatch(db)
-      for (const ref of allRefs.slice(i, i + CHUNK_SIZE)) {
-        batch.delete(ref)
+async function deleteRefsInResilientChunks(
+  refs: DocumentReference[],
+  chunkSize = 200,
+): Promise<void> {
+  for (let i = 0; i < refs.length; i += chunkSize) {
+    const slice = refs.slice(i, i + chunkSize)
+    let attempt = 0
+    while (true) {
+      try {
+        const batch = writeBatch(db)
+        for (const ref of slice) {
+          batch.delete(ref)
+        }
+        await withTimeout(batch.commit(), 20_000)
+        break
+      } catch (err) {
+        attempt += 1
+        if (attempt >= 3) {
+          throw err
+        }
+        await new Promise((resolve) => globalThis.setTimeout(resolve, 400 * attempt))
       }
-      await withTimeout(batch.commit())
     }
+  }
+}
 
-    const resetBatch = writeBatch(db)
-    resetBatch.set(
+/**
+ * Deletes every document across all user subcollections in safe dependency order.
+ * First sets users/{uid}.seeded = false so Firestore rules authorize controlled deletion
+ * of wallets and categories while still blocking accidental single-doc deletion during normal use.
+ */
+export async function purgeAllUserSubcollections(uid: string): Promise<void> {
+  await withTimeout(
+    setDoc(
       userDocRef(uid),
       { seeded: false, updated_at: serverTimestamp() },
       { merge: true },
-    )
-    await withTimeout(resetBatch.commit())
+    ),
+  )
 
+  const [
+    txSnap,
+    budgetSnap,
+    aggSnap,
+    recurringSnap,
+    templateSnap,
+    debtSnap,
+    goalSnap,
+    ruleSnap,
+    walletSnap,
+    catSnap,
+  ] = await Promise.all([
+    withTimeout(getDocs(transactionsColRef(uid))),
+    withTimeout(getDocs(budgetsColRef(uid))),
+    withTimeout(getDocs(monthlyAggregatesColRef(uid))),
+    withTimeout(getDocs(recurringRulesColRef(uid))),
+    withTimeout(getDocs(txTemplatesColRef(uid))),
+    withTimeout(getDocs(debtsColRef(uid))),
+    withTimeout(getDocs(goalsColRef(uid))),
+    withTimeout(getDocs(categoryRulesColRef(uid))),
+    withTimeout(getDocs(walletsColRef(uid))),
+    withTimeout(getDocs(categoriesColRef(uid))),
+  ])
+
+  // Delete dependent records before wallets & categories
+  const orderedRefs: DocumentReference[] = [
+    ...txSnap.docs.map((d) => d.ref),
+    ...budgetSnap.docs.map((d) => d.ref),
+    ...aggSnap.docs.map((d) => d.ref),
+    ...recurringSnap.docs.map((d) => d.ref),
+    ...templateSnap.docs.map((d) => d.ref),
+    ...debtSnap.docs.map((d) => d.ref),
+    ...goalSnap.docs.map((d) => d.ref),
+    ...ruleSnap.docs.map((d) => d.ref),
+    ...walletSnap.docs.map((d) => d.ref),
+    ...catSnap.docs.map((d) => d.ref),
+  ]
+
+  await deleteRefsInResilientChunks(orderedRefs)
+  await clearOutboxForUser(uid)
+  clearKnownAggregatePeriods()
+  invalidateUserCache(uid)
+}
+
+export async function resetAllUserData(password?: string): Promise<void> {
+  try {
+    const uid = requireUserId()
+    const { reauthenticateCurrentUser } = await import('./authService')
+    await reauthenticateCurrentUser(password)
+    await purgeAllUserSubcollections(uid)
     clearSeedCache()
     await ensureUserSeeded()
+    invalidateUserCache(uid)
   } catch (err) {
     throw mapFirebaseError(err)
   }

@@ -1,23 +1,13 @@
 import type { MonthPeriod } from '../types/dompetku'
+import {
+  getActiveUserTimezone,
+  getCurrentMonthPeriodInTimezone,
+  getDatePartsInTimezone,
+  getPeriodRangeInTimezone,
+} from './timezone'
 
 const INT_FORMAT = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 0 })
 const DEC_FORMAT = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 2 })
-const FULL_DATE_FORMAT = new Intl.DateTimeFormat('id-ID', {
-  weekday: 'long',
-  day: 'numeric',
-  month: 'short',
-  year: 'numeric',
-})
-const SHORT_DATE_FORMAT = new Intl.DateTimeFormat('id-ID', {
-  day: 'numeric',
-  month: 'short',
-  year: 'numeric',
-})
-const TIME_FORMAT = new Intl.DateTimeFormat('id-ID', {
-  hour: '2-digit',
-  minute: '2-digit',
-  hour12: false,
-})
 
 const FULL_MONTHS = [
   'Januari',
@@ -48,6 +38,11 @@ const SHORT_MONTHS = [
   'Nov',
   'Des',
 ] as const
+
+export interface RupiahInputFormatOptions {
+  allowNegative?: boolean
+  allowDecimal?: boolean
+}
 
 export function formatCurrency(
   amount: number,
@@ -80,24 +75,65 @@ export function formatCompactCurrency(amount: number): string {
   return `${sign}Rp ${Math.round(absVal)}`
 }
 
-export function formatRupiahInput(raw: string): string {
-  const digits = raw.replace(/[^0-9]/g, '')
-  if (!digits) return ''
+export function formatRupiahInput(
+  raw: string,
+  options: RupiahInputFormatOptions = {},
+): string {
+  const { allowNegative = false, allowDecimal = false } = options
+  const trimmed = raw.trim()
+  if (!trimmed) return ''
+
+  const hasLeadingMinus = allowNegative && trimmed.startsWith('-')
+
+  if (allowDecimal) {
+    const cleaned = trimmed.replace(/Rp/gi, '').replace(/\s+/g, '')
+    const withoutSign = cleaned.startsWith('-') ? cleaned.slice(1) : cleaned
+    const commaIdx = withoutSign.indexOf(',')
+    const intRaw = commaIdx >= 0 ? withoutSign.slice(0, commaIdx) : withoutSign
+    const fracRaw = commaIdx >= 0 ? withoutSign.slice(commaIdx + 1) : ''
+
+    const intDigits = intRaw.replace(/[^0-9]/g, '')
+    const fracDigits = fracRaw.replace(/[^0-9]/g, '').slice(0, 2)
+
+    if (!intDigits && !fracDigits) {
+      return hasLeadingMinus ? '-' : ''
+    }
+
+    const intVal = intDigits ? Number.parseInt(intDigits, 10) : 0
+    if (!Number.isFinite(intVal)) return ''
+    const formattedInt = formatCurrency(intVal, { withPrefix: false })
+    const prefix = hasLeadingMinus ? '-' : ''
+
+    if (commaIdx >= 0) {
+      return `${prefix}${formattedInt},${fracDigits}`
+    }
+    return `${prefix}${formattedInt}`
+  }
+
+  const digits = trimmed.replace(/[^0-9]/g, '')
+  if (!digits) return hasLeadingMinus ? '-' : ''
   const parsed = Number.parseInt(digits, 10)
   if (!Number.isFinite(parsed)) return ''
-  return formatCurrency(parsed, { withPrefix: false })
+  const formatted = formatCurrency(parsed, { withPrefix: false })
+  return hasLeadingMinus && parsed > 0 ? `-${formatted}` : hasLeadingMinus ? '-' : formatted
 }
 
 export function parseCurrencyInput(raw: string): number | null {
   const cleaned = raw.replace(/Rp/gi, '').replace(/\s+/g, '').trim()
-  if (!cleaned) return null
+  if (!cleaned || cleaned === '-' || cleaned === ',') return null
   const normalized = cleaned.replace(/\./g, '').replace(',', '.')
   const parsed = Number(normalized)
   return Number.isFinite(parsed) ? parsed : null
 }
 
-export function getCurrentMonthPeriod(now = new Date()): MonthPeriod {
-  return { year: now.getFullYear(), month: now.getMonth() + 1 }
+export function getCurrentMonthPeriod(
+  now = new Date(),
+  timeZone?: string,
+): MonthPeriod {
+  if (timeZone) {
+    return getCurrentMonthPeriodInTimezone(now, timeZone)
+  }
+  return getCurrentMonthPeriodInTimezone(now, getActiveUserTimezone())
 }
 
 export function getPreviousMonthPeriod(period: MonthPeriod): MonthPeriod {
@@ -126,38 +162,66 @@ export function formatShortPeriodLabel(period: MonthPeriod): string {
   return SHORT_MONTHS[period.month - 1]
 }
 
-export function getPeriodRange(period: MonthPeriod): { start: Date; endExclusive: Date } {
-  const start = new Date(period.year, period.month - 1, 1, 0, 0, 0, 0)
-  const endExclusive =
-    period.month === 12
-      ? new Date(period.year + 1, 0, 1, 0, 0, 0, 0)
-      : new Date(period.year, period.month, 1, 0, 0, 0, 0)
-  return { start, endExclusive }
+export function getPeriodRange(
+  period: MonthPeriod,
+  timeZone = getActiveUserTimezone(),
+): { start: Date; endExclusive: Date } {
+  return getPeriodRangeInTimezone(period, timeZone)
 }
 
-export function formatDateGroupHeader(date: Date, relativeTo = new Date()): string {
-  const targetDay = new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime()
-  const today = new Date(
-    relativeTo.getFullYear(),
-    relativeTo.getMonth(),
-    relativeTo.getDate(),
-  ).getTime()
+export function formatDateGroupHeader(
+  date: Date,
+  relativeTo = new Date(),
+  timeZone = getActiveUserTimezone(),
+): string {
+  const dParts = getDatePartsInTimezone(date, timeZone)
+  const rParts = getDatePartsInTimezone(relativeTo, timeZone)
+  const targetDay = Date.UTC(dParts.year, dParts.month - 1, dParts.day)
+  const today = Date.UTC(rParts.year, rParts.month - 1, rParts.day)
   const yesterday = today - 24 * 60 * 60 * 1000
 
   if (targetDay === today) return 'Hari ini'
   if (targetDay === yesterday) return 'Kemarin'
-  return FULL_DATE_FORMAT.format(date)
+  return new Intl.DateTimeFormat('id-ID', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    timeZone,
+  }).format(date)
 }
 
-export function formatShortDate(date: Date): string {
-  return SHORT_DATE_FORMAT.format(date)
+export function formatShortDate(
+  date: Date,
+  timeZone = getActiveUserTimezone(),
+): string {
+  return new Intl.DateTimeFormat('id-ID', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    timeZone,
+  }).format(date)
 }
 
-export function formatTime(date: Date): string {
-  return TIME_FORMAT.format(date).replace('.', ':')
+export function formatTime(
+  date: Date,
+  timeZone = getActiveUserTimezone(),
+): string {
+  return new Intl.DateTimeFormat('id-ID', {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+    timeZone,
+  })
+    .format(date)
+    .replace('.', ':')
 }
 
-export function toDateTimeLocalValue(date: Date): string {
+export function toDateTimeLocalValue(
+  date: Date,
+  timeZone = getActiveUserTimezone(),
+): string {
   const pad = (n: number) => String(n).padStart(2, '0')
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`
+  const p = getDatePartsInTimezone(date, timeZone)
+  return `${p.year}-${pad(p.month)}-${pad(p.day)}T${pad(p.hour)}:${pad(p.minute)}`
 }

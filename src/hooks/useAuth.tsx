@@ -10,7 +10,10 @@ import {
 } from 'react'
 import {
   completeRedirectSignIn,
+  deleteAccountPermanently,
   registerWithEmailPassword,
+  resendVerificationEmail,
+  sendPasswordReset,
   signInWithEmailPassword,
   signInWithGoogle,
   signInWithGoogleIdToken,
@@ -29,6 +32,9 @@ interface AuthContextValue {
   signInWithGoogleToken: (idToken: string) => Promise<void>
   signInWithEmail: (email: string, password: string) => Promise<void>
   registerWithEmail: (fullName: string, email: string, password: string) => Promise<void>
+  sendResetPassword?: (email: string) => Promise<void>
+  resendVerification?: () => Promise<void>
+  deleteAccount?: (password?: string) => Promise<void>
   signOut: () => Promise<void>
   clearAuthError: () => void
 }
@@ -152,6 +158,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [],
   )
 
+  const sendResetPassword = useCallback(async (email: string) => {
+    await sendPasswordReset(email)
+  }, [])
+
+  const resendVerification = useCallback(async () => {
+    await resendVerificationEmail()
+  }, [])
+
+  const deleteAccount = useCallback(async (password?: string) => {
+    await deleteAccountPermanently(password)
+  }, [])
+
   const signOut = useCallback(async () => {
     setIsSigningOut(true)
     setAuthError(null)
@@ -179,6 +197,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       signInWithGoogleToken,
       signInWithEmail,
       registerWithEmail,
+      sendResetPassword,
+      resendVerification,
+      deleteAccount,
       signOut,
       clearAuthError,
     }),
@@ -192,6 +213,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       signInWithGoogleToken,
       signInWithEmail,
       registerWithEmail,
+      sendResetPassword,
+      resendVerification,
+      deleteAccount,
       signOut,
       clearAuthError,
     ],

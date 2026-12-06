@@ -1,5 +1,6 @@
 import { getDocs, query, Timestamp, where } from 'firebase/firestore'
 import { getPeriodRange, getPreviousMonthPeriod } from '../lib/formatters'
+import { formatPeriodKey, isDateInPeriod } from '../lib/timezone'
 import type {
   Category,
   CategoryBreakdownItem,
@@ -11,35 +12,27 @@ import type {
   TransactionType,
   Wallet,
 } from '../types/dompetku'
+import { fetchAllCategoriesRaw } from './categoryService'
+import { mapFirebaseError, requireUserId, transactionsColRef, withTimeout } from './firestoreHelpers'
 import {
-  categoriesColRef,
-  mapCategoryDoc,
-  mapFirebaseError,
-  mapWalletDoc,
-  requireUserId,
-  transactionsColRef,
-  walletsColRef,
-  withTimeout,
-} from './firestoreHelpers'
-import { ensureUserSeeded, markUserSeeded } from './seeder'
-import { mapTransactionDoc } from './transactionService'
+  backfillMissingMonthlyAggregates,
+  fetchMonthlyAggregatesForPeriods,
+} from './monthlyAggregateService'
+import { fetchMonthlyTransactions, mapTransactionDoc } from './transactionService'
+import { fetchAllWalletsRaw } from './walletService'
 
 export function computeMonthlySummary(params: {
   period: MonthPeriod
   wallets: Wallet[]
   transactions: TransactionItem[]
+  timeZone?: string
 }): MonthlySummary {
-  const { period, wallets, transactions } = params
+  const { period, wallets, transactions, timeZone } = params
   const prev = getPreviousMonthPeriod(period)
 
   const sumType = (target: MonthPeriod, type: TransactionType): number =>
     transactions.reduce((sum, tx) => {
-      const dt = tx.transactionDate
-      if (
-        tx.type === type &&
-        dt.getFullYear() === target.year &&
-        dt.getMonth() + 1 === target.month
-      ) {
+      if (tx.type === type && isDateInPeriod(tx.transactionDate, target, timeZone)) {
         return sum + tx.amount
       }
       return sum
@@ -73,8 +66,9 @@ export function computeCashflowTrend(params: {
   endPeriod: MonthPeriod
   transactions: TransactionItem[]
   months?: number
+  timeZone?: string
 }): MonthlyCashflowPoint[] {
-  const { endPeriod, transactions, months = 6 } = params
+  const { endPeriod, transactions, months = 6, timeZone } = params
   const periods: MonthPeriod[] = []
   let cursor = endPeriod
   for (let i = 0; i < months; i++) {
@@ -86,8 +80,7 @@ export function computeCashflowTrend(params: {
     let income = 0
     let expense = 0
     for (const tx of transactions) {
-      const dt = tx.transactionDate
-      if (dt.getFullYear() === p.year && dt.getMonth() + 1 === p.month) {
+      if (isDateInPeriod(tx.transactionDate, p, timeZone)) {
         if (tx.type === 'income') income += tx.amount
         if (tx.type === 'expense') expense += tx.amount
       }
@@ -107,18 +100,17 @@ export function computeCategoryBreakdown(params: {
   type: CategoryType
   categories: Category[]
   transactions: TransactionItem[]
+  timeZone?: string
 }): CategoryBreakdownItem[] {
-  const { period, type, categories, transactions } = params
+  const { period, type, categories, transactions, timeZone } = params
   const categoryById = new Map(categories.map((c) => [c.id, c]))
   const grouped = new Map<string, TransactionItem[]>()
   let grandTotal = 0
 
   for (const tx of transactions) {
-    const dt = tx.transactionDate
     if (
       tx.type === type &&
-      dt.getFullYear() === period.year &&
-      dt.getMonth() + 1 === period.month &&
+      isDateInPeriod(tx.transactionDate, period, timeZone) &&
       tx.categoryId
     ) {
       const list = grouped.get(tx.categoryId) ?? []
@@ -167,26 +159,43 @@ async function fetchTransactionsInRange(
 export async function fetchMonthlySummary(period: MonthPeriod): Promise<MonthlySummary> {
   try {
     const userId = requireUserId()
-    const prevRange = getPeriodRange(getPreviousMonthPeriod(period))
-    const currentRange = getPeriodRange(period)
+    const prev = getPreviousMonthPeriod(period)
 
-    const [initialWalletSnap, transactions] = await withTimeout(
-      Promise.all([
-        getDocs(walletsColRef(userId)),
-        fetchTransactionsInRange(userId, prevRange.start, currentRange.endExclusive),
-      ]),
-    )
+    // Reuse cached wallets & monthly transactions to eliminate redundant Firestore reads on Dashboard/Analytics.
+    const [wallets, currentTx, aggMap] = await Promise.all([
+      fetchAllWalletsRaw(userId),
+      fetchMonthlyTransactions(period),
+      fetchMonthlyAggregatesForPeriods(userId, [prev]),
+    ])
 
-    let walletSnap = initialWalletSnap
-    if (walletSnap.empty) {
-      await ensureUserSeeded()
-      walletSnap = await withTimeout(getDocs(walletsColRef(userId)))
-    } else {
-      markUserSeeded(userId)
+    const prevKey = formatPeriodKey(prev)
+    const prevAgg = aggMap.get(prevKey)
+
+    if (prevAgg) {
+      const currentSummary = computeMonthlySummary({ period, wallets, transactions: currentTx })
+      const prevMonthIncome = prevAgg.totalIncome
+      const prevMonthExpense = prevAgg.totalExpense
+      return {
+        ...currentSummary,
+        prevMonthIncome,
+        prevMonthExpense,
+        expenseChangePercent:
+          prevMonthExpense > 0
+            ? ((currentSummary.totalExpense - prevMonthExpense) / prevMonthExpense) * 100
+            : null,
+        incomeChangePercent:
+          prevMonthIncome > 0
+            ? ((currentSummary.totalIncome - prevMonthIncome) / prevMonthIncome) * 100
+            : null,
+      }
     }
 
-    const wallets = walletSnap.docs.map((docSnap) => mapWalletDoc(docSnap, userId))
-    return computeMonthlySummary({ period, wallets, transactions })
+    const prevTx = await fetchMonthlyTransactions(prev)
+    return computeMonthlySummary({
+      period,
+      wallets,
+      transactions: [...currentTx, ...prevTx],
+    })
   } catch (error) {
     throw mapFirebaseError(error)
   }
@@ -198,14 +207,42 @@ export async function fetchCashflowTrend(
 ): Promise<MonthlyCashflowPoint[]> {
   try {
     const userId = requireUserId()
-    let oldestPeriod = endPeriod
-    for (let i = 1; i < months; i++) {
-      oldestPeriod = getPreviousMonthPeriod(oldestPeriod)
+    const periods: MonthPeriod[] = []
+    let cursor = endPeriod
+    for (let i = 0; i < months; i++) {
+      periods.unshift(cursor)
+      cursor = getPreviousMonthPeriod(cursor)
     }
 
-    const { start } = getPeriodRange(oldestPeriod)
+    // Fast path: read 6–12 monthly aggregate docs instead of scanning months of raw transactions!
+    const aggMap = await fetchMonthlyAggregatesForPeriods(userId, periods)
+    const allHaveAggregates = periods.every((p) => aggMap.has(formatPeriodKey(p)))
+
+    if (allHaveAggregates) {
+      return periods.map((p) => {
+        const agg = aggMap.get(formatPeriodKey(p))!
+        return {
+          year: p.year,
+          month: p.month,
+          totalIncome: agg.totalIncome,
+          totalExpense: agg.totalExpense,
+          netCashflow: agg.netCashflow,
+        }
+      })
+    }
+
+    // Backwards-compatible fallback for historical months before aggregates existed
+    const { start } = getPeriodRange(periods[0])
     const { endExclusive } = getPeriodRange(endPeriod)
     const transactions = await fetchTransactionsInRange(userId, start, endExclusive)
+
+    // Lazily backfill missing aggregate docs in background so subsequent loads hit the fast path
+    void backfillMissingMonthlyAggregates({
+      userId,
+      periods,
+      existingKeys: new Set(aggMap.keys()),
+      transactions,
+    }).catch(() => undefined)
 
     return computeCashflowTrend({ endPeriod, transactions, months })
   } catch (error) {
@@ -219,22 +256,11 @@ export async function fetchCategoryBreakdown(
 ): Promise<CategoryBreakdownItem[]> {
   try {
     const userId = requireUserId()
-    const { start, endExclusive } = getPeriodRange(period)
+    const [categories, transactions] = await Promise.all([
+      fetchAllCategoriesRaw(userId),
+      fetchMonthlyTransactions(period),
+    ])
 
-    const [initialCategorySnap, transactions] = await withTimeout(
-      Promise.all([
-        getDocs(categoriesColRef(userId)),
-        fetchTransactionsInRange(userId, start, endExclusive),
-      ]),
-    )
-
-    let categorySnap = initialCategorySnap
-    if (categorySnap.empty) {
-      await ensureUserSeeded()
-      categorySnap = await withTimeout(getDocs(categoriesColRef(userId)))
-    }
-
-    const categories = categorySnap.docs.map((docSnap) => mapCategoryDoc(docSnap, userId))
     return computeCategoryBreakdown({ period, type, categories, transactions })
   } catch (error) {
     throw mapFirebaseError(error)

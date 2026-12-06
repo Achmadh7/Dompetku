@@ -1,5 +1,5 @@
 import { AlertTriangle, Trash2, X } from 'lucide-react'
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useDompetku } from '../hooks/useDompetkuData'
 import { useOnlineStatus } from '../hooks/useOnlineStatus'
 import {
@@ -10,7 +10,9 @@ import {
   toDateTimeLocalValue,
 } from '../lib/formatters'
 import { fetchBudgetOverview, getBudgetHealthStatus } from '../services/budgetService'
+import { fetchCategoryRules, suggestCategoryForNote } from '../services/categoryRuleService'
 import { fetchCategories } from '../services/categoryService'
+import * as txService from '../services/transactionService'
 import {
   createTransaction,
   deleteTransaction,
@@ -22,7 +24,9 @@ import {
   TRANSACTION_TYPE_LABELS,
   getTransactionDisplayTitle,
   type Category,
+  type CategoryKeywordRule,
   type MonthlyBudgetOverview,
+  type TransactionItem,
   type TransactionType,
   type Wallet,
 } from '../types/dompetku'
@@ -31,10 +35,12 @@ export function TransactionFormModal() {
   const { txModal, closeTransactionModal, triggerRefresh } = useDompetku()
   const isOnline = useOnlineStatus()
   const existing = txModal.existing
+  const initialDraft = txModal.initialDraft
   const isEditing = Boolean(existing)
 
   const [type, setType] = useState<TransactionType>('expense')
   const [amountText, setAmountText] = useState('')
+  const [feeAmountText, setFeeAmountText] = useState('')
   const [walletId, setWalletId] = useState('')
   const [destinationWalletId, setDestinationWalletId] = useState('')
   const [categoryId, setCategoryId] = useState('')
@@ -43,41 +49,73 @@ export function TransactionFormModal() {
 
   const [wallets, setWallets] = useState<Wallet[]>([])
   const [categories, setCategories] = useState<Category[]>([])
+  const [customRules, setCustomRules] = useState<CategoryKeywordRule[]>([])
   const [budgetOverview, setBudgetOverview] = useState<MonthlyBudgetOverview | null>(null)
   const [loadingOptions, setLoadingOptions] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [confirmingDelete, setConfirmingDelete] = useState(false)
+  const [duplicateWarning, setDuplicateWarning] = useState<TransactionItem | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const manualCategoryPickedRef = useRef(false)
 
   useEffect(() => {
     if (!txModal.open) return
 
-    const nextType = existing?.type ?? txModal.initialType ?? 'expense'
+    const nextType = existing?.type ?? initialDraft?.type ?? txModal.initialType ?? 'expense'
     setType(nextType)
     setAmountText(
-      existing ? formatCurrency(existing.amount, { withPrefix: false }) : '',
+      existing
+        ? formatCurrency(existing.amount, { withPrefix: false })
+        : initialDraft?.amount
+          ? formatCurrency(initialDraft.amount, { withPrefix: false })
+          : '',
     )
-    setWalletId(existing?.walletId ?? '')
-    setDestinationWalletId(existing?.destinationWalletId ?? '')
-    setCategoryId(existing?.categoryId ?? '')
-    setDateValue(toDateTimeLocalValue(existing?.transactionDate ?? new Date()))
-    setNote(existing?.note ?? '')
+    setFeeAmountText(
+      existing?.feeAmount
+        ? formatCurrency(existing.feeAmount, { withPrefix: false })
+        : initialDraft?.feeAmount
+          ? formatCurrency(initialDraft.feeAmount, { withPrefix: false })
+          : '',
+    )
+    setWalletId(existing?.walletId ?? initialDraft?.walletId ?? '')
+    setDestinationWalletId(existing?.destinationWalletId ?? initialDraft?.destinationWalletId ?? '')
+    setCategoryId(existing?.categoryId ?? initialDraft?.categoryId ?? '')
+    setDateValue(
+      toDateTimeLocalValue(existing?.transactionDate ?? initialDraft?.transactionDate ?? new Date()),
+    )
+    setNote(existing?.note ?? initialDraft?.note ?? '')
     setConfirmingDelete(false)
+    setDuplicateWarning(null)
     setError(null)
+    manualCategoryPickedRef.current = Boolean(existing || initialDraft?.categoryId)
 
     let active = true
     setLoadingOptions(true)
-    Promise.all([fetchWallets(false), fetchCategories(false)])
-      .then(([loadedWallets, loadedCategories]) => {
+    Promise.all([
+      fetchWallets(false),
+      fetchCategories(false),
+      typeof fetchCategoryRules === 'function'
+        ? fetchCategoryRules().catch(() => [])
+        : Promise.resolve([]),
+    ])
+      .then(([loadedWallets, loadedCategories, loadedRules]) => {
         if (!active) return
         setWallets(loadedWallets)
         setCategories(loadedCategories)
+        setCustomRules(loadedRules)
 
         if (!existing) {
           if (loadedWallets.length > 0) {
-            setWalletId(loadedWallets[0].id)
+            const hintedWallet = initialDraft?.walletHint
+              ? loadedWallets.find((w) =>
+                  w.name.toLowerCase().includes(initialDraft.walletHint!.toLowerCase()),
+                )
+              : undefined
+            const defaultSourceId = initialDraft?.walletId ?? hintedWallet?.id ?? loadedWallets[0].id
+            setWalletId(defaultSourceId)
             if (loadedWallets.length > 1) {
-              setDestinationWalletId(loadedWallets[1].id)
+              const alt = loadedWallets.find((w) => w.id !== defaultSourceId)
+              if (alt) setDestinationWalletId(initialDraft?.destinationWalletId ?? alt.id)
             }
           }
         }
@@ -94,7 +132,7 @@ export function TransactionFormModal() {
     return () => {
       active = false
     }
-  }, [txModal.open, txModal.initialType, existing])
+  }, [txModal.open, txModal.initialType, existing, initialDraft])
 
   useEffect(() => {
     if (!txModal.open) return
@@ -120,6 +158,24 @@ export function TransactionFormModal() {
       setCategoryId(matchingCats[0].id)
     }
   }, [type, categories, wallets, walletId, destinationWalletId, categoryId])
+
+  // Local keyword auto-categorization while typing a note on new transactions
+  useEffect(() => {
+    if (!txModal.open || isEditing || type === 'transfer' || manualCategoryPickedRef.current) {
+      return
+    }
+    if (!note.trim() || categories.length === 0) return
+
+    const suggested = suggestCategoryForNote({
+      note,
+      type,
+      categories,
+      customRules,
+    })
+    if (suggested && suggested.id !== categoryId) {
+      setCategoryId(suggested.id)
+    }
+  }, [note, type, categories, customRules, txModal.open, isEditing, categoryId])
 
   useEffect(() => {
     if (!txModal.open || type !== 'expense') {
@@ -177,16 +233,21 @@ export function TransactionFormModal() {
     ? Math.round((projectedSpent / matchedBudget.monthlyLimit) * 100)
     : 0
 
-  const handleSubmit = async (e: FormEvent) => {
-    e.preventDefault()
-    if (!isOnline) {
-      setError('Tidak dapat menyimpan saat koneksi internet terputus.')
+  const executeSave = async (bypassDuplicateCheck = false) => {
+    if (!isOnline && existing) {
+      setError('Sambungkan internet untuk mengubah transaksi yang sudah tersimpan.')
       return
     }
 
     const amount = parseCurrencyInput(amountText)
     if (!amount || amount <= 0) {
       setError('Nominal harus lebih besar dari Rp 0.')
+      return
+    }
+
+    const parsedFee = type === 'transfer' ? (parseCurrencyInput(feeAmountText) ?? 0) : 0
+    if (parsedFee < 0) {
+      setError('Biaya admin tidak boleh negatif.')
       return
     }
 
@@ -215,18 +276,44 @@ export function TransactionFormModal() {
       return
     }
 
+    const payload = {
+      walletId,
+      destinationWalletId: type === 'transfer' ? destinationWalletId : null,
+      categoryId: type === 'transfer' ? null : categoryId,
+      type,
+      amount,
+      transactionDate: parsedDate,
+      note: note.trim() || null,
+      ...(type === 'transfer' && parsedFee > 0 ? { feeAmount: parsedFee } : {}),
+    }
+
     setSubmitting(true)
     setError(null)
 
     try {
-      const payload = {
-        walletId,
-        destinationWalletId: type === 'transfer' ? destinationWalletId : null,
-        categoryId: type === 'transfer' ? null : categoryId,
-        type,
-        amount,
-        transactionDate: parsedDate,
-        note: note.trim() || null,
+      // Anti-double-submit guard (±2 minutes window) for new transactions
+      if (!existing && !bypassDuplicateCheck && isOnline) {
+        let fetchMonthlyFn: typeof txService.fetchMonthlyTransactions | undefined
+        let findDupFn: typeof txService.findPotentialDuplicateTransaction | undefined
+        try {
+          fetchMonthlyFn = txService.fetchMonthlyTransactions
+          findDupFn = txService.findPotentialDuplicateTransaction
+        } catch {
+          fetchMonthlyFn = undefined
+          findDupFn = undefined
+        }
+        if (typeof fetchMonthlyFn === 'function' && typeof findDupFn === 'function') {
+          const recent = await fetchMonthlyFn({
+            year: parsedDate.getFullYear(),
+            month: parsedDate.getMonth() + 1,
+          }).catch(() => [])
+          const possibleDup = findDupFn(payload, recent)
+          if (possibleDup) {
+            setDuplicateWarning(possibleDup)
+            setSubmitting(false)
+            return
+          }
+        }
       }
 
       if (existing) {
@@ -246,6 +333,11 @@ export function TransactionFormModal() {
     } finally {
       setSubmitting(false)
     }
+  }
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault()
+    await executeSave(false)
   }
 
   const handleDelete = async () => {
@@ -302,7 +394,10 @@ export function TransactionFormModal() {
                 type="button"
                 disabled={submitting}
                 className={`segmented-btn ${type === itemType ? 'active' : ''}`}
-                onClick={() => setType(itemType)}
+                onClick={() => {
+                  setType(itemType)
+                  setDuplicateWarning(null)
+                }}
               >
                 {TRANSACTION_TYPE_LABELS[itemType]}
               </button>
@@ -318,7 +413,10 @@ export function TransactionFormModal() {
               placeholder="Contoh: 150.000"
               value={amountText}
               disabled={submitting}
-              onChange={(e) => setAmountText(formatRupiahInput(e.target.value))}
+              onChange={(e) => {
+                setAmountText(formatRupiahInput(e.target.value))
+                setDuplicateWarning(null)
+              }}
               autoFocus
             />
           </label>
@@ -342,23 +440,40 @@ export function TransactionFormModal() {
           </label>
 
           {type === 'transfer' ? (
-            <label className="field">
-              <span className="field-label">Ke dompet</span>
-              <select
-                className="select"
-                value={destinationWalletId}
-                disabled={submitting || loadingOptions || wallets.length < 2}
-                onChange={(e) => setDestinationWalletId(e.target.value)}
-              >
-                {wallets
-                  .filter((w) => w.id !== walletId)
-                  .map((w) => (
-                    <option key={w.id} value={w.id}>
-                      {w.name} ({formatCurrency(w.currentBalance)})
-                    </option>
-                  ))}
-              </select>
-            </label>
+            <>
+              <label className="field">
+                <span className="field-label">Ke dompet</span>
+                <select
+                  className="select"
+                  value={destinationWalletId}
+                  disabled={submitting || loadingOptions || wallets.length < 2}
+                  onChange={(e) => setDestinationWalletId(e.target.value)}
+                >
+                  {wallets
+                    .filter((w) => w.id !== walletId)
+                    .map((w) => (
+                      <option key={w.id} value={w.id}>
+                        {w.name} ({formatCurrency(w.currentBalance)})
+                      </option>
+                    ))}
+                </select>
+              </label>
+
+              {!isEditing && (
+                <label className="field">
+                  <span className="field-label">Biaya admin transfer (opsional, Rp)</span>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    className="input mono"
+                    placeholder="Contoh: 2.500"
+                    value={feeAmountText}
+                    disabled={submitting}
+                    onChange={(e) => setFeeAmountText(formatRupiahInput(e.target.value))}
+                  />
+                </label>
+              )}
+            </>
           ) : (
             <label className="field">
               <span className="field-label">Kategori</span>
@@ -366,7 +481,10 @@ export function TransactionFormModal() {
                 className="select"
                 value={categoryId}
                 disabled={submitting || loadingOptions}
-                onChange={(e) => setCategoryId(e.target.value)}
+                onChange={(e) => {
+                  manualCategoryPickedRef.current = true
+                  setCategoryId(e.target.value)
+                }}
               >
                 {filteredCategories.map((c) => (
                   <option key={c.id} value={c.id}>
@@ -393,13 +511,26 @@ export function TransactionFormModal() {
             <input
               type="text"
               className="input"
-              maxLength={140}
+              maxLength={280}
               placeholder="Contoh: Makan siang kantor"
               value={note}
               disabled={submitting}
-              onChange={(e) => setNote(e.target.value)}
+              onChange={(e) => {
+                setNote(e.target.value)
+                setDuplicateWarning(null)
+              }}
             />
           </label>
+
+          {!isOnline && !isEditing && (
+            <div className="budget-warning-note warning" role="status">
+              <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: 1 }} aria-hidden="true" />
+              <span>
+                Mode offline: transaksi akan disimpan ke antrean lokal dan otomatis disinkronkan
+                saat internet kembali terhubung.
+              </span>
+            </div>
+          )}
 
           {matchedBudget && (projectedStatus === 'warning' || projectedStatus === 'exceeded') && (
             <div className={`budget-warning-note ${projectedStatus}`} role="status">
@@ -409,6 +540,36 @@ export function TransactionFormModal() {
                   ? `Pengeluaran ${matchedBudget.categoryName} akan mencapai ${projectedPct}% (${formatCurrency(projectedSpent)} dari batas ${formatCurrency(matchedBudget.monthlyLimit)}).`
                   : `Mendekati batas anggaran ${matchedBudget.categoryName} (${projectedPct}% dari ${formatCurrency(matchedBudget.monthlyLimit)}).`}
               </span>
+            </div>
+          )}
+
+          {duplicateWarning && (
+            <div className="budget-warning-note warning" role="alert">
+              <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: 1 }} aria-hidden="true" />
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, flex: 1 }}>
+                <span>
+                  Terdeteksi transaksi serupa sebesar {formatCurrency(duplicateWarning.amount)} dalam
+                  2 menit terakhir. Tetap simpan?
+                </span>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    disabled={submitting}
+                    onClick={() => setDuplicateWarning(null)}
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-primary"
+                    disabled={submitting}
+                    onClick={() => void executeSave(true)}
+                  >
+                    Tetap Simpan
+                  </button>
+                </div>
+              </div>
             </div>
           )}
 

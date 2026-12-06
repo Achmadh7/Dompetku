@@ -1,5 +1,6 @@
 import { Capacitor } from '@capacitor/core'
 import { SocialLogin } from '@capgo/capacitor-social-login'
+import * as firebaseAuth from 'firebase/auth'
 import {
   GoogleAuthProvider,
   createUserWithEmailAndPassword,
@@ -13,11 +14,30 @@ import {
   updateProfile,
   type User,
 } from 'firebase/auth'
+import { deleteDoc } from 'firebase/firestore'
+import * as firebaseLib from '../lib/firebase'
 import { auth, GOOGLE_WEB_CLIENT_ID, resolveWebAuthDomain } from '../lib/firebase'
 import { detectIosPwaStatus } from '../lib/iosPwa'
+import { clearDynamicCachesOnLogout } from '../lib/pwaSw'
+import { resetActiveUserTimezone } from '../lib/timezone'
 import { DompetkuError, type AppUserProfile } from '../types/dompetku'
-import { mapFirebaseError } from './firestoreHelpers'
-import { clearSeedCache, ensureUserSeeded } from './seeder'
+import { clearStoreCache } from './dataStore'
+import { mapFirebaseError, userDocRef, withTimeout } from './firestoreHelpers'
+import { clearKnownAggregatePeriods } from './monthlyAggregateService'
+import { clearOutboxForUser } from './outboxService'
+import { clearSeedCache, ensureUserSeeded, purgeAllUserSubcollections } from './seeder'
+
+function getOptionalExport<T>(mod: object, key: string): T | undefined {
+  try {
+    return (mod as Record<string, unknown>)[key] as T | undefined
+  } catch {
+    return undefined
+  }
+}
+
+// Prevents race condition where onAuthStateChanged triggers ensureUserSeeded()
+// before registerWithEmailPassword finishes updateProfile({ displayName }).
+let registrationInProgress = false
 
 export function normalizeEmail(raw: string): string {
   const email = raw.trim().toLowerCase()
@@ -42,9 +62,21 @@ export function mapFirebaseUser(user: User | null): AppUserProfile | null {
   }
 }
 
+export function getCurrentUserAuthProviders(): string[] {
+  const user = auth.currentUser
+  if (!user || !Array.isArray(user.providerData)) return []
+  return user.providerData
+    .map((p) => p?.providerId)
+    .filter((id): id is string => typeof id === 'string')
+}
+
+export function isCurrentUserEmailVerified(): boolean {
+  return Boolean(auth.currentUser?.emailVerified)
+}
+
 export function subscribeAuthState(callback: (user: AppUserProfile | null) => void): () => void {
   return onAuthStateChanged(auth, (user) => {
-    if (user) {
+    if (user && !registrationInProgress) {
       void ensureUserSeeded().catch(() => undefined)
     }
     callback(mapFirebaseUser(user))
@@ -220,6 +252,7 @@ export async function registerWithEmailPassword(
   rawEmail: string,
   password: string,
 ): Promise<AppUserProfile | null> {
+  registrationInProgress = true
   try {
     const trimmedName = fullName.trim()
     if (trimmedName.length < 2) {
@@ -232,22 +265,187 @@ export async function registerWithEmailPassword(
 
     const credential = await createUserWithEmailAndPassword(auth, email, password)
     await updateProfile(credential.user, { displayName: trimmedName })
-    void ensureUserSeeded().catch(() => undefined)
+    await ensureUserSeeded(trimmedName).catch(() => undefined)
+
+    const sendVerification = getOptionalExport<typeof firebaseAuth.sendEmailVerification>(
+      firebaseAuth,
+      'sendEmailVerification',
+    )
+    if (typeof sendVerification === 'function') {
+      void sendVerification(credential.user).catch(() => undefined)
+    }
+
     return mapFirebaseUser({ ...credential.user, displayName: trimmedName } as User)
+  } catch (error) {
+    throw mapFirebaseError(error)
+  } finally {
+    registrationInProgress = false
+  }
+}
+
+export async function sendPasswordReset(rawEmail: string): Promise<void> {
+  try {
+    const email = normalizeEmail(rawEmail)
+    const sendReset = getOptionalExport<typeof firebaseAuth.sendPasswordResetEmail>(
+      firebaseAuth,
+      'sendPasswordResetEmail',
+    )
+    if (typeof sendReset === 'function') {
+      await sendReset(auth, email)
+    }
   } catch (error) {
     throw mapFirebaseError(error)
   }
 }
 
+export async function resendVerificationEmail(): Promise<void> {
+  try {
+    const user = auth.currentUser
+    if (!user) {
+      throw new DompetkuError('Sesi login tidak ditemukan. Silakan masuk ulang.')
+    }
+    if (user.emailVerified) return
+    const sendVerification = getOptionalExport<typeof firebaseAuth.sendEmailVerification>(
+      firebaseAuth,
+      'sendEmailVerification',
+    )
+    if (typeof sendVerification === 'function') {
+      await sendVerification(user)
+    }
+  } catch (error) {
+    throw mapFirebaseError(error)
+  }
+}
+
+export async function reauthenticateCurrentUser(password?: string): Promise<void> {
+  try {
+    const user = auth.currentUser
+    if (!user) {
+      throw new DompetkuError('Sesi login tidak ditemukan. Silakan masuk ulang.')
+    }
+
+    const providers = getCurrentUserAuthProviders()
+    const hasPasswordProvider = providers.includes('password')
+
+    if (hasPasswordProvider) {
+      if (!password) {
+        throw new DompetkuError('Masukkan kata sandi Anda saat ini untuk verifikasi ulang.')
+      }
+      if (!user.email) {
+        throw new DompetkuError('Email akun tidak ditemukan.')
+      }
+      const cred = firebaseAuth.EmailAuthProvider.credential(user.email, password)
+      await firebaseAuth.reauthenticateWithCredential(user, cred)
+      return
+    }
+
+    if (Capacitor.isNativePlatform()) {
+      await ensureNativeSocialLogin()
+      const { result } = await SocialLogin.login({
+        provider: 'google',
+        options: {
+          style: 'bottom',
+          filterByAuthorizedAccounts: false,
+          autoSelectEnabled: false,
+        },
+      })
+      if (result.responseType !== 'online' || !result.idToken) {
+        throw new DompetkuError('Token verifikasi ulang Google tidak diterima.')
+      }
+      await firebaseAuth.reauthenticateWithCredential(
+        user,
+        GoogleAuthProvider.credential(result.idToken),
+      )
+      return
+    }
+
+    await firebaseAuth.reauthenticateWithPopup(user, buildGoogleProvider())
+  } catch (error) {
+    throw mapFirebaseError(error)
+  }
+}
+
+function clearSensitiveLocalStorage(): void {
+  if (typeof localStorage === 'undefined') return
+  try {
+    const preserved = new Set(['dompetku.sidebarCollapsed'])
+    const toRemove: string[] = []
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i)
+      if (k && k.startsWith('dompetku.') && !preserved.has(k)) {
+        toRemove.push(k)
+      }
+    }
+    for (const k of toRemove) {
+      localStorage.removeItem(k)
+    }
+  } catch {
+    // ignore restricted storage
+  }
+}
+
 export async function signOutUser(): Promise<void> {
   try {
+    const currentUid = auth.currentUser?.uid
     clearSeedCache()
+    clearStoreCache()
+    clearKnownAggregatePeriods()
+    resetActiveUserTimezone()
+
     if (Capacitor.isNativePlatform()) {
       await ensureNativeSocialLogin()
         .then(() => SocialLogin.logout({ provider: 'google' }))
         .catch(() => undefined)
     }
+
     await firebaseSignOut(auth)
+    await clearOutboxForUser(currentUid).catch(() => undefined)
+
+    const wipePersistence = getOptionalExport<typeof firebaseLib.wipeFirestoreLocalPersistence>(
+      firebaseLib,
+      'wipeFirestoreLocalPersistence',
+    )
+    if (typeof wipePersistence === 'function') {
+      await wipePersistence()
+    }
+    clearSensitiveLocalStorage()
+    await clearDynamicCachesOnLogout()
+  } catch (error) {
+    throw mapFirebaseError(error)
+  }
+}
+
+/**
+ * Permanently deletes all Firestore data owned by the current user and deletes
+ * the Firebase Auth account after enforcing recent re-authentication.
+ */
+export async function deleteAccountPermanently(password?: string): Promise<void> {
+  try {
+    const user = auth.currentUser
+    if (!user) {
+      throw new DompetkuError('Sesi login tidak ditemukan. Silakan masuk ulang.')
+    }
+
+    await reauthenticateCurrentUser(password)
+    await purgeAllUserSubcollections(user.uid)
+    await withTimeout(deleteDoc(userDocRef(user.uid)))
+
+    clearSeedCache()
+    clearStoreCache()
+    clearKnownAggregatePeriods()
+    resetActiveUserTimezone()
+
+    await firebaseAuth.deleteUser(user)
+
+    const wipePersistence = getOptionalExport<typeof firebaseLib.wipeFirestoreLocalPersistence>(
+      firebaseLib,
+      'wipeFirestoreLocalPersistence',
+    )
+    if (typeof wipePersistence === 'function') {
+      await wipePersistence()
+    }
+    clearSensitiveLocalStorage()
+    await clearDynamicCachesOnLogout()
   } catch (error) {
     throw mapFirebaseError(error)
   }

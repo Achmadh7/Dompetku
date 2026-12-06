@@ -6,7 +6,12 @@ import {
   formatRupiahInput,
   parseCurrencyInput,
 } from '../lib/formatters'
-import { COLOR_HEX_PALETTE, getIconComponent, WALLET_TYPE_ICON_MAP } from '../lib/iconMap'
+import {
+  COLOR_HEX_PALETTE,
+  getIconComponent,
+  sanitizeHexColor,
+  WALLET_TYPE_ICON_MAP,
+} from '../lib/iconMap'
 import { createWallet, updateWallet } from '../services/walletService'
 import {
   DompetkuError,
@@ -42,7 +47,7 @@ export function WalletFormModal({ open, existing, onClose, onSaved }: WalletForm
         ? formatCurrency(existing.initialBalance, { withPrefix: false })
         : '0',
     )
-    setColorHex(existing?.colorHex ?? COLOR_HEX_PALETTE[0])
+    setColorHex(sanitizeHexColor(existing?.colorHex, COLOR_HEX_PALETTE[0]))
     setError(null)
   }, [open, existing])
 
@@ -81,7 +86,7 @@ export function WalletFormModal({ open, existing, onClose, onSaved }: WalletForm
         name: trimmedName,
         type,
         initialBalance,
-        colorHex,
+        colorHex: sanitizeHexColor(colorHex, COLOR_HEX_PALETTE[0]),
         iconName,
       }
       if (existing) {
@@ -183,11 +188,25 @@ export function WalletFormModal({ open, existing, onClose, onSaved }: WalletForm
             <span className="field-label">Saldo awal (Rp)</span>
             <input
               type="text"
-              inputMode="numeric"
+              inputMode="text"
               className="input mono"
               value={balanceText}
               disabled={submitting}
-              onChange={(e) => setBalanceText(formatRupiahInput(e.target.value) || '0')}
+              onChange={(e) => {
+                const raw = e.target.value
+                // Allow typing '-' cleanly when field currently holds '0'
+                const normalizedRaw = raw === '0-' ? '-' : raw
+                const formatted = formatRupiahInput(normalizedRaw, {
+                  allowNegative: true,
+                  allowDecimal: true,
+                })
+                setBalanceText(formatted)
+              }}
+              onBlur={() => {
+                if (!balanceText || balanceText === '-') {
+                  setBalanceText('0')
+                }
+              }}
             />
             {isEditing && (
               <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>

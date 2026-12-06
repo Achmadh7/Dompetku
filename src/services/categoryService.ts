@@ -1,10 +1,12 @@
 import { doc, getDoc, getDocs, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore'
+import { sanitizeHexColor } from '../lib/iconMap'
 import {
   DompetkuError,
   type Category,
   type CategoryInput,
   type CategoryType,
 } from '../types/dompetku'
+import { getOrLoadCached, invalidateCachePrefix } from './dataStore'
 import {
   categoriesColRef,
   mapCategoryDoc,
@@ -12,7 +14,7 @@ import {
   requireUserId,
   withTimeout,
 } from './firestoreHelpers'
-import { ensureUserSeeded } from './seeder'
+import { ensureUserSeeded, markUserSeeded } from './seeder'
 
 async function ensureUniqueActiveName(
   userId: string,
@@ -36,18 +38,17 @@ async function ensureUniqueActiveName(
   }
 }
 
-export async function fetchCategories(includeArchived = false): Promise<Category[]> {
-  try {
-    const userId = requireUserId()
+export async function fetchAllCategoriesRaw(userId: string): Promise<Category[]> {
+  return getOrLoadCached(userId, 'categories:all', async () => {
     let snapshot = await withTimeout(getDocs(categoriesColRef(userId)))
     if (snapshot.empty) {
       await ensureUserSeeded()
       snapshot = await withTimeout(getDocs(categoriesColRef(userId)))
+    } else {
+      markUserSeeded(userId)
     }
 
-    const items = snapshot.docs
-      .map((snap) => mapCategoryDoc(snap, userId))
-      .filter((cat) => includeArchived || !cat.isArchived)
+    const items = snapshot.docs.map((snap) => mapCategoryDoc(snap, userId))
 
     items.sort((a, b) => {
       const archivedCmp = Number(a.isArchived) - Number(b.isArchived)
@@ -58,6 +59,14 @@ export async function fetchCategories(includeArchived = false): Promise<Category
     })
 
     return items
+  })
+}
+
+export async function fetchCategories(includeArchived = false): Promise<Category[]> {
+  try {
+    const userId = requireUserId()
+    const all = await fetchAllCategoriesRaw(userId)
+    return includeArchived ? all : all.filter((cat) => !cat.isArchived)
   } catch (error) {
     throw mapFirebaseError(error)
   }
@@ -72,14 +81,16 @@ export async function createCategory(input: CategoryInput): Promise<Category> {
     }
 
     await ensureUniqueActiveName(userId, name, input.type)
+    const safeColor = sanitizeHexColor(input.colorHex, '#475569')
+    const safeIcon = input.iconName.slice(0, 40) || 'category'
 
     const ref = doc(categoriesColRef(userId))
     await setDoc(ref, {
       user_id: userId,
       name,
       type: input.type,
-      icon_name: input.iconName,
-      color_hex: input.colorHex,
+      icon_name: safeIcon,
+      color_hex: safeColor,
       sort_order: 0,
       is_default: false,
       is_archived: false,
@@ -87,11 +98,42 @@ export async function createCategory(input: CategoryInput): Promise<Category> {
       updated_at: serverTimestamp(),
     })
 
+    invalidateCachePrefix(userId, 'categories')
     const created = await getDoc(ref)
     return mapCategoryDoc(created, userId)
   } catch (error) {
     throw mapFirebaseError(error)
   }
+}
+
+export async function ensureSystemCategory(params: {
+  name: string
+  type: CategoryType
+  iconName: string
+  colorHex: string
+}): Promise<Category> {
+  const userId = requireUserId()
+  const existingAll = await fetchAllCategoriesRaw(userId)
+  const normalized = params.name.trim().toLowerCase()
+  const found = existingAll.find(
+    (c) => !c.isArchived && c.type === params.type && c.name.trim().toLowerCase() === normalized,
+  )
+  if (found) return found
+
+  const archivedMatch = existingAll.find(
+    (c) => c.isArchived && c.type === params.type && c.name.trim().toLowerCase() === normalized,
+  )
+  if (archivedMatch) {
+    await setCategoryArchived(archivedMatch.id, false)
+    return { ...archivedMatch, isArchived: false }
+  }
+
+  return createCategory({
+    name: params.name,
+    type: params.type,
+    iconName: params.iconName,
+    colorHex: params.colorHex,
+  })
 }
 
 export async function updateCategory(id: string, input: CategoryInput): Promise<Category> {
@@ -114,14 +156,18 @@ export async function updateCategory(id: string, input: CategoryInput): Promise<
       await ensureUniqueActiveName(userId, name, input.type, id)
     }
 
+    const safeColor = sanitizeHexColor(input.colorHex, '#475569')
+    const safeIcon = input.iconName.slice(0, 40) || 'category'
+
     await updateDoc(ref, {
       name,
       type: input.type,
-      icon_name: input.iconName,
-      color_hex: input.colorHex,
+      icon_name: safeIcon,
+      color_hex: safeColor,
       updated_at: serverTimestamp(),
     })
 
+    invalidateCachePrefix(userId, 'categories')
     const updated = await getDoc(ref)
     return mapCategoryDoc(updated, userId)
   } catch (error) {
@@ -146,6 +192,7 @@ export async function setCategoryArchived(id: string, isArchived: boolean): Prom
       is_archived: isArchived,
       updated_at: serverTimestamp(),
     })
+    invalidateCachePrefix(userId, 'categories')
   } catch (error) {
     throw mapFirebaseError(error)
   }

@@ -1,5 +1,5 @@
 import { Capacitor } from '@capacitor/core'
-import { ArrowLeft, ArrowRight, Eye, EyeOff, Lock, Mail, User, Wallet, X } from 'lucide-react'
+import { Eye, EyeOff, Lock, Mail, User, Wallet, X } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { IosInstallBanner } from '../components/IosInstallBanner'
 import { OfflineBanner } from '../components/StateViews'
@@ -12,6 +12,8 @@ interface GoogleAccountsIdApi {
     client_id: string
     callback: (res: { credential?: string }) => void
     use_fedcm_for_prompt?: boolean
+    use_fedcm_for_button?: boolean
+    button_auto_select?: boolean
     itp_support?: boolean
   }) => void
   renderButton: (
@@ -96,6 +98,7 @@ export function LoginPage() {
     signInWithGoogleToken,
     signInWithEmail,
     registerWithEmail,
+    sendResetPassword,
     isSigningIn,
     authError,
     clearAuthError,
@@ -113,9 +116,10 @@ export function LoginPage() {
   const [showRegPassword, setShowRegPassword] = useState(false)
 
   const [localError, setLocalError] = useState<string | null>(null)
+  const [resetNotice, setResetNotice] = useState<string | null>(null)
+  const [sendingReset, setSendingReset] = useState(false)
   const [invalidField, setInvalidField] = useState<'name' | 'email' | 'password' | null>(null)
   const [shakeParity, setShakeParity] = useState(0)
-  const [sheenActive, setSheenActive] = useState(false)
   const [googleSheetOpen, setGoogleSheetOpen] = useState(false)
   const [gisStatus, setGisStatus] = useState<'loading' | 'ready' | 'fallback'>('loading')
   const gisSlotRef = useRef<HTMLDivElement | null>(null)
@@ -129,12 +133,6 @@ export function LoginPage() {
       document.body.classList.remove('login-screen-lock')
     }
   }, [])
-
-  useEffect(() => {
-    if (!sheenActive) return
-    const timer = window.setTimeout(() => setSheenActive(false), 580)
-    return () => window.clearTimeout(timer)
-  }, [sheenActive])
 
   useEffect(() => {
     if (!googleSheetOpen) return
@@ -156,6 +154,8 @@ export function LoginPage() {
         gid.initialize({
           client_id: GOOGLE_WEB_CLIENT_ID,
           use_fedcm_for_prompt: true,
+          use_fedcm_for_button: true,
+          button_auto_select: false,
           itp_support: true,
           callback: (res) => {
             if (res?.credential) {
@@ -203,14 +203,33 @@ export function LoginPage() {
     active ? ` is-invalid ${shakeParity === 0 ? 'shake-a' : 'shake-b'}` : ''
 
   const switchMode = (nextRegister: boolean) => {
-    if (nextRegister !== isRegister) {
-      setSheenActive(false)
-      window.requestAnimationFrame(() => setSheenActive(true))
-    }
     setIsRegister(nextRegister)
     setLocalError(null)
+    setResetNotice(null)
     setInvalidField(null)
     clearAuthError()
+  }
+
+  const handleForgotPassword = async () => {
+    if (!isOnline || isSigningIn || sendingReset || !sendResetPassword) return
+    setLocalError(null)
+    setResetNotice(null)
+    clearAuthError()
+    if (!loginEmail.trim()) {
+      flagInvalid('email', 'Masukkan email Anda terlebih dahulu untuk reset kata sandi.')
+      return
+    }
+    setSendingReset(true)
+    try {
+      await sendResetPassword(loginEmail)
+      setResetNotice('Jika email terdaftar, tautan reset kata sandi telah dikirim.')
+    } catch (err) {
+      setLocalError(
+        err instanceof Error ? err.message : 'Gagal mengirim email reset kata sandi.',
+      )
+    } finally {
+      setSendingReset(false)
+    }
   }
 
   const handleEmailSignIn = async (e: FormEvent) => {
@@ -291,50 +310,35 @@ export function LoginPage() {
         aria-label="Autentikasi Dompetku"
       >
         <div className="liquid-top-rim" aria-hidden="true" />
-        <div className="mob-rim-pulse" aria-hidden="true" />
 
-        {/* Mobile Top Liquid Curtain Banner (Varian 1A, strictly hidden on tablet/desktop >=640px) */}
-        <div className="mob-curtain-banner">
-          <div className="mob-curtain-orb" aria-hidden="true" />
-          <div
-            className={`mob-curtain-sheen${sheenActive ? ' is-flashing' : ''}`}
-            aria-hidden="true"
-          />
-          <div className="mob-curtain-track">
-            <div className="mob-curtain-slide" aria-hidden={isRegister}>
-              <div className="mob-curtain-copy">
-                <h2>Baru di Sini?</h2>
-                <p>Daftar untuk atur dompet &amp; anggaran Anda.</p>
-              </div>
-              <button
-                type="button"
-                className="mob-curtain-ghost"
-                tabIndex={isRegister ? -1 : 0}
-                onClick={() => switchMode(true)}
-              >
-                <span>Daftar</span>
-                <ArrowRight size={14} aria-hidden="true" />
-              </button>
-            </div>
-            <div className="mob-curtain-slide" aria-hidden={!isRegister}>
-              <div className="mob-curtain-copy">
-                <h2>Sudah Punya Akun?</h2>
-                <p>Masuk lagi ke catatan saldo Anda.</p>
-              </div>
-              <button
-                type="button"
-                className="mob-curtain-ghost"
-                tabIndex={isRegister ? 0 : -1}
-                onClick={() => switchMode(false)}
-              >
-                <ArrowLeft size={14} aria-hidden="true" />
-                <span>Masuk</span>
-              </button>
-            </div>
-          </div>
+        <div className="mob-dome-curtain" aria-hidden="true" />
+
+        <div className="mob-t-panel mob-t-top" aria-hidden={isRegister}>
+          <h2>Halo, Selamat Datang</h2>
+          <p>Belum punya akun Dompetku?</p>
+          <button
+            type="button"
+            className="mob-t-outline-btn"
+            tabIndex={isRegister ? -1 : 0}
+            onClick={() => switchMode(true)}
+          >
+            Daftar
+          </button>
         </div>
 
-        {/* Wrapper acts as display:contents on desktop/tablet, frosted form body on HP */}
+        <div className="mob-t-panel mob-t-bottom" aria-hidden={!isRegister}>
+          <h2>Selamat Datang Kembali!</h2>
+          <p>Sudah punya akun Dompetku?</p>
+          <button
+            type="button"
+            className="mob-t-outline-btn"
+            tabIndex={isRegister ? 0 : -1}
+            onClick={() => switchMode(false)}
+          >
+            Masuk
+          </button>
+        </div>
+
         <div className="liquid-sheet-wrap">
           {/* Sign In Panel */}
           <section
@@ -425,6 +429,22 @@ export function LoginPage() {
                 </div>
               )}
 
+              {!isRegister && resetNotice && (
+                <div
+                  role="status"
+                  style={{
+                    fontSize: 12.5,
+                    color: 'var(--brand)',
+                    background: 'var(--transfer-bg)',
+                    padding: '8px 10px',
+                    borderRadius: 10,
+                    fontWeight: 500,
+                  }}
+                >
+                  {resetNotice}
+                </div>
+              )}
+
               <button
                 type="submit"
                 className="liquid-btn-primary"
@@ -433,6 +453,19 @@ export function LoginPage() {
               >
                 {isSigningIn ? 'Memproses...' : 'Masuk'}
               </button>
+
+              <div style={{ textAlign: 'right', marginTop: -2 }}>
+                <button
+                  type="button"
+                  className="liquid-foot-link"
+                  style={{ fontSize: 12 }}
+                  disabled={isSigningIn || sendingReset || !isOnline}
+                  tabIndex={isRegister ? -1 : 0}
+                  onClick={() => void handleForgotPassword()}
+                >
+                  {sendingReset ? 'Mengirim...' : 'Lupa kata sandi?'}
+                </button>
+              </div>
             </form>
 
             <div className="liquid-or">ATAU</div>
@@ -683,18 +716,35 @@ export function LoginPage() {
               )}
             </div>
 
-            <button
-              type="button"
-              className="liquid-btn-google google-sheet-fallback-btn"
-              disabled={isSigningIn || !isOnline}
-              onClick={() => {
-                setGoogleSheetOpen(false)
-                void signIn()
-              }}
-            >
-              <GoogleGlyph />
-              <span>Lanjutkan lewat Akun Google</span>
-            </button>
+            {gisStatus === 'fallback' ? (
+              <button
+                type="button"
+                className="liquid-btn-google google-sheet-fallback-btn"
+                disabled={isSigningIn || !isOnline}
+                onClick={() => {
+                  setGoogleSheetOpen(false)
+                  void signIn()
+                }}
+              >
+                <GoogleGlyph />
+                <span>Lanjutkan lewat Akun Google</span>
+              </button>
+            ) : (
+              <div className="google-sheet-alt-row">
+                <span>Akun belum terdaftar di browser ini?</span>
+                <button
+                  type="button"
+                  className="liquid-foot-link google-sheet-alt-btn"
+                  disabled={isSigningIn || !isOnline}
+                  onClick={() => {
+                    setGoogleSheetOpen(false)
+                    void signIn()
+                  }}
+                >
+                  Masuk lewat Akun Google
+                </button>
+              </div>
+            )}
           </div>
         </div>
       )}

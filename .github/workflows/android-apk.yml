@@ -19,15 +19,18 @@ concurrency:
   group: android-apk-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
   test:
-    name: Typecheck & Unit Tests
+    name: Typecheck, Build, Audit & Unit Tests
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '24'
           cache: 'npm'
@@ -35,10 +38,16 @@ jobs:
       - name: Install dependencies
         run: npm ci --prefer-offline --no-audit --no-fund
 
-      - name: Typecheck & Vitest unit tests
+      - name: Typecheck, Vitest unit tests & production build
         run: |
           npm run typecheck
           npm test
+          npm run build
+
+      - name: Audit production dependencies
+        run: |
+          npm audit --omit=dev --audit-level=critical
+          npm audit --omit=dev --audit-level=high || echo "::warning::High-severity transitive advisories detected in production tree; review npm audit output."
 
   build-debug:
     name: Build Debug APK
@@ -47,9 +56,9 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '24'
           cache: 'npm'
@@ -59,12 +68,12 @@ jobs:
           npm ci --prefer-offline --no-audit --no-fund
           npm run cap:sync
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
         with:
           distribution: 'temurin'
           java-version: '21'
 
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@417ae3ccd767c252f5661f1ace9f835f96741894 # v4.3.1
 
       - name: Run Android unit tests & build Debug APK
         working-directory: android
@@ -73,7 +82,7 @@ jobs:
           ./gradlew testDebugUnitTest assembleDebug --build-cache --parallel
 
       - name: Upload Debug APK
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: dompetku-debug-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
@@ -87,9 +96,9 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '24'
           cache: 'npm'
@@ -99,14 +108,14 @@ jobs:
           npm ci --prefer-offline --no-audit --no-fund
           npm run cap:sync
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
         with:
           distribution: 'temurin'
           java-version: '21'
 
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@417ae3ccd767c252f5661f1ace9f835f96741894 # v4.3.1
 
-      - name: Configure release signing (when secrets are set)
+      - name: Configure release signing (required for release APK)
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
@@ -119,17 +128,18 @@ jobs:
               "$ANDROID_STORE_PASSWORD" "$ANDROID_KEY_PASSWORD" "$ANDROID_KEY_ALIAS" > android/key.properties
             echo "Release keystore configured."
           else
-            echo "Release signing secrets not configured; falling back to debug signing in build.gradle."
+            echo "::error::Release signing secrets (ANDROID_KEYSTORE_*) are required for release builds."
+            exit 1
           fi
 
-      - name: Build R8 Release APK
+      - name: Run Android unit tests & build R8 Release APK
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew assembleRelease --build-cache --parallel
+          ./gradlew testDebugUnitTest assembleRelease --build-cache --parallel
 
       - name: Upload R8 Release APK
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: dompetku-release-apk
           path: android/app/build/outputs/apk/release/app-release.apk
@@ -137,7 +147,7 @@ jobs:
           if-no-files-found: error
 
       - name: Upload R8 Mapping File
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: dompetku-r8-mapping
           path: android/app/build/outputs/mapping/release/mapping.txt

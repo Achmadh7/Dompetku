@@ -1,0 +1,134 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import { beforeEach, describe, expect, it } from 'vitest'
+import { getSafeBoundaryErrorMessage } from '../components/ErrorBoundary'
+import {
+  disableAppPinLock,
+  enableAppPinLock,
+  getAppLockConfig,
+  getPinLockoutRemainingMs,
+  isAppLockEnabled,
+  verifyAppPin,
+} from '../services/appSecurityService'
+import { DompetkuError } from '../types/dompetku'
+
+const ROOT = path.resolve(__dirname, '../..')
+
+describe('Security Hardening Verification (Phase 1)', () => {
+  beforeEach(() => {
+    localStorage.clear()
+  })
+
+  it('sanitizes raw ErrorBoundary error messages in production mode', () => {
+    const err = new Error('Firestore internal index mismatch at /users/secret-uid')
+    expect(getSafeBoundaryErrorMessage(err, true)).toBe(
+      'Terjadi kesalahan tak terduga. Silakan muat ulang aplikasi.',
+    )
+    expect(getSafeBoundaryErrorMessage(err, false)).toContain('secret-uid')
+  })
+
+  it('hashes PIN with random salt, never stores plaintext PIN, and verifies accurately', async () => {
+    await expect(enableAppPinLock('12')).rejects.toThrow(DompetkuError)
+    await expect(enableAppPinLock('abcd')).rejects.toThrow(DompetkuError)
+
+    await enableAppPinLock('2580', 45)
+    expect(isAppLockEnabled()).toBe(true)
+
+    const storedRaw = localStorage.getItem('dompetku.appLock.v1') ?? ''
+    expect(storedRaw).not.toContain('2580')
+    expect(getAppLockConfig()?.lockAfterSeconds).toBe(45)
+
+    await expect(verifyAppPin('2580')).resolves.toBe(true)
+    await expect(verifyAppPin('0000')).resolves.toBe(false)
+
+    // Brute-force lockout after 5 consecutive failures
+    const t0 = 1_700_000_000_000
+    for (let i = 0; i < 4; i++) {
+      await expect(verifyAppPin('9999', t0)).resolves.toBe(false)
+    }
+    expect(getPinLockoutRemainingMs(t0)).toBeGreaterThanOrEqual(30_000)
+    await expect(verifyAppPin('2580', t0 + 5_000)).rejects.toThrow(DompetkuError)
+    // Unlocks again once cooldown expires
+    await expect(verifyAppPin('2580', t0 + 31_000)).resolves.toBe(true)
+    expect(getPinLockoutRemainingMs(t0 + 31_000)).toBe(0)
+
+    disableAppPinLock()
+    expect(isAppLockEnabled()).toBe(false)
+  })
+
+  it('enforces strict Firestore rules with hasOnly, finite range bounds, and referential checks', () => {
+    const rules = fs.readFileSync(path.join(ROOT, 'firestore.rules'), 'utf8')
+    expect(rules).toContain('keys().hasOnly(')
+    expect(rules).toContain('isFiniteNumberInRange(')
+    expect(rules).toContain('isValidHexColor(')
+    expect(rules).toContain('isValidOptionalNote(')
+    expect(rules).toContain('walletExists(')
+    expect(rules).toContain('categoryMatchesType(')
+    expect(rules).toContain('isUserResettingOrDeleting(')
+    expect(rules).toContain('match /monthly_aggregates/{periodKey}')
+    expect(rules).toContain('match /recurring_rules/{ruleId}')
+    expect(rules).toContain('match /debts/{debtId}')
+    expect(rules).toContain('match /goals/{goalId}')
+  })
+
+  it('configures HTTP security headers in firebase.json and composite indexes in firestore.indexes.json', () => {
+    const fb = JSON.parse(fs.readFileSync(path.join(ROOT, 'firebase.json'), 'utf8'))
+    const wildcardHeaders = fb.hosting.headers.find((h: { source: string }) => h.source === '**')
+    const headerKeys = wildcardHeaders.headers.map((h: { key: string }) => h.key)
+    expect(headerKeys).toContain('Content-Security-Policy')
+    expect(headerKeys).toContain('Cross-Origin-Opener-Policy')
+    expect(headerKeys).toContain('X-Content-Type-Options')
+    expect(headerKeys).toContain('X-Frame-Options')
+    expect(headerKeys).toContain('Referrer-Policy')
+    expect(headerKeys).toContain('Permissions-Policy')
+    expect(headerKeys).toContain('Strict-Transport-Security')
+
+    const indexes = JSON.parse(fs.readFileSync(path.join(ROOT, 'firestore.indexes.json'), 'utf8'))
+    expect(indexes.indexes.length).toBeGreaterThanOrEqual(5)
+  })
+
+  it('hardens Android APK manifest, MainActivity, Gradle release signing, and WebView configs', () => {
+    const manifest = fs.readFileSync(
+      path.join(ROOT, 'android/app/src/main/AndroidManifest.xml'),
+      'utf8',
+    )
+    expect(manifest).toContain('android:allowBackup="false"')
+    expect(manifest).toContain('android:fullBackupContent="@xml/backup_rules"')
+    expect(manifest).toContain('android:dataExtractionRules="@xml/data_extraction_rules"')
+    expect(manifest).toContain('android:networkSecurityConfig="@xml/network_security_config"')
+    expect(manifest).toContain('android.intent.action.SEND')
+
+    const mainActivity = fs.readFileSync(
+      path.join(ROOT, 'android/app/src/main/java/id/dompetku/dompetku/MainActivity.java'),
+      'utf8',
+    )
+    expect(mainActivity).toContain('FLAG_SECURE')
+    expect(mainActivity).toContain('setFilterTouchesWhenObscured(true)')
+    expect(mainActivity).toContain('setWebContentsDebuggingEnabled(BuildConfig.DEBUG)')
+    expect(mainActivity).toContain('JSONObject.quote')
+
+    const buildGradle = fs.readFileSync(path.join(ROOT, 'android/app/build.gradle'), 'utf8')
+    expect(buildGradle).not.toContain(': signingConfigs.debug')
+
+    const capConfig = fs.readFileSync(path.join(ROOT, 'capacitor.config.ts'), 'utf8')
+    expect(capConfig).toContain('allowNavigation')
+    expect(capConfig).toContain('webContentsDebuggingEnabled: false')
+    expect(capConfig).toContain('allowMixedContent: false')
+
+    const filePaths = fs.readFileSync(
+      path.join(ROOT, 'android/app/src/main/res/xml/file_paths.xml'),
+      'utf8',
+    )
+    expect(filePaths).not.toContain('external-path')
+
+    const netSec = fs.readFileSync(
+      path.join(ROOT, 'android/app/src/main/res/xml/network_security_config.xml'),
+      'utf8',
+    )
+    expect(netSec).toContain('cleartextTrafficPermitted="false"')
+
+    const sw = fs.readFileSync(path.join(ROOT, 'public/sw.js'), 'utf8')
+    expect(sw).toContain('googleapis.com')
+    expect(sw).toContain('firebaseio.com')
+  })
+})

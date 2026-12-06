@@ -5,6 +5,15 @@ interface ErrorBoundaryState {
   message: string
 }
 
+const GENERIC_PROD_ERROR = 'Terjadi kesalahan tak terduga. Silakan muat ulang aplikasi.'
+
+export function getSafeBoundaryErrorMessage(error: Error, isProd = import.meta.env.PROD): string {
+  if (isProd) {
+    return GENERIC_PROD_ERROR
+  }
+  return error.message || GENERIC_PROD_ERROR
+}
+
 export class ErrorBoundary extends Component<{ children: ReactNode }, ErrorBoundaryState> {
   state: ErrorBoundaryState = {
     hasError: false,
@@ -14,12 +23,14 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, ErrorBound
   static getDerivedStateFromError(error: Error): ErrorBoundaryState {
     return {
       hasError: true,
-      message: error.message || 'Terjadi kesalahan tak terduga.',
+      message: getSafeBoundaryErrorMessage(error),
     }
   }
 
   componentDidCatch(error: Error, info: ErrorInfo): void {
-    console.error('ErrorBoundary caught:', error, info)
+    if (!import.meta.env.PROD) {
+      console.error('ErrorBoundary caught:', error, info)
+    }
   }
 
   render(): ReactNode {

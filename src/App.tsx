@@ -1,10 +1,12 @@
-import { lazy, Suspense } from 'react'
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
+import { lazy, Suspense, useEffect } from 'react'
+import { BrowserRouter, Navigate, Route, Routes, useNavigate, useSearchParams } from 'react-router-dom'
+import { AppLockGate } from './components/AppLockGate'
 import { AppShell } from './components/AppShell'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { StateLoadingCard } from './components/StateViews'
 import { AuthProvider, useAuth } from './hooks/useAuth'
-import { DompetkuProvider } from './hooks/useDompetkuData'
+import { DompetkuProvider, useDompetku } from './hooks/useDompetkuData'
+import { parseBankNotificationText } from './lib/mutationParser'
 import { LoginPage } from './pages/LoginPage'
 
 const DashboardPage = lazy(() =>
@@ -44,6 +46,31 @@ function FullScreenLoading() {
   )
 }
 
+function ShareTargetHandler() {
+  const [searchParams] = useSearchParams()
+  const navigate = useNavigate()
+  const { openCreateTransaction } = useDompetku()
+
+  useEffect(() => {
+    const raw = [searchParams.get('title'), searchParams.get('text'), searchParams.get('url')]
+      .filter(Boolean)
+      .join(' ')
+      .trim()
+
+    if (raw) {
+      const parsed = parseBankNotificationText(raw)
+      if (parsed) {
+        openCreateTransaction(parsed.draft.type, parsed.draft)
+      } else {
+        openCreateTransaction('expense', { note: raw.slice(0, 140) })
+      }
+    }
+    navigate('/beranda', { replace: true })
+  }, [searchParams, openCreateTransaction, navigate])
+
+  return <FullScreenLoading />
+}
+
 function AppRoutes() {
   const { user, initializing } = useAuth()
 
@@ -61,13 +88,24 @@ function AppRoutes() {
               element={user ? <Navigate to="/beranda" replace /> : <LoginPage />}
             />
 
-            <Route element={user ? <AppShell /> : <Navigate to="/login" replace />}>
+            <Route
+              element={
+                user ? (
+                  <AppLockGate>
+                    <AppShell />
+                  </AppLockGate>
+                ) : (
+                  <Navigate to="/login" replace />
+                )
+              }
+            >
               <Route path="/beranda" element={<DashboardPage />} />
               <Route path="/analitik" element={<AnalyticsPage />} />
               <Route path="/anggaran" element={<BudgetsPage />} />
               <Route path="/dompet" element={<WalletsPage />} />
               <Route path="/pengaturan" element={<SettingsPage />} />
               <Route path="/pengaturan/kategori" element={<CategoriesPage />} />
+              <Route path="/share-target" element={<ShareTargetHandler />} />
             </Route>
 
             <Route
