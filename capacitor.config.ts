@@ -19,6 +19,9 @@ const config: CapacitorConfig = {
     webContentsDebuggingEnabled: false,
   },
   plugins: {
+    LocalNotifications: {
+      iconColor: '#0F766E',
+    },
     SocialLogin: {
       providers: {
         google: true,

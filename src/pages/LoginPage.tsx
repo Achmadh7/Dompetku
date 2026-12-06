@@ -6,6 +6,7 @@ import { OfflineBanner } from '../components/StateViews'
 import { useAuth } from '../hooks/useAuth'
 import { useOnlineStatus } from '../hooks/useOnlineStatus'
 import { GOOGLE_WEB_CLIENT_ID } from '../lib/firebase'
+import { showToast } from '../services/toastService'
 
 interface GoogleAccountsIdApi {
   initialize: (cfg: {
@@ -223,6 +224,11 @@ export function LoginPage() {
     try {
       await sendResetPassword(loginEmail)
       setResetNotice('Jika email terdaftar, tautan reset kata sandi telah dikirim.')
+      showToast({
+        tone: 'success',
+        title: 'Tautan reset sandi dikirim',
+        description: 'Jika email terdaftar, periksa kotak masuk atau folder spam Anda.',
+      })
     } catch (err) {
       setLocalError(
         err instanceof Error ? err.message : 'Gagal mengirim email reset kata sandi.',

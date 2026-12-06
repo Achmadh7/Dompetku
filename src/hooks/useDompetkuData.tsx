@@ -4,19 +4,26 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react'
 import { auth } from '../lib/firebase'
 import { getCurrentMonthPeriod } from '../lib/formatters'
-import { parseBankNotificationText } from '../lib/mutationParser'
 import { clearStoreCache } from '../services/dataStore'
+import { fetchBills } from '../services/billService'
+import { fetchInstallments } from '../services/installmentService'
 import { listOutboxEntries, subscribeOutbox } from '../services/outboxService'
-import { materializeDueRecurringTransactions } from '../services/recurringService'
+import {
+  computeUpcomingReminders,
+  dispatchLocalNotificationIfPermitted,
+  getReminderPreferences,
+  syncDeviceReminderNotifications,
+} from '../services/reminderService'
+import { showToast } from '../services/toastService'
 import { syncPendingOutboxTransactions } from '../services/transactionService'
 import type {
   MonthPeriod,
-  TransactionDraft,
   TransactionItem,
   TransactionType,
 } from '../types/dompetku'
@@ -25,7 +32,6 @@ interface TransactionModalState {
   open: boolean
   existing?: TransactionItem
   initialType?: TransactionType
-  initialDraft?: TransactionDraft
 }
 
 interface DompetkuContextValue {
@@ -35,13 +41,9 @@ interface DompetkuContextValue {
   triggerRefresh: () => void
   pendingOutboxCount: number
   txModal: TransactionModalState
-  openCreateTransaction: (initialType?: TransactionType, initialDraft?: TransactionDraft) => void
+  openCreateTransaction: (initialType?: TransactionType) => void
   openEditTransaction: (item: TransactionItem) => void
   closeTransactionModal: () => void
-}
-
-interface SharedTextWindow extends Window {
-  __DOMPETKU_PENDING_SHARED_TEXT__?: string | null
 }
 
 const DompetkuContext = createContext<DompetkuContextValue | undefined>(undefined)
@@ -51,22 +53,19 @@ export function DompetkuProvider({ children }: { children: ReactNode }) {
   const [refreshNonce, setRefreshNonce] = useState(0)
   const [pendingOutboxCount, setPendingOutboxCount] = useState(0)
   const [txModal, setTxModal] = useState<TransactionModalState>({ open: false })
+  const checkedRemindersRef = useRef(false)
 
   const triggerRefresh = useCallback(() => {
     clearStoreCache()
     setRefreshNonce((n) => n + 1)
   }, [])
 
-  const openCreateTransaction = useCallback(
-    (initialType?: TransactionType, initialDraft?: TransactionDraft) => {
-      setTxModal({
-        open: true,
-        initialType: initialDraft?.type ?? initialType,
-        initialDraft,
-      })
-    },
-    [],
-  )
+  const openCreateTransaction = useCallback((initialType?: TransactionType) => {
+    setTxModal({
+      open: true,
+      initialType,
+    })
+  }, [])
 
   const openEditTransaction = useCallback((item: TransactionItem) => {
     setTxModal({ open: true, existing: item })
@@ -99,7 +98,17 @@ export function DompetkuProvider({ children }: { children: ReactNode }) {
       if (typeof navigator !== 'undefined' && navigator.onLine === false) return
       void syncPendingOutboxTransactions()
         .then((res) => {
-          if (active && (res.flushed > 0 || forceRevalidate)) {
+          if (!active) return
+          if (res.flushed > 0) {
+            showToast({
+              id: 'outbox-sync',
+              tone: 'success',
+              title: `${res.flushed} transaksi offline tersinkron`,
+              description: 'Antrean lokal berhasil dikirim ke akun Anda.',
+              action: { label: 'Lihat', to: '/beranda' },
+            })
+          }
+          if (res.flushed > 0 || forceRevalidate) {
             triggerRefresh()
           }
         })
@@ -132,15 +141,39 @@ export function DompetkuProvider({ children }: { children: ReactNode }) {
     document.addEventListener('resume', handleNativeResume)
     flushAndRevalidate(false)
 
-    // Materialize any due recurring rules idempotently in background
+    // Check upcoming H-1 monthly bill & installment reminders in background
     if (typeof navigator === 'undefined' || navigator.onLine !== false) {
-      void materializeDueRecurringTransactions()
-        .then((res) => {
-          if (active && res.createdCount > 0) {
-            triggerRefresh()
-          }
-        })
-        .catch(() => undefined)
+      if (!checkedRemindersRef.current && getReminderPreferences().dueDebtAlertEnabled) {
+        checkedRemindersRef.current = true
+        void Promise.all([
+          fetchBills().catch(() => []),
+          fetchInstallments().catch(() => []),
+        ])
+          .then(([bills, installments]) => {
+            if (!active) return
+            void syncDeviceReminderNotifications({ bills, installments })
+            const alerts = computeUpcomingReminders({ bills, installments })
+            if (alerts.length === 0) return
+            const first = alerts[0]
+            const isBillAlert = first.id.startsWith('bill_')
+            showToast({
+              id: 'due-reminder-h1',
+              tone: 'warning',
+              title: first.title,
+              description:
+                alerts.length > 1
+                  ? `${first.detail} (+${alerts.length - 1} lainnya)`
+                  : first.detail,
+              durationMs: 6000,
+              action: {
+                label: isBillAlert ? 'Tagihan' : 'Cicilan',
+                to: isBillAlert ? '/dompet?tab=tagihan' : '/dompet?tab=cicilan',
+              },
+            })
+            void dispatchLocalNotificationIfPermitted(first.title, first.detail)
+          })
+          .catch(() => undefined)
+      }
     }
 
     return () => {
@@ -150,37 +183,7 @@ export function DompetkuProvider({ children }: { children: ReactNode }) {
       document.removeEventListener('visibilitychange', handleVisibility)
       document.removeEventListener('resume', handleNativeResume)
     }
-  }, [triggerRefresh])
-
-  // Receive shared bank/e-wallet notification text from Android ACTION_SEND intent.
-  // Only consume once authenticated so guest /login mount does not swallow & discard pending shared text.
-  useEffect(() => {
-    if (!auth.currentUser) return
-
-    const handleSharedText = (rawText: string) => {
-      const parsed = parseBankNotificationText(rawText)
-      if (!parsed) return
-      openCreateTransaction(parsed.draft.type, parsed.draft)
-    }
-
-    const win = window as SharedTextWindow
-    if (win.__DOMPETKU_PENDING_SHARED_TEXT__) {
-      const pending = win.__DOMPETKU_PENDING_SHARED_TEXT__
-      win.__DOMPETKU_PENDING_SHARED_TEXT__ = null
-      handleSharedText(pending)
-    }
-
-    const onSharedEvent = (e: Event) => {
-      const detail = (e as CustomEvent<{ text?: string }>).detail
-      if (detail?.text) {
-        win.__DOMPETKU_PENDING_SHARED_TEXT__ = null
-        handleSharedText(detail.text)
-      }
-    }
-
-    window.addEventListener('dompetku:shared-text', onSharedEvent)
-    return () => window.removeEventListener('dompetku:shared-text', onSharedEvent)
-  }, [openCreateTransaction])
+  }, [triggerRefresh, openCreateTransaction])
 
   const value = useMemo(
     () => ({

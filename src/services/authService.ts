@@ -25,7 +25,9 @@ import { clearStoreCache } from './dataStore'
 import { mapFirebaseError, userDocRef, withTimeout } from './firestoreHelpers'
 import { clearKnownAggregatePeriods } from './monthlyAggregateService'
 import { clearOutboxForUser } from './outboxService'
+import { cancelAllScheduledReminders } from './reminderService'
 import { clearSeedCache, ensureUserSeeded, purgeAllUserSubcollections } from './seeder'
+import { clearToasts } from './toastService'
 
 function getOptionalExport<T>(mod: object, key: string): T | undefined {
   try {
@@ -391,6 +393,7 @@ export async function signOutUser(): Promise<void> {
     clearStoreCache()
     clearKnownAggregatePeriods()
     resetActiveUserTimezone()
+    clearToasts()
 
     if (Capacitor.isNativePlatform()) {
       await ensureNativeSocialLogin()
@@ -400,6 +403,7 @@ export async function signOutUser(): Promise<void> {
 
     await firebaseSignOut(auth)
     await clearOutboxForUser(currentUid).catch(() => undefined)
+    await cancelAllScheduledReminders().catch(() => undefined)
 
     const wipePersistence = getOptionalExport<typeof firebaseLib.wipeFirestoreLocalPersistence>(
       firebaseLib,
@@ -434,8 +438,10 @@ export async function deleteAccountPermanently(password?: string): Promise<void>
     clearStoreCache()
     clearKnownAggregatePeriods()
     resetActiveUserTimezone()
+    clearToasts()
 
     await firebaseAuth.deleteUser(user)
+    await cancelAllScheduledReminders().catch(() => undefined)
 
     const wipePersistence = getOptionalExport<typeof firebaseLib.wipeFirestoreLocalPersistence>(
       firebaseLib,

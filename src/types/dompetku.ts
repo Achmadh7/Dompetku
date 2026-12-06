@@ -1,9 +1,6 @@
 export type WalletType = 'cash' | 'bank' | 'ewallet' | 'savings' | 'other'
 export type CategoryType = 'expense' | 'income'
 export type TransactionType = 'expense' | 'income' | 'transfer'
-export type RecurringFrequency = 'daily' | 'weekly' | 'monthly' | 'yearly'
-export type DebtType = 'payable' | 'receivable'
-export type DebtStatus = 'open' | 'partial' | 'settled'
 export type GoalStatus = 'active' | 'completed' | 'archived'
 
 export interface AppUserProfile {
@@ -117,18 +114,6 @@ export interface SplitTransactionInput {
   allocations: SplitAllocationInput[]
 }
 
-export interface TransactionDraft {
-  type?: TransactionType
-  amount?: number
-  note?: string
-  transactionDate?: Date
-  walletHint?: string | null
-  categoryId?: string | null
-  walletId?: string | null
-  destinationWalletId?: string | null
-  feeAmount?: number | null
-}
-
 export interface MonthlySummary {
   year: number
   month: number
@@ -236,85 +221,65 @@ export interface MonthlyBudgetOverview {
   projectedTotalMonthEndSpend?: number
 }
 
-export interface RecurringRule {
+export interface BillItem {
   id: string
   userId: string
   title: string
-  type: TransactionType
-  walletId: string
-  destinationWalletId: string | null
-  categoryId: string | null
   amount: number
-  note: string | null
-  frequency: RecurringFrequency
-  interval: number
-  nextRunDate: Date
-  endDate: Date | null
+  dueDay: number
+  walletId: string
+  categoryId: string
+  nextDueDate: Date
+  lastPaidAt: Date | null
+  lastPaidPeriod: string | null
   isActive: boolean
+  note: string | null
   createdAt: Date | null
   updatedAt: Date | null
 }
 
-export interface RecurringRuleInput {
+export interface BillInput {
   title: string
-  type: TransactionType
-  walletId: string
-  destinationWalletId: string | null
-  categoryId: string | null
   amount: number
-  note: string | null
-  frequency: RecurringFrequency
-  interval: number
-  nextRunDate: Date
-  endDate?: Date | null
+  dueDay: number
+  walletId: string
+  categoryId: string
+  paidThisMonth?: boolean
   isActive?: boolean
+  note?: string | null
 }
 
-export interface TransactionTemplate {
+export type InstallmentFrequency = 'weekly' | 'monthly'
+export type InstallmentStatus = 'active' | 'completed'
+
+export interface InstallmentItem {
   id: string
   userId: string
-  name: string
-  type: TransactionType
-  walletId: string
-  destinationWalletId: string | null
-  categoryId: string | null
-  amount: number
-  note: string | null
-  createdAt: Date | null
-  updatedAt: Date | null
-}
-
-export interface TransactionTemplateInput {
-  name: string
-  type: TransactionType
-  walletId: string
-  destinationWalletId: string | null
-  categoryId: string | null
-  amount: number
-  note: string | null
-}
-
-export interface DebtItem {
-  id: string
-  userId: string
-  type: DebtType
-  counterparty: string
-  totalAmount: number
-  paidAmount: number
+  title: string
+  installmentAmount: number
+  totalTenor: number
+  paidCount: number
+  remainingCount: number
   remainingAmount: number
-  dueDate: Date | null
-  status: DebtStatus
+  frequency: InstallmentFrequency
+  walletId: string
+  categoryId: string
+  nextDueDate: Date
+  status: InstallmentStatus
   note: string | null
   createdAt: Date | null
   updatedAt: Date | null
 }
 
-export interface DebtInput {
-  type: DebtType
-  counterparty: string
-  totalAmount: number
-  paidAmount?: number
-  dueDate?: Date | null
+export interface InstallmentInput {
+  title: string
+  installmentAmount: number
+  totalTenor: number
+  paidCount?: number
+  frequency: InstallmentFrequency
+  walletId: string
+  categoryId: string
+  nextDueDate: Date
   note?: string | null
 }
 

@@ -6,17 +6,17 @@ import {
 } from '../types/dompetku'
 import { fetchAllCategoriesRaw } from './categoryService'
 import {
+  billsColRef,
   budgetsColRef,
   categoryRulesColRef,
-  debtsColRef,
   goalsColRef,
+  installmentsColRef,
+  mapBillDoc,
   mapBudgetDoc,
   mapCategoryRuleDoc,
-  mapDebtDoc,
   mapFirebaseError,
   mapGoalDoc,
-  mapRecurringRuleDoc,
-  recurringRulesColRef,
+  mapInstallmentDoc,
   requireUserId,
   transactionsColRef,
   withTimeout,
@@ -111,8 +111,8 @@ export async function exportFullBackupJson(): Promise<string> {
       categories,
       txSnap,
       budgetSnap,
-      recurringSnap,
-      debtSnap,
+      billSnap,
+      installmentSnap,
       goalSnap,
       ruleSnap,
     ] = await Promise.all([
@@ -120,8 +120,8 @@ export async function exportFullBackupJson(): Promise<string> {
       fetchAllCategoriesRaw(userId),
       withTimeout(getDocs(query(transactionsColRef(userId), orderBy('transaction_date', 'desc')))),
       withTimeout(getDocs(budgetsColRef(userId))),
-      withTimeout(getDocs(recurringRulesColRef(userId))),
-      withTimeout(getDocs(debtsColRef(userId))),
+      withTimeout(getDocs(billsColRef(userId))),
+      withTimeout(getDocs(installmentsColRef(userId))),
       withTimeout(getDocs(goalsColRef(userId))),
       withTimeout(getDocs(categoryRulesColRef(userId))),
     ])
@@ -130,14 +130,14 @@ export async function exportFullBackupJson(): Promise<string> {
     const categoryById = new Map(categories.map((c) => [c.id, c]))
 
     const payload = {
-      schemaVersion: 2,
+      schemaVersion: 4,
       exportedAt: new Date().toISOString(),
       wallets,
       categories,
       transactions: txSnap.docs.map((d) => mapTransactionDoc(d, userId, walletById, categoryById)),
       budgets: budgetSnap.docs.map((d) => mapBudgetDoc(d, userId)),
-      recurringRules: recurringSnap.docs.map((d) => mapRecurringRuleDoc(d, userId)),
-      debts: debtSnap.docs.map((d) => mapDebtDoc(d, userId)),
+      bills: billSnap.docs.map((d) => mapBillDoc(d, userId)),
+      installments: installmentSnap.docs.map((d) => mapInstallmentDoc(d, userId)),
       goals: goalSnap.docs.map((d) => mapGoalDoc(d, userId)),
       categoryRules: ruleSnap.docs.map((d) => mapCategoryRuleDoc(d, userId)),
     }

@@ -148,7 +148,7 @@ describe('TransactionFormModal', () => {
     })
   })
 
-  it('switches to Transfer mode and clears category requirement', async () => {
+  it('omits Transfer mode and auto-switches category when selecting Pemasukan', async () => {
     render(
       <DompetkuProvider>
         <ModalHarness />
@@ -160,9 +160,9 @@ describe('TransactionFormModal', () => {
       expect(screen.getByRole('option', { name: /BCA/ })).toBeInTheDocument()
     })
 
-    fireEvent.click(screen.getByRole('button', { name: 'Transfer' }))
-    expect(screen.getByText('Dari dompet')).toBeInTheDocument()
-    expect(screen.getByText('Ke dompet')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Transfer' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Pemasukan' }))
+    expect(screen.getByRole('option', { name: 'Gaji' })).toBeInTheDocument()
 
     const amountInput = screen.getByPlaceholderText('Contoh: 150.000')
     fireEvent.change(amountInput, { target: { value: '250000' } })
@@ -172,9 +172,9 @@ describe('TransactionFormModal', () => {
       expect(mockCreateTransaction).toHaveBeenCalledWith(
         expect.objectContaining({
           walletId: 'w1',
-          destinationWalletId: 'w2',
-          categoryId: null,
-          type: 'transfer',
+          destinationWalletId: null,
+          categoryId: 'c2',
+          type: 'income',
           amount: 250000,
         }),
       )

@@ -41,8 +41,12 @@ describe('Date & Period Formatters', () => {
   })
 
   it('formats today and yesterday headers in Indonesian', () => {
-    const ref = new Date(2026, 11, 5, 14, 0)
-    expect(formatDateGroupHeader(new Date(2026, 11, 5, 9, 0), ref)).toBe('Hari ini')
-    expect(formatDateGroupHeader(new Date(2026, 11, 4, 21, 0), ref)).toBe('Kemarin')
+    const ref = new Date('2026-12-05T14:00:00+07:00')
+    expect(formatDateGroupHeader(new Date('2026-12-05T09:00:00+07:00'), ref, 'Asia/Jakarta')).toBe(
+      'Hari ini',
+    )
+    expect(formatDateGroupHeader(new Date('2026-12-04T21:00:00+07:00'), ref, 'Asia/Jakarta')).toBe(
+      'Kemarin',
+    )
   })
 })

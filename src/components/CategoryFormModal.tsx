@@ -3,6 +3,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { useOnlineStatus } from '../hooks/useOnlineStatus'
 import { CATEGORY_ICON_OPTIONS, COLOR_HEX_PALETTE, sanitizeHexColor } from '../lib/iconMap'
 import { createCategory, updateCategory } from '../services/categoryService'
+import { showToast } from '../services/toastService'
 import { DompetkuError, type Category, type CategoryType } from '../types/dompetku'
 
 interface CategoryFormModalProps {
@@ -78,6 +79,10 @@ export function CategoryFormModal({
       } else {
         await createCategory(payload)
       }
+      showToast({
+        tone: 'success',
+        title: existing ? `Kategori ${trimmedName} diperbarui` : `Kategori ${trimmedName} ditambahkan`,
+      })
       onSaved()
       onClose()
     } catch (err) {

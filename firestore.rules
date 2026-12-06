@@ -141,6 +141,8 @@ service cloud.firestore {
             'recurring_rule_id',
             'debt_id',
             'goal_id',
+            'installment_id',
+            'bill_id',
             'created_at',
             'updated_at'
           ])
@@ -158,6 +160,8 @@ service cloud.firestore {
           && (!('recurring_rule_id' in request.resource.data) || request.resource.data.recurring_rule_id == null || (request.resource.data.recurring_rule_id is string && request.resource.data.recurring_rule_id.size() <= 128))
           && (!('debt_id' in request.resource.data) || request.resource.data.debt_id == null || (request.resource.data.debt_id is string && request.resource.data.debt_id.size() <= 128))
           && (!('goal_id' in request.resource.data) || request.resource.data.goal_id == null || (request.resource.data.goal_id is string && request.resource.data.goal_id.size() <= 128))
+          && (!('installment_id' in request.resource.data) || request.resource.data.installment_id == null || (request.resource.data.installment_id is string && request.resource.data.installment_id.size() <= 128))
+          && (!('bill_id' in request.resource.data) || request.resource.data.bill_id == null || (request.resource.data.bill_id is string && request.resource.data.bill_id.size() <= 128))
           && (
             (request.resource.data.type == 'transfer'
               && walletExists(userId, request.resource.data.destination_wallet_id)
@@ -330,6 +334,74 @@ service cloud.firestore {
           && isFiniteNumberInRange(request.resource.data.paid_amount, 0, request.resource.data.total_amount)
           && (!('due_date' in request.resource.data) || request.resource.data.due_date == null || request.resource.data.due_date is timestamp)
           && request.resource.data.status in ['open', 'partial', 'settled']
+          && isValidOptionalNote(request.resource.data.note);
+      }
+
+      match /installments/{installmentId} {
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId)
+          && request.resource.data.keys().hasOnly([
+            'user_id',
+            'title',
+            'installment_amount',
+            'total_tenor',
+            'paid_count',
+            'frequency',
+            'wallet_id',
+            'category_id',
+            'next_due_date',
+            'status',
+            'note',
+            'created_at',
+            'updated_at'
+          ])
+          && request.resource.data.user_id == userId
+          && request.resource.data.title is string
+          && request.resource.data.title.size() >= 1
+          && request.resource.data.title.size() <= 80
+          && isFiniteNumberInRange(request.resource.data.installment_amount, 0.01, 1000000000000)
+          && isFiniteNumberInRange(request.resource.data.total_tenor, 1, 360)
+          && isFiniteNumberInRange(request.resource.data.paid_count, 0, request.resource.data.total_tenor)
+          && request.resource.data.frequency in ['weekly', 'monthly']
+          && walletExists(userId, request.resource.data.wallet_id)
+          && categoryMatchesType(userId, request.resource.data.category_id, 'expense')
+          && request.resource.data.next_due_date is timestamp
+          && request.resource.data.status in ['active', 'completed']
+          && isValidOptionalNote(request.resource.data.note);
+      }
+
+      match /bills/{billId} {
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId)
+          && request.resource.data.keys().hasOnly([
+            'user_id',
+            'title',
+            'amount',
+            'due_day',
+            'wallet_id',
+            'category_id',
+            'next_due_date',
+            'last_paid_at',
+            'last_paid_period',
+            'is_active',
+            'note',
+            'created_at',
+            'updated_at'
+          ])
+          && request.resource.data.user_id == userId
+          && request.resource.data.title is string
+          && request.resource.data.title.size() >= 1
+          && request.resource.data.title.size() <= 80
+          && isFiniteNumberInRange(request.resource.data.amount, 0.01, 1000000000000)
+          && request.resource.data.due_day is int
+          && request.resource.data.due_day >= 1
+          && request.resource.data.due_day <= 31
+          && walletExists(userId, request.resource.data.wallet_id)
+          && categoryMatchesType(userId, request.resource.data.category_id, 'expense')
+          && request.resource.data.next_due_date is timestamp
+          && (!('last_paid_at' in request.resource.data) || request.resource.data.last_paid_at == null || request.resource.data.last_paid_at is timestamp)
+          && (!('last_paid_period' in request.resource.data) || request.resource.data.last_paid_period == null || isValidPeriodKey(request.resource.data.last_paid_period))
+          && request.resource.data.is_active is bool
           && isValidOptionalNote(request.resource.data.note);
       }
 

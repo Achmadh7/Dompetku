@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { parseBankNotificationText } from '../lib/mutationParser'
 import { computeBudgetOverview } from '../services/budgetService'
 import { suggestCategoryForNote } from '../services/categoryRuleService'
-import { computeNetWorthMetrics, deriveDebtStatus } from '../services/debtService'
 import { computeGoalProgress } from '../services/goalService'
-import { computeUpcomingReminders } from '../services/reminderService'
-import type { BudgetRule, Category, DebtItem, RecurringRule, Wallet } from '../types/dompetku'
+import {
+  buildNativeReminderNotifications,
+  computeUpcomingReminders,
+} from '../services/reminderService'
+import type { BillItem, BudgetRule, Category, InstallmentItem } from '../types/dompetku'
 
 const CATEGORIES: Category[] = [
   {
@@ -139,71 +140,8 @@ describe('Phase 3 Per-Month Budgets, Rollover, Burn-Rate & Unbudgeted Spend', ()
   })
 })
 
-describe('Phase 3 Debts, Goals, Net Worth & Auto-Categorization', () => {
-  it('computes net worth, savings rate, debt status, and savings goal progress', () => {
-    const wallets: Wallet[] = [
-      {
-        id: 'w1',
-        userId: 'u1',
-        name: 'BCA',
-        type: 'bank',
-        initialBalance: 0,
-        currentBalance: 10_000_000,
-        colorHex: '#0F766E',
-        iconName: 'account_balance',
-        sortOrder: 0,
-        isArchived: false,
-        createdAt: null,
-        updatedAt: null,
-      },
-    ]
-    const debts: DebtItem[] = [
-      {
-        id: 'd1',
-        userId: 'u1',
-        type: 'receivable',
-        counterparty: 'Andi',
-        totalAmount: 2_000_000,
-        paidAmount: 500_000,
-        remainingAmount: 1_500_000,
-        dueDate: null,
-        status: deriveDebtStatus(2_000_000, 500_000),
-        note: null,
-        createdAt: null,
-        updatedAt: null,
-      },
-      {
-        id: 'd2',
-        userId: 'u1',
-        type: 'payable',
-        counterparty: 'Kartu Kredit',
-        totalAmount: 3_000_000,
-        paidAmount: 0,
-        remainingAmount: 3_000_000,
-        dueDate: null,
-        status: deriveDebtStatus(3_000_000, 0),
-        note: null,
-        createdAt: null,
-        updatedAt: null,
-      },
-    ]
-
-    expect(debts[0].status).toBe('partial')
-    expect(debts[1].status).toBe('open')
-    expect(deriveDebtStatus(100_000, 100_000)).toBe('settled')
-
-    const nw = computeNetWorthMetrics({
-      wallets,
-      debts,
-      monthlyIncome: 8_000_000,
-      monthlyExpense: 5_000_000,
-    })
-    expect(nw.totalAssets).toBe(10_000_000)
-    expect(nw.totalReceivables).toBe(1_500_000)
-    expect(nw.totalLiabilities).toBe(3_000_000)
-    expect(nw.netWorth).toBe(8_500_000)
-    expect(nw.savingsRatePct).toBeCloseTo(37.5)
-
+describe('Phase 3 Goals & Auto-Categorization', () => {
+  it('computes savings goal progress and suggested monthly saving', () => {
     const progress = computeGoalProgress(
       {
         targetAmount: 12_000_000,
@@ -251,99 +189,102 @@ describe('Phase 3 Debts, Goals, Net Worth & Auto-Categorization', () => {
   })
 })
 
-describe('Phase 3 Local Offline Bank/QRIS Parser & Due Reminders', () => {
-  it('parses BCA, GoPay QRIS, income credits, and transfers with admin fees completely offline', () => {
-    const qris = parseBankNotificationText(
-      'Pembayaran QRIS GoPay sebesar Rp 45.000 di Kopi Kenangan berhasil.',
-    )
-    expect(qris?.confidence).toBe('high')
-    expect(qris?.sourceHint).toBe('GoPay')
-    expect(qris?.draft.type).toBe('expense')
-    expect(qris?.draft.amount).toBe(45_000)
-    expect(qris?.draft.note).toContain('Kopi Kenangan')
-
-    const bcaIncome = parseBankNotificationText(
-      'm-BCA: Dana masuk sebesar IDR 2,500,000.00 dari PT Maju Jaya',
-    )
-    expect(bcaIncome?.draft.type).toBe('income')
-    expect(bcaIncome?.draft.amount).toBe(2_500_000)
-    expect(bcaIncome?.sourceHint).toBe('BCA')
-
-    const transferWithFee = parseBankNotificationText(
-      'Livin Mandiri: Transfer ke GoPay sebesar Rp 300.000 berhasil. Biaya admin Rp 2.500',
-    )
-    expect(transferWithFee?.draft.type).toBe('transfer')
-    expect(transferWithFee?.draft.amount).toBe(300_000)
-    expect(transferWithFee?.draft.feeAmount).toBe(2_500)
-    expect(transferWithFee?.draft.note).toBe('Mandiri · GoPay')
-
-    // Regression: word-boundary matching must not match 'di' inside 'Mandiri', and trailing '.' after ',00' must parse cleanly
-    const mandiriQris = parseBankNotificationText(
-      "Livin' by Mandiri: Pembayaran QRIS sebesar Rp 45.000,00. di Kopi Kenangan berhasil.",
-    )
-    expect(mandiriQris?.draft.type).toBe('expense')
-    expect(mandiriQris?.draft.amount).toBe(45_000)
-    expect(mandiriQris?.draft.note).toBe('Mandiri · Kopi Kenangan')
-
-    expect(parseBankNotificationText('Halo apa kabar hari ini?')).toBeNull()
-  })
-
-  it('computes H-1 due debt and recurring rule reminders while ignoring settled or distant items', () => {
+describe('Phase 3 Due Reminders', () => {
+  it('computes H-1 active bill and installment reminders while ignoring inactive, completed, or distant items', () => {
     const now = new Date('2026-12-05T10:00:00.000Z')
-    const debts: DebtItem[] = [
+    const bills: BillItem[] = [
       {
-        id: 'd-soon',
+        id: 'b-soon',
         userId: 'u1',
-        type: 'payable',
-        counterparty: 'Budi',
-        totalAmount: 500_000,
-        paidAmount: 0,
-        remainingAmount: 500_000,
-        dueDate: new Date('2026-12-06T08:00:00.000Z'), // within 24h
-        status: 'open',
+        title: 'Listrik PLN',
+        amount: 350_000,
+        dueDay: 6,
+        walletId: 'w1',
+        categoryId: 'c-bill',
+        nextDueDate: new Date('2026-12-06T08:00:00.000Z'),
+        lastPaidAt: null,
+        lastPaidPeriod: null,
+        isActive: true,
         note: null,
         createdAt: null,
         updatedAt: null,
       },
       {
-        id: 'd-far',
+        id: 'b-inactive',
         userId: 'u1',
-        type: 'payable',
-        counterparty: 'Cici',
-        totalAmount: 500_000,
-        paidAmount: 0,
-        remainingAmount: 500_000,
-        dueDate: new Date('2026-12-20T08:00:00.000Z'),
-        status: 'open',
+        title: 'Gym',
+        amount: 250_000,
+        dueDay: 6,
+        walletId: 'w1',
+        categoryId: 'c-bill',
+        nextDueDate: new Date('2026-12-06T08:00:00.000Z'),
+        lastPaidAt: null,
+        lastPaidPeriod: null,
+        isActive: false,
         note: null,
         createdAt: null,
         updatedAt: null,
       },
     ]
-    const recurring: RecurringRule[] = [
+    const installments: InstallmentItem[] = [
       {
-        id: 'r1',
+        id: 'i-soon',
         userId: 'u1',
-        title: 'IndiHome',
-        type: 'expense',
-        walletId: 'w1',
-        destinationWalletId: null,
-        categoryId: 'c-bill',
-        amount: 350_000,
-        note: null,
+        title: 'Motor',
+        installmentAmount: 1_200_000,
+        totalTenor: 12,
+        paidCount: 3,
+        remainingCount: 9,
+        remainingAmount: 10_800_000,
         frequency: 'monthly',
-        interval: 1,
-        nextRunDate: new Date('2026-12-05T18:00:00.000Z'),
-        endDate: null,
-        isActive: true,
+        walletId: 'w1',
+        categoryId: 'c-bill',
+        nextDueDate: new Date('2026-12-05T20:00:00.000Z'),
+        status: 'active',
+        note: null,
+        createdAt: null,
+        updatedAt: null,
+      },
+      {
+        id: 'i-done',
+        userId: 'u1',
+        title: 'Laptop',
+        installmentAmount: 900_000,
+        totalTenor: 6,
+        paidCount: 6,
+        remainingCount: 0,
+        remainingAmount: 0,
+        frequency: 'monthly',
+        walletId: 'w1',
+        categoryId: 'c-bill',
+        nextDueDate: new Date('2026-12-06T08:00:00.000Z'),
+        status: 'completed',
+        note: null,
         createdAt: null,
         updatedAt: null,
       },
     ]
 
-    const alerts = computeUpcomingReminders({ debts, recurringRules: recurring, now })
+    const alerts = computeUpcomingReminders({ bills, installments, now })
     expect(alerts).toHaveLength(2)
-    expect(alerts[0].id).toBe('rec_r1')
-    expect(alerts[1].id).toBe('debt_d-soon')
+    expect(alerts[0].id).toBe('inst_i-soon')
+    expect(alerts[0].title).toContain('Cicilan Motor (4/12)')
+    expect(alerts[1].id).toBe('bill_b-soon')
+    expect(alerts[1].title).toContain('Tagihan Listrik PLN (tgl 6)')
+
+    const nativeSchedules = buildNativeReminderNotifications({
+      bills,
+      installments,
+      prefs: {
+        dailyCheckinEnabled: true,
+        dailyHour: 20,
+        dueDebtAlertEnabled: true,
+      },
+      now,
+    })
+    expect(nativeSchedules.length).toBeGreaterThanOrEqual(3)
+    expect(nativeSchedules[0].id).toBe(100)
+    expect(nativeSchedules[0].schedule?.on).toEqual({ hour: 20, minute: 0 })
+    expect(nativeSchedules.every((item) => item.isExactNotification === false)).toBe(true)
   })
 })

@@ -1,7 +1,10 @@
-import { Archive, ArchiveRestore, ArrowLeftRight, Pencil, Plus } from 'lucide-react'
+import { Archive, ArchiveRestore, Pencil, Plus } from 'lucide-react'
 import { useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { AnimatedNumber } from '../components/AnimatedNumber'
 import { IconGlyph } from '../components/IconGlyph'
+import { BillsSection } from '../components/BillsSection'
+import { InstallmentsSection } from '../components/InstallmentsSection'
 import {
   StateEmptyCard,
   StateErrorCard,
@@ -14,10 +17,18 @@ import { useOnlineStatus } from '../hooks/useOnlineStatus'
 import { formatCurrency } from '../lib/formatters'
 import { sanitizeHexColor } from '../lib/iconMap'
 import { fetchWallets, setWalletArchived } from '../services/walletService'
+import { showToast } from '../services/toastService'
 import { DompetkuError, WALLET_TYPE_LABELS, type Wallet } from '../types/dompetku'
 
+type WalletsPageTab = 'wallets' | 'tagihan' | 'cicilan'
+
 export function WalletsPage() {
-  const { refreshNonce, triggerRefresh, openCreateTransaction } = useDompetku()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const rawTab = searchParams.get('tab')
+  const activeTab: WalletsPageTab =
+    rawTab === 'tagihan' || rawTab === 'cicilan' ? rawTab : 'wallets'
+
+  const { refreshNonce, triggerRefresh } = useDompetku()
   const isOnline = useOnlineStatus()
 
   const [includeArchived, setIncludeArchived] = useState(false)
@@ -36,9 +47,15 @@ export function WalletsPage() {
   const activeWallets = wallets.filter((w) => !w.isArchived)
   const totalBalance = activeWallets.reduce((sum, w) => sum + w.currentBalance, 0)
 
-  const applyArchiveToggle = async (wallet: Wallet, targetArchived: boolean) => {
+  const applyArchiveToggle = async (
+    wallet: Wallet,
+    targetArchived: boolean,
+    isUndo = false,
+  ) => {
     if (!isOnline) {
-      setActionError('Sambungkan internet untuk mengubah status dompet.')
+      const msg = 'Sambungkan internet untuk mengubah status dompet.'
+      setActionError(msg)
+      showToast({ tone: 'error', title: 'Gagal mengubah status dompet', description: msg })
       return
     }
     setBusyId(wallet.id)
@@ -47,18 +64,86 @@ export function WalletsPage() {
       await setWalletArchived(wallet.id, targetArchived)
       triggerRefresh()
       setArchiveTarget(null)
+      if (isUndo) {
+        showToast({
+          tone: 'success',
+          title: targetArchived
+            ? `Dompet ${wallet.name} diarsipkan kembali`
+            : `Dompet ${wallet.name} dipulihkan`,
+          description: targetArchived ? undefined : 'Kembali tampil di daftar dompet aktif.',
+        })
+      } else {
+        showToast({
+          tone: 'info',
+          title: targetArchived
+            ? `Dompet ${wallet.name} diarsipkan`
+            : `Dompet ${wallet.name} dipulihkan`,
+          description: targetArchived
+            ? 'Histori transaksi lama tetap aman tersimpan.'
+            : 'Kembali tampil di daftar dompet aktif.',
+          durationMs: 5500,
+          action: {
+            label: 'Urungkan',
+            onClick: () => void applyArchiveToggle(wallet, !targetArchived, true),
+          },
+        })
+      }
     } catch (err) {
-      setActionError(
-        err instanceof DompetkuError ? err.message : 'Gagal mengubah status dompet.',
-      )
+      const msg = err instanceof DompetkuError ? err.message : 'Gagal mengubah status dompet.'
+      setActionError(msg)
+      showToast({ tone: 'error', title: 'Gagal mengubah status dompet', description: msg })
     } finally {
       setBusyId(null)
     }
   }
 
+  const switchTab = (next: WalletsPageTab) => {
+    if (next === 'wallets') {
+      setSearchParams({}, { replace: true })
+    } else {
+      setSearchParams({ tab: next }, { replace: true })
+    }
+  }
+
   return (
-    <>
-      <section className="glass-card card-pad strip-bar auth-stagger-1" aria-label="Ringkasan dan kontrol dompet">
+    <div className="stack-col">
+      <div className="segmented segmented-inline auth-stagger-1" role="tablist" aria-label="Kategori pengelolaan dompet">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'wallets'}
+          className={`segmented-btn ${activeTab === 'wallets' ? 'active' : ''}`}
+          onClick={() => switchTab('wallets')}
+        >
+          Dompet
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'tagihan'}
+          className={`segmented-btn ${activeTab === 'tagihan' ? 'active' : ''}`}
+          onClick={() => switchTab('tagihan')}
+        >
+          Tagihan
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'cicilan'}
+          className={`segmented-btn ${activeTab === 'cicilan' ? 'active' : ''}`}
+          onClick={() => switchTab('cicilan')}
+        >
+          Cicilan
+        </button>
+      </div>
+
+      {activeTab === 'tagihan' ? (
+        <BillsSection />
+      ) : activeTab === 'cicilan' ? (
+        <InstallmentsSection />
+      ) : (
+        <>
+          <section className="glass-card card-pad strip-bar auth-stagger-1" aria-label="Ringkasan dan kontrol dompet">
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             <span style={{ fontSize: 12.5, color: 'var(--text-muted)', fontWeight: 500 }}>
@@ -80,20 +165,6 @@ export function WalletsPage() {
             onClick={() => setIncludeArchived((v) => !v)}
           >
             {includeArchived ? 'Menampilkan terarsip' : 'Tampilkan dompet terarsip'}
-          </button>
-          <button
-            type="button"
-            className="btn"
-            disabled={activeWallets.length < 2}
-            onClick={() => openCreateTransaction('transfer')}
-            title={
-              activeWallets.length < 2
-                ? 'Butuh minimal 2 dompet aktif untuk transfer'
-                : 'Transfer antar dompet'
-            }
-          >
-            <ArrowLeftRight size={16} aria-hidden="true" />
-            Transfer
           </button>
           <button
             type="button"
@@ -286,6 +357,8 @@ export function WalletsPage() {
           </div>
         </div>
       )}
-    </>
+        </>
+      )}
+    </div>
   )
 }

@@ -363,13 +363,17 @@ describe('DashboardPage Pin Layout', () => {
     })
 
     expect(screen.getByText('Total Saldo Semua Dompet')).toBeInTheDocument()
+    expect(screen.getByText('Tagihan & Jatuh Tempo')).toBeInTheDocument()
     expect(screen.getByText('1 Kali')).toBeInTheDocument()
     expect(screen.getByText('2 Aktif')).toBeInTheDocument()
 
     const quickActions = screen.getByRole('group', { name: 'Aksi cepat pencatatan' })
     expect(within(quickActions).getByRole('button', { name: 'Masuk' })).toBeInTheDocument()
     expect(within(quickActions).getByRole('button', { name: 'Keluar' })).toBeInTheDocument()
-    expect(within(quickActions).getByRole('button', { name: 'Transfer' })).toBeInTheDocument()
+    expect(within(quickActions).getByRole('link', { name: 'Tagihan' })).toHaveAttribute(
+      'href',
+      '/dompet?tab=tagihan',
+    )
     expect(within(quickActions).getByRole('link', { name: 'Dompet' })).toHaveAttribute(
       'href',
       '/dompet',

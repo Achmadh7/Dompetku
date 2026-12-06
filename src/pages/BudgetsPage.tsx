@@ -19,6 +19,7 @@ import {
   getBudgetHealthStatus,
 } from '../services/budgetService'
 import { fetchCategories } from '../services/categoryService'
+import { showToast } from '../services/toastService'
 import {
   DompetkuError,
   type BudgetHealthStatus,
@@ -84,19 +85,27 @@ export function BudgetsPage() {
   const handleConfirmDelete = async () => {
     if (!deleteTarget) return
     if (!isOnline) {
-      setActionError('Sambungkan internet untuk menghapus anggaran.')
+      const msg = 'Sambungkan internet untuk menghapus anggaran.'
+      setActionError(msg)
+      showToast({ tone: 'error', title: 'Gagal menghapus anggaran', description: msg })
       return
     }
+    const targetName = deleteTarget.categoryName
     setDeleting(true)
     setActionError(null)
     try {
       await deleteBudget(deleteTarget.categoryId)
       setDeleteTarget(null)
+      showToast({
+        tone: 'info',
+        title: `Anggaran ${targetName} dihapus`,
+        description: 'Riwayat transaksi lama tetap tersimpan.',
+      })
       triggerRefresh()
     } catch (err) {
-      setActionError(
-        err instanceof DompetkuError ? err.message : 'Gagal menghapus anggaran.',
-      )
+      const msg = err instanceof DompetkuError ? err.message : 'Gagal menghapus anggaran.'
+      setActionError(msg)
+      showToast({ tone: 'error', title: 'Gagal menghapus anggaran', description: msg })
     } finally {
       setDeleting(false)
     }

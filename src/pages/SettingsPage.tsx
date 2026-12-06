@@ -1,11 +1,13 @@
+import { Capacitor } from '@capacitor/core'
 import {
+  Bell,
+  CalendarClock,
   ChevronRight,
   Download,
   Lock,
   LogOut,
   ShieldAlert,
   Smartphone,
-  Sparkles,
   Tag,
   Trash2,
 } from 'lucide-react'
@@ -14,7 +16,6 @@ import { Link } from 'react-router-dom'
 import { IosInstallGuideModal } from '../components/IosInstallBanner'
 import { useAuth } from '../hooks/useAuth'
 import { useDompetku } from '../hooks/useDompetkuData'
-import { parseBankNotificationText } from '../lib/mutationParser'
 import {
   disableAppPinLock,
   enableAppPinLock,
@@ -28,14 +29,27 @@ import {
   importCsvTransactions,
   triggerBrowserDownload,
 } from '../services/exportImportService'
+import { fetchBills } from '../services/billService'
+import { fetchInstallments } from '../services/installmentService'
 import { reconcileWalletBalances } from '../services/reconciliationService'
+import {
+  dispatchLocalNotificationIfPermitted,
+  getReminderPermissionStatus,
+  getReminderPreferences,
+  requestReminderPermission,
+  saveReminderPreferences,
+  syncDeviceReminderNotifications,
+  type ReminderPermissionStatus,
+  type ReminderPreferences,
+} from '../services/reminderService'
 import { resetAllUserData } from '../services/seeder'
+import { showToast } from '../services/toastService'
 import { fetchWallets } from '../services/walletService'
 import { DompetkuError } from '../types/dompetku'
 
 export function SettingsPage() {
   const { user, signOut, deleteAccount } = useAuth()
-  const { triggerRefresh, openCreateTransaction } = useDompetku()
+  const { triggerRefresh } = useDompetku()
 
   const [guideOpen, setGuideOpen] = useState(false)
   const [confirmSignOut, setConfirmSignOut] = useState(false)
@@ -66,10 +80,17 @@ export function SettingsPage() {
   const [securityBusy, setSecurityBusy] = useState(false)
   const [securityMsg, setSecurityMsg] = useState<string | null>(null)
 
-  // Quick-Capture Local Offline Mutation Parser modal
-  const [parserModalOpen, setParserModalOpen] = useState(false)
-  const [rawMutationText, setRawMutationText] = useState('')
-  const [parserError, setParserError] = useState<string | null>(null)
+  // Reminder & Notification modal
+  const [reminderModalOpen, setReminderModalOpen] = useState(false)
+  const [reminderPrefs, setReminderPrefs] = useState<ReminderPreferences>(() =>
+    getReminderPreferences(),
+  )
+  const [notifPerm, setNotifPerm] = useState<ReminderPermissionStatus>('prompt')
+  const [reminderBusy, setReminderBusy] = useState(false)
+
+  useEffect(() => {
+    void getReminderPermissionStatus().then(setNotifPerm)
+  }, [reminderModalOpen])
 
   useEffect(() => {
     if (
@@ -77,7 +98,7 @@ export function SettingsPage() {
       !confirmReset &&
       !dataModalOpen &&
       !securityModalOpen &&
-      !parserModalOpen
+      !reminderModalOpen
     ) {
       return
     }
@@ -87,7 +108,7 @@ export function SettingsPage() {
       if (confirmReset && !resetting) setConfirmReset(false)
       if (dataModalOpen && !dataBusy) setDataModalOpen(false)
       if (securityModalOpen && !securityBusy) setSecurityModalOpen(false)
-      if (parserModalOpen) setParserModalOpen(false)
+      if (reminderModalOpen && !reminderBusy) setReminderModalOpen(false)
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
@@ -100,7 +121,8 @@ export function SettingsPage() {
     dataBusy,
     securityModalOpen,
     securityBusy,
-    parserModalOpen,
+    reminderModalOpen,
+    reminderBusy,
   ])
 
   const displayName = user?.displayName ?? 'Pengguna Dompetku'
@@ -129,7 +151,9 @@ export function SettingsPage() {
       triggerRefresh()
       setConfirmReset(false)
       setResetPassword('')
-      setResetDoneMessage('Seluruh data transaksi, dompet, dan kategori khusus telah dihapus.')
+      const doneMsg = 'Seluruh data transaksi, dompet, dan kategori khusus telah dihapus.'
+      setResetDoneMessage(doneMsg)
+      showToast({ tone: 'info', title: 'Data akun direset', description: doneMsg })
     } catch (err) {
       setError(
         err instanceof DompetkuError
@@ -149,7 +173,9 @@ export function SettingsPage() {
       const endDate = new Date(`${exportEnd}T23:59:59`)
       const { csv, count } = await exportTransactionsCsvRange({ startDate, endDate })
       triggerBrowserDownload(`dompetku-${exportStart}_sd_${exportEnd}.csv`, csv, 'text/csv;charset=utf-8')
-      setDataStatus(`Berhasil mengekspor ${count} transaksi ke CSV aman.`)
+      const msg = `Berhasil mengekspor ${count} transaksi ke CSV aman.`
+      setDataStatus(msg)
+      showToast({ tone: 'success', title: `Ekspor CSV selesai (${count} transaksi)` })
     } catch (err) {
       setDataStatus(err instanceof Error ? err.message : 'Gagal mengekspor CSV.')
     } finally {
@@ -167,7 +193,9 @@ export function SettingsPage() {
         json,
         'application/json',
       )
-      setDataStatus('Backup lengkap JSON berhasil diunduh.')
+      const msg = 'Backup lengkap JSON berhasil diunduh.'
+      setDataStatus(msg)
+      showToast({ tone: 'success', title: 'Backup JSON berhasil diunduh' })
     } catch (err) {
       setDataStatus(err instanceof Error ? err.message : 'Gagal membuat backup JSON.')
     } finally {
@@ -195,9 +223,14 @@ export function SettingsPage() {
         defaultIncomeCategoryId: defaultInc.id,
       })
       triggerRefresh()
-      setDataStatus(
-        `Impor selesai: ${res.imported} transaksi ditambahkan, ${res.skippedDuplicates} duplikat dilewati.`,
-      )
+      const msg = `Impor selesai: ${res.imported} transaksi ditambahkan, ${res.skippedDuplicates} duplikat dilewati.`
+      setDataStatus(msg)
+      showToast({
+        tone: 'success',
+        title: `Impor CSV selesai (${res.imported} transaksi)`,
+        description:
+          res.skippedDuplicates > 0 ? `${res.skippedDuplicates} entri duplikat dilewati.` : undefined,
+      })
     } catch (err) {
       setDataStatus(err instanceof Error ? err.message : 'Gagal mengimpor file CSV.')
     } finally {
@@ -212,11 +245,16 @@ export function SettingsPage() {
       const report = await reconcileWalletBalances({ applyRepair: true, rebuildAggregates: true })
       const fixedCount = report.filter((r) => Math.abs(r.discrepancy) >= 0.01).length
       triggerRefresh()
-      setDataStatus(
+      const msg =
         fixedCount > 0
           ? `Rekonsiliasi selesai: ${fixedCount} dompet disinkronkan ulang dan ringkasan bulanan diperbarui.`
-          : 'Semua saldo dompet sudah sesuai dengan histori transaksi.',
-      )
+          : 'Semua saldo dompet sudah sesuai dengan histori transaksi.'
+      setDataStatus(msg)
+      showToast({
+        tone: 'success',
+        title: fixedCount > 0 ? `${fixedCount} dompet direkonsiliasi` : 'Saldo dompet sudah sesuai',
+        description: fixedCount > 0 ? 'Ringkasan bulanan telah disinkronkan ulang.' : undefined,
+      })
     } catch (err) {
       setDataStatus(err instanceof Error ? err.message : 'Gagal melakukan rekonsiliasi saldo.')
     } finally {
@@ -232,6 +270,11 @@ export function SettingsPage() {
       setPinEnabled(true)
       setPinInput('')
       setSecurityMsg('Kunci PIN lokal berhasil diaktifkan.')
+      showToast({
+        tone: 'success',
+        title: 'Kunci PIN lokal diaktifkan',
+        description: 'Aplikasi mengunci otomatis setelah 30 detik tidak aktif.',
+      })
     } catch (err) {
       setSecurityMsg(err instanceof Error ? err.message : 'Gagal mengaktifkan PIN.')
     } finally {
@@ -243,6 +286,7 @@ export function SettingsPage() {
     disableAppPinLock()
     setPinEnabled(false)
     setSecurityMsg('Kunci PIN lokal dinonaktifkan.')
+    showToast({ tone: 'info', title: 'Kunci PIN lokal dinonaktifkan' })
   }
 
   const handleDeleteAccount = async () => {
@@ -263,16 +307,71 @@ export function SettingsPage() {
     }
   }
 
-  const handleParseMutation = () => {
-    setParserError(null)
-    const parsed = parseBankNotificationText(rawMutationText)
-    if (!parsed) {
-      setParserError('Teks tidak dikenali sebagai notifikasi nominal transaksi.')
-      return
+  const handleRequestNotifPermission = async () => {
+    setReminderBusy(true)
+    try {
+      const nextPerm = await requestReminderPermission()
+      setNotifPerm(nextPerm)
+      if (nextPerm === 'granted') {
+        const [bills, installments] = await Promise.all([
+          fetchBills().catch(() => []),
+          fetchInstallments().catch(() => []),
+        ])
+        await syncDeviceReminderNotifications({ bills, installments, prefs: reminderPrefs })
+        showToast({ tone: 'success', title: 'Izin notifikasi diaktifkan' })
+      } else if (nextPerm === 'denied') {
+        showToast({
+          tone: 'warning',
+          title: 'Izin notifikasi ditolak',
+          description: 'Aktifkan izin notifikasi di setelan browser atau perangkat.',
+        })
+      }
+    } finally {
+      setReminderBusy(false)
     }
-    setParserModalOpen(false)
-    setRawMutationText('')
-    openCreateTransaction(parsed.draft.type, parsed.draft)
+  }
+
+  const handleSaveReminderSettings = async () => {
+    setReminderBusy(true)
+    try {
+      saveReminderPreferences(reminderPrefs)
+      const [bills, installments] = await Promise.all([
+        fetchBills().catch(() => []),
+        fetchInstallments().catch(() => []),
+      ])
+      const scheduled = await syncDeviceReminderNotifications({
+        bills,
+        installments,
+        prefs: reminderPrefs,
+      })
+      setReminderModalOpen(false)
+      showToast({
+        tone: 'success',
+        title: 'Pengingat jatuh tempo diperbarui',
+        description:
+          Capacitor.isNativePlatform() && scheduled > 0
+            ? `${scheduled} notifikasi sistem dijadwalkan di perangkat.`
+            : undefined,
+      })
+    } finally {
+      setReminderBusy(false)
+    }
+  }
+
+  const handleTestReminderNotification = async () => {
+    const sent = await dispatchLocalNotificationIfPermitted(
+      'Pengingat Dompetku Aktif',
+      'Notifikasi pengingat jatuh tempo tagihan & cicilan berjalan normal.',
+    )
+    if (sent) {
+      showToast({ tone: 'success', title: 'Notifikasi uji dikirim ke perangkat' })
+    } else {
+      showToast({
+        tone: 'warning',
+        title: 'Izin notifikasi belum aktif',
+        description: 'Klik Aktifkan Izin terlebih dahulu.',
+      })
+    }
   }
 
   return (
@@ -372,22 +471,36 @@ export function SettingsPage() {
         <button
           type="button"
           className="glass-card settings-card-link"
-          onClick={() => {
-            setParserError(null)
-            setParserModalOpen(true)
-          }}
+          onClick={() => setReminderModalOpen(true)}
         >
           <div className="tx-icon" style={{ background: 'var(--transfer-bg)', color: 'var(--transfer)' }}>
-            <Sparkles size={17} aria-hidden="true" />
+            <Bell size={17} aria-hidden="true" />
           </div>
           <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontSize: 14.5, fontWeight: 600 }}>Catat Cepat dari Teks Mutasi</div>
+            <div style={{ fontSize: 14.5, fontWeight: 600 }}>Pengingat Jatuh Tempo &amp; Notifikasi</div>
             <div style={{ fontSize: 12.5, color: 'var(--text-muted)', marginTop: 2 }}>
-              Tempel notifikasi m-Banking/e-Wallet/QRIS (diproses 100% lokal di perangkat)
+              {reminderPrefs.dueDebtAlertEnabled ? 'Pengingat H-1 aktif' : 'Pengingat H-1 nonaktif'}
+              {reminderPrefs.dailyCheckinEnabled ? ` · Harian ${String(reminderPrefs.dailyHour).padStart(2, '0')}:00` : ''}
             </div>
           </div>
           <ChevronRight size={18} style={{ color: 'var(--text-muted)', flexShrink: 0 }} aria-hidden="true" />
         </button>
+
+        <Link
+          to="/dompet?tab=tagihan"
+          className="glass-card settings-card-link"
+        >
+          <div className="tx-icon" style={{ background: 'var(--transfer-bg)', color: 'var(--transfer)' }}>
+            <CalendarClock size={17} aria-hidden="true" />
+          </div>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontSize: 14.5, fontWeight: 600 }}>Tagihan &amp; Cicilan</div>
+            <div style={{ fontSize: 12.5, color: 'var(--text-muted)', marginTop: 2 }}>
+              Kelola daftar tagihan bulanan, cicilan bertenor, dan pengingat H-1
+            </div>
+          </div>
+          <ChevronRight size={18} style={{ color: 'var(--text-muted)', flexShrink: 0 }} aria-hidden="true" />
+        </Link>
 
         <button
           type="button"
@@ -542,42 +655,127 @@ export function SettingsPage() {
         </div>
       )}
 
-      {/* Offline Bank/QRIS Mutation Parser Modal */}
-      {parserModalOpen && (
+      {/* Reminder & Notification Settings Modal */}
+      {reminderModalOpen && (
         <div
           className="modal-backdrop"
           role="dialog"
           aria-modal="true"
-          aria-labelledby="parser-modal-title"
-          onClick={() => setParserModalOpen(false)}
+          aria-labelledby="reminder-modal-title"
+          onClick={() => !reminderBusy && setReminderModalOpen(false)}
         >
           <div className="modal-panel stack-col" onClick={(e) => e.stopPropagation()}>
-            <h3 id="parser-modal-title" className="modal-title">
-              Catat Cepat dari Teks Mutasi
+            <h3 id="reminder-modal-title" className="modal-title">
+              Pengingat Jatuh Tempo &amp; Notifikasi
             </h3>
-            <p style={{ margin: 0, fontSize: 13, color: 'var(--text-muted)' }}>
-              Tempel teks notifikasi m-Banking, e-Wallet, atau QRIS. Semua teks diproses 100% di
-              perangkat tanpa dikirim ke server pihak ketiga.
-            </p>
-            <textarea
-              className="input"
-              rows={4}
-              placeholder="Contoh: Pembayaran QRIS GoPay sebesar Rp 45.000 di Kopi Kenangan berhasil"
-              value={rawMutationText}
-              onChange={(e) => setRawMutationText(e.target.value)}
-            />
-            {parserError && (
-              <div className="error-box" role="alert">
-                {parserError}
+
+            <div
+              className="glass-card card-pad"
+              style={{ display: 'flex', flexDirection: 'column', gap: 10, background: 'var(--surface-tile)' }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <span style={{ fontSize: 13.5, fontWeight: 600 }}>
+                  Izin Notifikasi Perangkat:{' '}
+                  {notifPerm === 'granted'
+                    ? 'Aktif'
+                    : notifPerm === 'denied'
+                      ? 'Diblokir'
+                      : notifPerm === 'unsupported'
+                        ? 'Tidak Didukung'
+                        : 'Belum Aktif'}
+                </span>
+                {notifPerm !== 'granted' && notifPerm !== 'unsupported' && (
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    disabled={reminderBusy}
+                    onClick={() => void handleRequestNotifPermission()}
+                  >
+                    Aktifkan Izin
+                  </button>
+                )}
               </div>
-            )}
-            <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
-              <button type="button" className="btn" onClick={() => setParserModalOpen(false)}>
-                Batal
+              <p style={{ margin: 0, fontSize: 12, color: 'var(--text-muted)', lineHeight: 1.45 }}>
+                {Capacitor.isNativePlatform()
+                  ? 'Pada aplikasi Android, pengingat H-1 dan cek harian dijadwalkan lokal dan tetap masuk meski aplikasi ditutup.'
+                  : 'Pada web/PWA, pengingat muncul saat aplikasi dibuka. Untuk pengingat sistem saat aplikasi tertutup penuh, gunakan aplikasi APK Android.'}
+              </p>
+            </div>
+
+            <label style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer', fontSize: 14 }}>
+              <input
+                type="checkbox"
+                checked={reminderPrefs.dueDebtAlertEnabled}
+                onChange={(e) =>
+                  setReminderPrefs((prev) => ({ ...prev, dueDebtAlertEnabled: e.target.checked }))
+                }
+              />
+              <span>Ingatkan jatuh tempo tagihan &amp; cicilan H-1</span>
+            </label>
+
+            <div className="stack-col" style={{ gap: 8 }}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer', fontSize: 14 }}>
+                <input
+                  type="checkbox"
+                  checked={reminderPrefs.dailyCheckinEnabled}
+                  onChange={(e) =>
+                    setReminderPrefs((prev) => ({ ...prev, dailyCheckinEnabled: e.target.checked }))
+                  }
+                />
+                <span>Pengingat catat transaksi harian (khusus Android / izin aktif)</span>
+              </label>
+
+              {reminderPrefs.dailyCheckinEnabled && (
+                <label className="field">
+                  <span className="field-label">Jam pengingat harian</span>
+                  <select
+                    className="input"
+                    value={reminderPrefs.dailyHour}
+                    onChange={(e) =>
+                      setReminderPrefs((prev) => ({
+                        ...prev,
+                        dailyHour: Number.parseInt(e.target.value, 10) || 20,
+                      }))
+                    }
+                  >
+                    {Array.from({ length: 17 }, (_, i) => i + 6).map((h) => (
+                      <option key={h} value={h}>
+                        Pukul {String(h).padStart(2, '0')}:00
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+            </div>
+
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'space-between' }}>
+              <button
+                type="button"
+                className="btn btn-sm"
+                disabled={reminderBusy || notifPerm !== 'granted'}
+                onClick={() => void handleTestReminderNotification()}
+              >
+                Tes Notifikasi
               </button>
-              <button type="button" className="btn btn-primary" onClick={handleParseMutation}>
-                Isi Draft Transaksi
-              </button>
+
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={reminderBusy}
+                  onClick={() => setReminderModalOpen(false)}
+                >
+                  Batal
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={reminderBusy}
+                  onClick={() => void handleSaveReminderSettings()}
+                >
+                  {reminderBusy ? 'Menyimpan...' : 'Simpan & Terapkan'}
+                </button>
+              </div>
             </div>
           </div>
         </div>

@@ -13,6 +13,7 @@ import {
   WALLET_TYPE_ICON_MAP,
 } from '../lib/iconMap'
 import { createWallet, updateWallet } from '../services/walletService'
+import { showToast } from '../services/toastService'
 import {
   DompetkuError,
   WALLET_TYPE_LABELS,
@@ -94,6 +95,10 @@ export function WalletFormModal({ open, existing, onClose, onSaved }: WalletForm
       } else {
         await createWallet(payload)
       }
+      showToast({
+        tone: 'success',
+        title: existing ? `Dompet ${trimmedName} diperbarui` : `Dompet ${trimmedName} ditambahkan`,
+      })
       onSaved()
       onClose()
     } catch (err) {

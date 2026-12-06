@@ -68,6 +68,8 @@ describe('Security Hardening Verification (Phase 1)', () => {
     expect(rules).toContain('match /monthly_aggregates/{periodKey}')
     expect(rules).toContain('match /recurring_rules/{ruleId}')
     expect(rules).toContain('match /debts/{debtId}')
+    expect(rules).toContain('match /installments/{installmentId}')
+    expect(rules).toContain('match /bills/{billId}')
     expect(rules).toContain('match /goals/{goalId}')
   })
 
@@ -96,7 +98,6 @@ describe('Security Hardening Verification (Phase 1)', () => {
     expect(manifest).toContain('android:fullBackupContent="@xml/backup_rules"')
     expect(manifest).toContain('android:dataExtractionRules="@xml/data_extraction_rules"')
     expect(manifest).toContain('android:networkSecurityConfig="@xml/network_security_config"')
-    expect(manifest).toContain('android.intent.action.SEND')
 
     const mainActivity = fs.readFileSync(
       path.join(ROOT, 'android/app/src/main/java/id/dompetku/dompetku/MainActivity.java'),
@@ -105,7 +106,6 @@ describe('Security Hardening Verification (Phase 1)', () => {
     expect(mainActivity).toContain('FLAG_SECURE')
     expect(mainActivity).toContain('setFilterTouchesWhenObscured(true)')
     expect(mainActivity).toContain('setWebContentsDebuggingEnabled(BuildConfig.DEBUG)')
-    expect(mainActivity).toContain('JSONObject.quote')
 
     const buildGradle = fs.readFileSync(path.join(ROOT, 'android/app/build.gradle'), 'utf8')
     expect(buildGradle).not.toContain(': signingConfigs.debug')

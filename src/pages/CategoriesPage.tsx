@@ -12,6 +12,7 @@ import { useDompetku } from '../hooks/useDompetkuData'
 import { useOnlineStatus } from '../hooks/useOnlineStatus'
 import { sanitizeHexColor } from '../lib/iconMap'
 import { fetchCategories, setCategoryArchived } from '../services/categoryService'
+import { showToast } from '../services/toastService'
 import { DompetkuError, type Category, type CategoryType } from '../types/dompetku'
 
 export function CategoriesPage() {
@@ -34,24 +35,55 @@ export function CategoriesPage() {
     (c) => c.type === activeType,
   )
 
-  const handleToggleArchive = async (cat: Category) => {
+  const applyArchiveToggle = async (
+    cat: Category,
+    targetArchived: boolean,
+    isUndo = false,
+  ) => {
     if (!isOnline) {
-      setActionError('Sambungkan internet untuk mengubah status kategori.')
+      const msg = 'Sambungkan internet untuk mengubah status kategori.'
+      setActionError(msg)
+      showToast({ tone: 'error', title: 'Gagal mengubah status kategori', description: msg })
       return
     }
     setBusyId(cat.id)
     setActionError(null)
     try {
-      await setCategoryArchived(cat.id, !cat.isArchived)
+      await setCategoryArchived(cat.id, targetArchived)
       triggerRefresh()
+      if (isUndo) {
+        showToast({
+          tone: 'success',
+          title: targetArchived
+            ? `Kategori ${cat.name} diarsipkan kembali`
+            : `Kategori ${cat.name} dipulihkan`,
+        })
+      } else {
+        showToast({
+          tone: 'info',
+          title: targetArchived
+            ? `Kategori ${cat.name} diarsipkan`
+            : `Kategori ${cat.name} dipulihkan`,
+          description: targetArchived
+            ? 'Histori transaksi lama tetap aman tersimpan.'
+            : 'Kembali tampil di daftar kategori aktif.',
+          durationMs: 5500,
+          action: {
+            label: 'Urungkan',
+            onClick: () => void applyArchiveToggle(cat, !targetArchived, true),
+          },
+        })
+      }
     } catch (err) {
-      setActionError(
-        err instanceof DompetkuError ? err.message : 'Gagal mengubah status kategori.',
-      )
+      const msg = err instanceof DompetkuError ? err.message : 'Gagal mengubah status kategori.'
+      setActionError(msg)
+      showToast({ tone: 'error', title: 'Gagal mengubah status kategori', description: msg })
     } finally {
       setBusyId(null)
     }
   }
+
+  const handleToggleArchive = (cat: Category) => applyArchiveToggle(cat, !cat.isArchived, false)
 
   return (
     <div className="stack-col">

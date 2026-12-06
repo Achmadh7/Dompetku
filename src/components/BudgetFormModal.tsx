@@ -7,6 +7,7 @@ import {
   parseCurrencyInput,
 } from '../lib/formatters'
 import { upsertBudget } from '../services/budgetService'
+import { showToast } from '../services/toastService'
 import {
   DompetkuError,
   type BudgetStatusItem,
@@ -87,6 +88,16 @@ export function BudgetFormModal({
         categoryId,
         monthlyLimit,
         alertThresholdPct,
+      })
+      const categoryName =
+        existing?.categoryName ??
+        availableCategories.find((cat) => cat.id === categoryId)?.name
+      showToast({
+        tone: 'success',
+        title: isEditing ? 'Anggaran diperbarui' : 'Anggaran bulanan disimpan',
+        description: categoryName
+          ? `${categoryName} · ${formatCurrency(monthlyLimit)}`
+          : formatCurrency(monthlyLimit),
       })
       onSaved()
       onClose()

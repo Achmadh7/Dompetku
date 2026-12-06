@@ -11,20 +11,17 @@ import { auth, db } from '../lib/firebase'
 import { sanitizeHexColor } from '../lib/iconMap'
 import {
   DompetkuError,
+  type BillItem,
   type BudgetRule,
   type Category,
   type CategoryKeywordRule,
   type CategoryType,
-  type DebtItem,
-  type DebtStatus,
-  type DebtType,
   type GoalStatus,
+  type InstallmentFrequency,
+  type InstallmentItem,
+  type InstallmentStatus,
   type MonthlyAggregateDoc,
-  type RecurringFrequency,
-  type RecurringRule,
   type SavingsGoal,
-  type TransactionTemplate,
-  type TransactionType,
   type Wallet,
   type WalletType,
 } from '../types/dompetku'
@@ -74,6 +71,14 @@ export function txTemplatesColRef(userId: string): CollectionReference<DocumentD
 
 export function debtsColRef(userId: string): CollectionReference<DocumentData> {
   return collection(db, 'users', userId, 'debts')
+}
+
+export function installmentsColRef(userId: string): CollectionReference<DocumentData> {
+  return collection(db, 'users', userId, 'installments')
+}
+
+export function billsColRef(userId: string): CollectionReference<DocumentData> {
+  return collection(db, 'users', userId, 'bills')
 }
 
 export function goalsColRef(userId: string): CollectionReference<DocumentData> {
@@ -174,80 +179,56 @@ export function mapMonthlyAggregateDoc(
   }
 }
 
-export function mapRecurringRuleDoc(
+export function mapBillDoc(
   snap: DocumentSnapshot<DocumentData>,
   userId: string,
-): RecurringRule {
+): BillItem {
   const data = snap.data() ?? {}
-  const rawType = data.type
-  const type: TransactionType =
-    rawType === 'income' || rawType === 'transfer' ? rawType : 'expense'
-  const rawFreq = data.frequency
-  const frequency: RecurringFrequency =
-    rawFreq === 'daily' || rawFreq === 'weekly' || rawFreq === 'yearly' ? rawFreq : 'monthly'
+  const dueDay = Math.max(1, Math.min(31, Math.round(Number(data.due_day ?? 1))))
+  return {
+    id: snap.id,
+    userId: typeof data.user_id === 'string' ? data.user_id : userId,
+    title: typeof data.title === 'string' ? data.title : 'Tagihan',
+    amount: Math.max(0, Number(data.amount ?? 0)),
+    dueDay,
+    walletId: String(data.wallet_id ?? ''),
+    categoryId: String(data.category_id ?? ''),
+    nextDueDate: parseFirestoreDate(data.next_due_date) ?? new Date(),
+    lastPaidAt: parseFirestoreDate(data.last_paid_at),
+    lastPaidPeriod: typeof data.last_paid_period === 'string' ? data.last_paid_period : null,
+    isActive: data.is_active !== false,
+    note: typeof data.note === 'string' ? data.note : null,
+    createdAt: parseFirestoreDate(data.created_at),
+    updatedAt: parseFirestoreDate(data.updated_at),
+  }
+}
+
+export function mapInstallmentDoc(
+  snap: DocumentSnapshot<DocumentData>,
+  userId: string,
+): InstallmentItem {
+  const data = snap.data() ?? {}
+  const installmentAmount = Math.max(0, Number(data.installment_amount ?? 0))
+  const totalTenor = Math.max(1, Math.min(360, Math.round(Number(data.total_tenor ?? 1))))
+  const paidCount = Math.max(0, Math.min(totalTenor, Math.round(Number(data.paid_count ?? 0))))
+  const remainingCount = Math.max(0, totalTenor - paidCount)
+  const frequency: InstallmentFrequency = data.frequency === 'weekly' ? 'weekly' : 'monthly'
+  const status: InstallmentStatus =
+    data.status === 'completed' || paidCount >= totalTenor ? 'completed' : 'active'
 
   return {
     id: snap.id,
     userId: typeof data.user_id === 'string' ? data.user_id : userId,
-    title: typeof data.title === 'string' ? data.title : 'Transaksi Berulang',
-    type,
-    walletId: String(data.wallet_id ?? ''),
-    destinationWalletId:
-      typeof data.destination_wallet_id === 'string' ? data.destination_wallet_id : null,
-    categoryId: typeof data.category_id === 'string' ? data.category_id : null,
-    amount: Number(data.amount ?? 0),
-    note: typeof data.note === 'string' ? data.note : null,
+    title: typeof data.title === 'string' ? data.title : 'Cicilan',
+    installmentAmount,
+    totalTenor,
+    paidCount,
+    remainingCount,
+    remainingAmount: remainingCount * installmentAmount,
     frequency,
-    interval: Math.max(1, Number(data.interval ?? 1)),
-    nextRunDate: parseFirestoreDate(data.next_run_date) ?? new Date(),
-    endDate: parseFirestoreDate(data.end_date),
-    isActive: Boolean(data.is_active ?? true),
-    createdAt: parseFirestoreDate(data.created_at),
-    updatedAt: parseFirestoreDate(data.updated_at),
-  }
-}
-
-export function mapTxTemplateDoc(
-  snap: DocumentSnapshot<DocumentData>,
-  userId: string,
-): TransactionTemplate {
-  const data = snap.data() ?? {}
-  const rawType = data.type
-  const type: TransactionType =
-    rawType === 'income' || rawType === 'transfer' ? rawType : 'expense'
-  return {
-    id: snap.id,
-    userId: typeof data.user_id === 'string' ? data.user_id : userId,
-    name: typeof data.name === 'string' ? data.name : 'Template',
-    type,
     walletId: String(data.wallet_id ?? ''),
-    destinationWalletId:
-      typeof data.destination_wallet_id === 'string' ? data.destination_wallet_id : null,
-    categoryId: typeof data.category_id === 'string' ? data.category_id : null,
-    amount: Number(data.amount ?? 0),
-    note: typeof data.note === 'string' ? data.note : null,
-    createdAt: parseFirestoreDate(data.created_at),
-    updatedAt: parseFirestoreDate(data.updated_at),
-  }
-}
-
-export function mapDebtDoc(snap: DocumentSnapshot<DocumentData>, userId: string): DebtItem {
-  const data = snap.data() ?? {}
-  const type: DebtType = data.type === 'receivable' ? 'receivable' : 'payable'
-  const totalAmount = Number(data.total_amount ?? 0)
-  const paidAmount = Math.min(totalAmount, Math.max(0, Number(data.paid_amount ?? 0)))
-  const rawStatus = data.status
-  const status: DebtStatus =
-    rawStatus === 'settled' || rawStatus === 'partial' ? rawStatus : 'open'
-  return {
-    id: snap.id,
-    userId: typeof data.user_id === 'string' ? data.user_id : userId,
-    type,
-    counterparty: typeof data.counterparty === 'string' ? data.counterparty : 'Kontak',
-    totalAmount,
-    paidAmount,
-    remainingAmount: Math.max(0, totalAmount - paidAmount),
-    dueDate: parseFirestoreDate(data.due_date),
+    categoryId: String(data.category_id ?? ''),
+    nextDueDate: parseFirestoreDate(data.next_due_date) ?? new Date(),
     status,
     note: typeof data.note === 'string' ? data.note : null,
     createdAt: parseFirestoreDate(data.created_at),

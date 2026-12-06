@@ -1,12 +1,12 @@
-import { lazy, Suspense, useEffect } from 'react'
-import { BrowserRouter, Navigate, Route, Routes, useNavigate, useSearchParams } from 'react-router-dom'
+import { lazy, Suspense } from 'react'
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { AppLockGate } from './components/AppLockGate'
 import { AppShell } from './components/AppShell'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { StateLoadingCard } from './components/StateViews'
+import { ToastHost } from './components/ToastHost'
 import { AuthProvider, useAuth } from './hooks/useAuth'
-import { DompetkuProvider, useDompetku } from './hooks/useDompetkuData'
-import { parseBankNotificationText } from './lib/mutationParser'
+import { DompetkuProvider } from './hooks/useDompetkuData'
 import { LoginPage } from './pages/LoginPage'
 
 const DashboardPage = lazy(() =>
@@ -46,31 +46,6 @@ function FullScreenLoading() {
   )
 }
 
-function ShareTargetHandler() {
-  const [searchParams] = useSearchParams()
-  const navigate = useNavigate()
-  const { openCreateTransaction } = useDompetku()
-
-  useEffect(() => {
-    const raw = [searchParams.get('title'), searchParams.get('text'), searchParams.get('url')]
-      .filter(Boolean)
-      .join(' ')
-      .trim()
-
-    if (raw) {
-      const parsed = parseBankNotificationText(raw)
-      if (parsed) {
-        openCreateTransaction(parsed.draft.type, parsed.draft)
-      } else {
-        openCreateTransaction('expense', { note: raw.slice(0, 140) })
-      }
-    }
-    navigate('/beranda', { replace: true })
-  }, [searchParams, openCreateTransaction, navigate])
-
-  return <FullScreenLoading />
-}
-
 function AppRoutes() {
   const { user, initializing } = useAuth()
 
@@ -81,6 +56,7 @@ function AppRoutes() {
   return (
     <DompetkuProvider key={user?.id ?? 'guest'}>
       <BrowserRouter>
+        <ToastHost />
         <Suspense fallback={<FullScreenLoading />}>
           <Routes>
             <Route
@@ -105,7 +81,6 @@ function AppRoutes() {
               <Route path="/dompet" element={<WalletsPage />} />
               <Route path="/pengaturan" element={<SettingsPage />} />
               <Route path="/pengaturan/kategori" element={<CategoriesPage />} />
-              <Route path="/share-target" element={<ShareTargetHandler />} />
             </Route>
 
             <Route

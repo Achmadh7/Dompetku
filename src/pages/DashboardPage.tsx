@@ -2,6 +2,7 @@ import {
   ArrowDownLeft,
   ArrowLeftRight,
   ArrowUpRight,
+  CalendarClock,
   Eye,
   EyeOff,
   Pencil,
@@ -9,7 +10,7 @@ import {
   Wallet as WalletIcon,
   X,
 } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { AnimatedNumber, CurtainMask } from '../components/AnimatedNumber'
 import { IconGlyph } from '../components/IconGlyph'
@@ -23,31 +24,111 @@ import { WalletFormModal } from '../components/WalletFormModal'
 import { useAsyncData } from '../hooks/useAsyncData'
 import { useDebounce } from '../hooks/useDebounce'
 import { useDompetku } from '../hooks/useDompetkuData'
+import { useOnlineStatus } from '../hooks/useOnlineStatus'
 import {
   formatCurrency,
   formatDateGroupHeader,
+  formatRupiahInput,
+  formatShortDate,
+  formatShortPeriodLabel,
   formatTime,
+  getCurrentMonthPeriod,
+  parseCurrencyInput,
 } from '../lib/formatters'
+import { formatPeriodKey, getActiveUserTimezone, getDatePartsInTimezone } from '../lib/timezone'
 import { fetchMonthlySummary } from '../services/analyticsService'
+import { fetchBills, payBill } from '../services/billService'
 import { fetchBudgetOverview, getBudgetHealthStatus } from '../services/budgetService'
+import { fetchCategories } from '../services/categoryService'
+import { fetchInstallments, payInstallment } from '../services/installmentService'
+import { syncDeviceReminderNotifications } from '../services/reminderService'
+import { showToast } from '../services/toastService'
 import { fetchMonthlyTransactions } from '../services/transactionService'
 import { fetchWallets } from '../services/walletService'
 import {
+  DompetkuError,
   getTransactionDisplayTitle,
+  type BillItem,
+  type Category,
+  type InstallmentItem,
   type TransactionItem,
   type TransactionType,
   type Wallet,
 } from '../types/dompetku'
 
+interface QuickPayTarget {
+  kind: 'bill' | 'installment'
+  id: string
+  title: string
+  defaultAmount: number
+  walletId: string
+  categoryId: string
+  defaultNote: string
+}
+
+interface DashboardObligationItem {
+  key: string
+  kind: 'bill' | 'installment'
+  id: string
+  title: string
+  amount: number
+  walletId: string
+  categoryId: string
+  nextDueDate: Date
+  badgeLabel: string
+  badgeTone: 'safe' | 'warning' | 'exceeded'
+  isPaidCurrentMonth: boolean
+  defaultNote: string
+}
+
+function toDateInputValue(date: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0')
+  const parts = getDatePartsInTimezone(date, getActiveUserTimezone())
+  return `${parts.year}-${pad(parts.month)}-${pad(parts.day)}`
+}
+
+function parseDateInputMidday(raw: string): Date | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(raw)) return null
+  const parsed = new Date(`${raw}T12:00:00`)
+  return Number.isNaN(parsed.getTime()) ? null : parsed
+}
+
+function getDueDayStatus(
+  dueDate: Date,
+  fallbackLabel: string,
+): { label: string; tone: 'safe' | 'warning' | 'exceeded' } {
+  const tz = getActiveUserTimezone()
+  const dueParts = getDatePartsInTimezone(dueDate, tz)
+  const todayParts = getDatePartsInTimezone(new Date(), tz)
+  const diffDays = Math.round(
+    (Date.UTC(dueParts.year, dueParts.month - 1, dueParts.day) -
+      Date.UTC(todayParts.year, todayParts.month - 1, todayParts.day)) /
+      86_400_000,
+  )
+  if (diffDays < 0) return { label: `Terlewat ${Math.abs(diffDays)} hr`, tone: 'exceeded' }
+  if (diffDays === 0) return { label: 'Hari ini', tone: 'warning' }
+  if (diffDays === 1) return { label: 'Besok', tone: 'warning' }
+  return { label: fallbackLabel, tone: 'safe' }
+}
+
 export function DashboardPage() {
   const { period, refreshNonce, triggerRefresh, openCreateTransaction, openEditTransaction } =
     useDompetku()
+  const isOnline = useOnlineStatus()
 
   const [typeFilter, setTypeFilter] = useState<TransactionType | 'all'>('all')
   const [searchInput, setSearchInput] = useState('')
   const debouncedSearch = useDebounce(searchInput, 220)
   const [editingWallet, setEditingWallet] = useState<Wallet | null>(null)
   const [hideBalance, setHideBalance] = useState(false)
+  const [payingTarget, setPayingTarget] = useState<QuickPayTarget | null>(null)
+  const [payAmountText, setPayAmountText] = useState('')
+  const [payDateText, setPayDateText] = useState(() => toDateInputValue(new Date()))
+  const [payWalletId, setPayWalletId] = useState('')
+  const [payCategoryId, setPayCategoryId] = useState('')
+  const [payNote, setPayNote] = useState('')
+  const [paySubmitting, setPaySubmitting] = useState(false)
+  const [payError, setPayError] = useState<string | null>(null)
 
   const summaryState = useAsyncData(
     () => fetchMonthlySummary(period),
@@ -62,6 +143,18 @@ export function DashboardPage() {
     () => fetchBudgetOverview(period),
     [period.year, period.month, refreshNonce],
   )
+  const obligationsState = useAsyncData(async () => {
+    const [bills, installments, categories] = await Promise.all([
+      fetchBills().catch(() => [] as BillItem[]),
+      fetchInstallments().catch(() => [] as InstallmentItem[]),
+      fetchCategories(false).catch(() => [] as Category[]),
+    ])
+    return {
+      bills,
+      installments,
+      expenseCategories: categories.filter((c) => c.type === 'expense'),
+    }
+  }, [refreshNonce])
 
   const filteredTransactions = useMemo(() => {
     const list = txState.data ?? []
@@ -99,10 +192,175 @@ export function DashboardPage() {
   }, [filteredTransactions])
 
   const activeWallets = walletsState.data ?? []
+  const walletById = useMemo(
+    () => new Map(activeWallets.map((w) => [w.id, w])),
+    [activeWallets],
+  )
+  const expenseCategories = obligationsState.data?.expenseCategories ?? []
   const primaryWallet = activeWallets[0] ?? null
   const displayedWallets = activeWallets.slice(0, 2)
   const totalTxCount = txState.data?.length ?? 0
   const hasActiveFilters = typeFilter !== 'all' || searchInput.trim().length > 0
+
+  const currentPeriod = getCurrentMonthPeriod()
+  const currentPeriodKey = formatPeriodKey(currentPeriod)
+  const currentMonthShort = formatShortPeriodLabel(currentPeriod)
+
+  const upcomingObligations = useMemo(() => {
+    const bills = obligationsState.data?.bills ?? []
+    const installments = obligationsState.data?.installments ?? []
+    const items: DashboardObligationItem[] = []
+
+    for (const bill of bills) {
+      if (!bill.isActive) continue
+      const paidNow = bill.lastPaidPeriod === currentPeriodKey
+      const status = paidNow
+        ? { label: `Lunas ${currentMonthShort}`, tone: 'safe' as const }
+        : getDueDayStatus(bill.nextDueDate, `Tgl ${bill.dueDay}`)
+      items.push({
+        key: `bill_${bill.id}`,
+        kind: 'bill',
+        id: bill.id,
+        title: bill.title,
+        amount: bill.amount,
+        walletId: bill.walletId,
+        categoryId: bill.categoryId,
+        nextDueDate: bill.nextDueDate,
+        badgeLabel: status.label,
+        badgeTone: status.tone,
+        isPaidCurrentMonth: paidNow,
+        defaultNote: `Tagihan ${bill.title}`,
+      })
+    }
+
+    for (const inst of installments) {
+      if (inst.status !== 'active') continue
+      const status = getDueDayStatus(inst.nextDueDate, formatShortDate(inst.nextDueDate))
+      items.push({
+        key: `inst_${inst.id}`,
+        kind: 'installment',
+        id: inst.id,
+        title: `${inst.title} (${inst.paidCount + 1}/${inst.totalTenor})`,
+        amount: inst.installmentAmount,
+        walletId: inst.walletId,
+        categoryId: inst.categoryId,
+        nextDueDate: inst.nextDueDate,
+        badgeLabel: status.label,
+        badgeTone: status.tone,
+        isPaidCurrentMonth: false,
+        defaultNote: `Cicilan ${inst.paidCount + 1}/${inst.totalTenor} - ${inst.title}`,
+      })
+    }
+
+    return items.sort((a, b) => {
+      if (a.isPaidCurrentMonth !== b.isPaidCurrentMonth) {
+        return a.isPaidCurrentMonth ? 1 : -1
+      }
+      return a.nextDueDate.getTime() - b.nextDueDate.getTime()
+    })
+  }, [obligationsState.data, currentPeriodKey, currentMonthShort])
+
+  useEffect(() => {
+    if (!payingTarget) return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !paySubmitting) setPayingTarget(null)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [payingTarget, paySubmitting])
+
+  const openQuickPay = (item: DashboardObligationItem) => {
+    setPayingTarget({
+      kind: item.kind,
+      id: item.id,
+      title: item.title,
+      defaultAmount: item.amount,
+      walletId: item.walletId,
+      categoryId: item.categoryId,
+      defaultNote: item.defaultNote,
+    })
+    setPayAmountText(formatCurrency(item.amount, { withPrefix: false }))
+    setPayDateText(toDateInputValue(new Date()))
+    setPayWalletId(walletById.has(item.walletId) ? item.walletId : (activeWallets[0]?.id ?? ''))
+    setPayCategoryId(
+      expenseCategories.some((c) => c.id === item.categoryId)
+        ? item.categoryId
+        : (expenseCategories[0]?.id ?? ''),
+    )
+    setPayNote(item.defaultNote.slice(0, 200))
+    setPayError(null)
+  }
+
+  const handleQuickPaySubmit = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!payingTarget) return
+    if (!isOnline) {
+      setPayError('Sambungkan internet untuk mencatat pembayaran.')
+      return
+    }
+    const amount = parseCurrencyInput(payAmountText)
+    const payDate = parseDateInputMidday(payDateText)
+    if (!amount || amount <= 0) {
+      setPayError('Nominal pembayaran harus lebih dari Rp 0.')
+      return
+    }
+    if (!payWalletId) {
+      setPayError('Pilih dompet pembayar.')
+      return
+    }
+    if (!payCategoryId) {
+      setPayError('Pilih kategori pengeluaran.')
+      return
+    }
+    if (!payDate) {
+      setPayError('Tanggal pembayaran tidak valid.')
+      return
+    }
+
+    setPaySubmitting(true)
+    setPayError(null)
+    try {
+      if (payingTarget.kind === 'bill') {
+        await payBill({
+          billId: payingTarget.id,
+          amount,
+          walletId: payWalletId,
+          categoryId: payCategoryId,
+          date: payDate,
+          note: payNote.trim() || undefined,
+        })
+      } else {
+        await payInstallment({
+          installmentId: payingTarget.id,
+          amount,
+          walletId: payWalletId,
+          categoryId: payCategoryId,
+          date: payDate,
+          note: payNote.trim() || undefined,
+        })
+      }
+      const paidTitle = payingTarget.title
+      setPayingTarget(null)
+      triggerRefresh()
+      void Promise.all([
+        fetchBills().catch(() => []),
+        fetchInstallments().catch(() => []),
+      ])
+        .then(([bills, installments]) => syncDeviceReminderNotifications({ bills, installments }))
+        .catch(() => undefined)
+      showToast({
+        tone: 'success',
+        title: `${paidTitle} dicatat lunas`,
+        description: `Terbayar tgl ${formatShortDate(payDate)} sebesar ${formatCurrency(amount)}.`,
+      })
+    } catch (err) {
+      const msg = err instanceof DompetkuError ? err.message : 'Gagal mencatat pembayaran.'
+      setPayError(msg)
+      showToast({ tone: 'error', title: 'Gagal membayar', description: msg })
+    } finally {
+      setPaySubmitting(false)
+    }
+  }
 
   const renderBalanceCard = () => {
     if (summaryState.loading && !summaryState.data) {
@@ -316,11 +574,115 @@ export function DashboardPage() {
     )
   }
 
+  const renderObligationsOverview = () => {
+    const previewItems = upcomingObligations.slice(0, 4)
+    const activeBillList = (obligationsState.data?.bills ?? []).filter((b) => b.isActive)
+    const paidBillsCount = activeBillList.filter((b) => b.lastPaidPeriod === currentPeriodKey).length
+
+    return (
+      <section className="glass-card card-pad" aria-label="Tagihan dan jatuh tempo">
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+          <div>
+            <strong style={{ fontSize: 14.5 }}>Tagihan &amp; Jatuh Tempo</strong>
+            {activeBillList.length > 0 && (
+              <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 2 }}>
+                {paidBillsCount}/{activeBillList.length} tagihan lunas {currentMonthShort}
+              </div>
+            )}
+          </div>
+          <Link
+            to="/dompet?tab=tagihan"
+            style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--brand)', textDecoration: 'none' }}
+          >
+            Kelola
+          </Link>
+        </div>
+
+        {previewItems.length === 0 ? (
+          <div style={{ padding: '14px 4px 4px', textAlign: 'center' }}>
+            <div style={{ fontSize: 13, fontWeight: 600 }}>Belum ada tagihan terjadwal</div>
+            <p style={{ margin: '4px 0 10px', fontSize: 12, color: 'var(--text-muted)', lineHeight: 1.45 }}>
+              Catat daftar tagihan bulanan atau cicilan untuk pantau jatuh tempo H-1 di sini.
+            </p>
+            <Link to="/dompet?tab=tagihan" className="btn btn-sm">
+              Atur Tagihan
+            </Link>
+          </div>
+        ) : (
+          <div className="dash-bill-list">
+            {previewItems.map((item) => {
+              const walletName = walletById.get(item.walletId)?.name ?? 'Dompet'
+              const amountFormatted = formatCurrency(item.amount)
+              return (
+                <div
+                  key={item.key}
+                  className="dash-bill-row"
+                  style={{ opacity: item.isPaidCurrentMonth ? 0.72 : 1 }}
+                >
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                      <strong
+                        style={{
+                          fontSize: 13,
+                          whiteSpace: 'nowrap',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          maxWidth: '100%',
+                        }}
+                      >
+                        {item.title}
+                      </strong>
+                      <span className={`budget-status-pill ${item.badgeTone}`}>
+                        {item.badgeLabel}
+                      </span>
+                    </div>
+                    <div className="tabular" style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
+                      <CurtainMask
+                        masked={hideBalance}
+                        maskText="Rp ••••••"
+                        srText={amountFormatted}
+                      >
+                        {amountFormatted}
+                      </CurtainMask>
+                      <span> &middot; {walletName}</span>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="dash-bill-pay-btn"
+                    onClick={() => openQuickPay(item)}
+                  >
+                    Bayar
+                  </button>
+                </div>
+              )
+            })}
+            {upcomingObligations.length > 4 && (
+              <Link
+                to="/dompet?tab=tagihan"
+                style={{
+                  fontSize: 12,
+                  fontWeight: 600,
+                  color: 'var(--brand)',
+                  textAlign: 'center',
+                  textDecoration: 'none',
+                  paddingTop: 2,
+                }}
+              >
+                +{upcomingObligations.length - 4} jadwal lainnya
+              </Link>
+            )}
+          </div>
+        )}
+      </section>
+    )
+  }
+
   return (
     <>
       <div className="dash-grid">
-        {/* Left / Top Zone: Total Balance + Wallet Tiles + Compact 4 Quick Actions + Expense Overview */}
-        <div className="stack-col auth-stagger-2">
+        {/* Column 1: Total Balance + Wallet Tiles + 4 Quick Actions + Expense Overview */}
+        <div className="stack-col auth-stagger-2 dash-col-summary">
           {renderBalanceCard()}
 
           <div className="qa4-grid" role="group" aria-label="Aksi cepat pencatatan">
@@ -346,16 +708,12 @@ export function DashboardPage() {
               <span className="qa4-label">Keluar</span>
             </button>
 
-            <button
-              type="button"
-              className="qa4-tile"
-              onClick={() => openCreateTransaction('transfer')}
-            >
+            <Link to="/dompet?tab=tagihan" className="qa4-tile">
               <span className="qa4-icon transfer" aria-hidden="true">
-                <ArrowLeftRight size={16} />
+                <CalendarClock size={16} />
               </span>
-              <span className="qa4-label">Transfer</span>
-            </button>
+              <span className="qa4-label">Tagihan</span>
+            </Link>
 
             <Link to="/dompet" className="qa4-tile">
               <span className="qa4-icon wallet" aria-hidden="true">
@@ -366,11 +724,10 @@ export function DashboardPage() {
           </div>
 
           {renderExpenseOverview()}
-          {renderBudgetOverview()}
         </div>
 
-        {/* Right / Bottom Zone: Wide Activity History */}
-        <div className="stack-col auth-stagger-3">
+        {/* Column 2: Wide Activity History */}
+        <div className="stack-col auth-stagger-3 dash-col-activity">
           <section className="glass-card" style={{ overflow: 'hidden' }} aria-label="Riwayat transaksi">
             <div className="tx-card-head">
               <div className="tx-card-title-row">
@@ -416,7 +773,6 @@ export function DashboardPage() {
                     ['all', 'Semua'],
                     ['expense', 'Pengeluaran'],
                     ['income', 'Pemasukan'],
-                    ['transfer', 'Transfer'],
                   ] as const
                 ).map(([key, label]) => (
                   <button
@@ -462,7 +818,7 @@ export function DashboardPage() {
                   description={
                     hasActiveFilters
                       ? 'Ubah kata kunci pencarian atau reset filter untuk melihat semua transaksi.'
-                      : 'Pilih Masuk, Keluar, atau Transfer di atas untuk mencatat transaksi pertamamu.'
+                      : 'Pilih Masuk atau Keluar di atas untuk mencatat transaksi pertamamu.'
                   }
                   action={
                     hasActiveFilters ? (
@@ -589,7 +945,133 @@ export function DashboardPage() {
             )}
           </section>
         </div>
+
+        {/* Column 3: Bills / Installments & Budget Health */}
+        <div className="stack-col auth-stagger-3 dash-col-obligations">
+          {renderObligationsOverview()}
+          {renderBudgetOverview()}
+        </div>
       </div>
+
+      {payingTarget && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="dash-pay-title"
+          onClick={() => !paySubmitting && setPayingTarget(null)}
+        >
+          <div className="modal-panel" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h2 id="dash-pay-title" className="modal-title">
+                Bayar {payingTarget.title}
+              </h2>
+              <button
+                type="button"
+                className="icon-btn"
+                aria-label="Tutup"
+                disabled={paySubmitting}
+                onClick={() => setPayingTarget(null)}
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <form onSubmit={handleQuickPaySubmit} className="stack-col">
+              <div className="form-grid-2">
+                <label className="field">
+                  <span className="field-label">Nominal dibayar</span>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    className="input tabular"
+                    value={payAmountText}
+                    disabled={paySubmitting}
+                    onChange={(e) => setPayAmountText(formatRupiahInput(e.target.value))}
+                  />
+                </label>
+
+                <label className="field">
+                  <span className="field-label">Dibayar pada tanggal</span>
+                  <input
+                    type="date"
+                    className="input"
+                    value={payDateText}
+                    disabled={paySubmitting}
+                    onChange={(e) => setPayDateText(e.target.value)}
+                  />
+                </label>
+              </div>
+
+              <div className="form-grid-2">
+                <label className="field">
+                  <span className="field-label">Dompet</span>
+                  <select
+                    className="select"
+                    value={payWalletId}
+                    disabled={paySubmitting}
+                    onChange={(e) => setPayWalletId(e.target.value)}
+                  >
+                    {activeWallets.map((w) => (
+                      <option key={w.id} value={w.id}>
+                        {w.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="field">
+                  <span className="field-label">Kategori</span>
+                  <select
+                    className="select"
+                    value={payCategoryId}
+                    disabled={paySubmitting}
+                    onChange={(e) => setPayCategoryId(e.target.value)}
+                  >
+                    {expenseCategories.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+
+              <label className="field">
+                <span className="field-label">Catatan transaksi</span>
+                <input
+                  type="text"
+                  className="input"
+                  maxLength={200}
+                  value={payNote}
+                  disabled={paySubmitting}
+                  onChange={(e) => setPayNote(e.target.value)}
+                />
+              </label>
+
+              {payError && (
+                <div className="error-box" role="alert">
+                  {payError}
+                </div>
+              )}
+
+              <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={paySubmitting}
+                  onClick={() => setPayingTarget(null)}
+                >
+                  Batal
+                </button>
+                <button type="submit" className="btn btn-primary" disabled={paySubmitting}>
+                  {paySubmitting ? 'Memproses...' : 'Konfirmasi Bayar'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       <WalletFormModal
         open={Boolean(editingWallet)}
