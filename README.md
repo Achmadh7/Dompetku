@@ -2,8 +2,6 @@
 
 > A multi-wallet personal finance app for tracking income, expenses, monthly bills, installments, and category budgets across web (PWA) and Android. Authenticated per user via Firebase Authentication and synced to Cloud Firestore with IndexedDB persistence and an offline write outbox.
 
-[![Android APK Build & Tests](https://github.com/Achmadh7/Dompetku/actions/workflows/android-apk.yml/badge.svg)](https://github.com/Achmadh7/Dompetku/actions/workflows/android-apk.yml)
-
 - **Version:** 2.0.0 · **Live web:** https://dompetkuu.web.app · **Android:** 8.0+ (API 26), package `id.dompetku.dompetku`
 - **Time zone:** `Asia/Jakarta` (WIB) default for period boundaries (per-user timezone supported in Firestore profile)
 
