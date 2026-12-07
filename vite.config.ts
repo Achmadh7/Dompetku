@@ -6,9 +6,21 @@ export default defineConfig({
   build: {
     rollupOptions: {
       output: {
-        manualChunks: {
-          'react-vendor': ['react', 'react-dom', 'react-router-dom'],
-          firebase: ['firebase/app', 'firebase/auth', 'firebase/firestore'],
+        manualChunks(id) {
+          const normalizedId = id.replace(/\\/g, '/')
+          if (
+            normalizedId.includes('/node_modules/react/') ||
+            normalizedId.includes('/node_modules/react-dom/') ||
+            normalizedId.includes('/node_modules/react-router')
+          ) {
+            return 'react-vendor'
+          }
+          if (
+            normalizedId.includes('/node_modules/firebase/') ||
+            normalizedId.includes('/node_modules/@firebase/')
+          ) {
+            return 'firebase'
+          }
         },
       },
     },
