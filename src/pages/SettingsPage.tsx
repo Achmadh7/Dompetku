@@ -2,14 +2,12 @@ import { Capacitor } from '@capacitor/core'
 import {
   Bell,
   CalendarClock,
-  ChevronRight,
-  Download,
+  FileSpreadsheet,
   Lock,
   LogOut,
   ShieldAlert,
   Smartphone,
   Tag,
-  Trash2,
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
@@ -20,37 +18,34 @@ import {
   disableAppPinLock,
   enableAppPinLock,
   isAppLockEnabled,
+  verifyAppPin,
 } from '../services/appSecurityService'
 import { getCurrentUserAuthProviders } from '../services/authService'
-import { fetchCategories } from '../services/categoryService'
-import {
-  exportFullBackupJson,
-  exportTransactionsCsvRange,
-  importCsvTransactions,
-  triggerBrowserDownload,
-} from '../services/exportImportService'
 import { fetchBills } from '../services/billService'
 import { fetchInstallments } from '../services/installmentService'
-import { reconcileWalletBalances } from '../services/reconciliationService'
 import {
   dispatchLocalNotificationIfPermitted,
+  getPwaBackgroundSupport,
   getReminderPermissionStatus,
   getReminderPreferences,
   requestReminderPermission,
   saveReminderPreferences,
   syncDeviceReminderNotifications,
+  type PwaBackgroundSupport,
   type ReminderPermissionStatus,
   type ReminderPreferences,
 } from '../services/reminderService'
 import { resetAllUserData } from '../services/seeder'
 import { showToast } from '../services/toastService'
-import { fetchWallets } from '../services/walletService'
 import { DompetkuError } from '../types/dompetku'
+
+type SettingsTab = 'umum' | 'notifikasi' | 'keamanan' | 'perangkat'
 
 export function SettingsPage() {
   const { user, signOut, deleteAccount } = useAuth()
   const { triggerRefresh } = useDompetku()
 
+  const [activeTab, setActiveTab] = useState<SettingsTab>('umum')
   const [guideOpen, setGuideOpen] = useState(false)
   const [confirmSignOut, setConfirmSignOut] = useState(false)
   const [signingOut, setSigningOut] = useState(false)
@@ -60,55 +55,33 @@ export function SettingsPage() {
   const [resetDoneMessage, setResetDoneMessage] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
 
-  // Data Export / Import / Reconciliation modal
-  const [dataModalOpen, setDataModalOpen] = useState(false)
-  const [dataBusy, setDataBusy] = useState(false)
-  const [dataStatus, setDataStatus] = useState<string | null>(null)
-  const [exportStart, setExportStart] = useState(() => {
-    const d = new Date()
-    d.setDate(1)
-    return d.toISOString().slice(0, 10)
-  })
-  const [exportEnd, setExportEnd] = useState(() => new Date().toISOString().slice(0, 10))
-
-  // Security (PIN Lock + Delete Account) modal
-  const [securityModalOpen, setSecurityModalOpen] = useState(false)
   const [pinEnabled, setPinEnabled] = useState(() => isAppLockEnabled())
   const [pinInput, setPinInput] = useState('')
+  const [disablePinInput, setDisablePinInput] = useState('')
   const [deletePassword, setDeletePassword] = useState('')
   const [confirmDeleteAccount, setConfirmDeleteAccount] = useState(false)
   const [securityBusy, setSecurityBusy] = useState(false)
   const [securityMsg, setSecurityMsg] = useState<string | null>(null)
 
-  // Reminder & Notification modal
-  const [reminderModalOpen, setReminderModalOpen] = useState(false)
   const [reminderPrefs, setReminderPrefs] = useState<ReminderPreferences>(() =>
     getReminderPreferences(),
   )
   const [notifPerm, setNotifPerm] = useState<ReminderPermissionStatus>('prompt')
+  const [bgSupport, setBgSupport] = useState<PwaBackgroundSupport>('service-worker')
   const [reminderBusy, setReminderBusy] = useState(false)
 
   useEffect(() => {
     void getReminderPermissionStatus().then(setNotifPerm)
-  }, [reminderModalOpen])
+    void getPwaBackgroundSupport().then(setBgSupport)
+  }, [])
 
   useEffect(() => {
-    if (
-      !confirmSignOut &&
-      !confirmReset &&
-      !dataModalOpen &&
-      !securityModalOpen &&
-      !reminderModalOpen
-    ) {
-      return
-    }
+    if (!confirmSignOut && !confirmReset && !confirmDeleteAccount) return
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return
       if (confirmSignOut && !signingOut) setConfirmSignOut(false)
       if (confirmReset && !resetting) setConfirmReset(false)
-      if (dataModalOpen && !dataBusy) setDataModalOpen(false)
-      if (securityModalOpen && !securityBusy) setSecurityModalOpen(false)
-      if (reminderModalOpen && !reminderBusy) setReminderModalOpen(false)
+      if (confirmDeleteAccount && !securityBusy) setConfirmDeleteAccount(false)
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
@@ -117,17 +90,51 @@ export function SettingsPage() {
     signingOut,
     confirmReset,
     resetting,
-    dataModalOpen,
-    dataBusy,
-    securityModalOpen,
+    confirmDeleteAccount,
     securityBusy,
-    reminderModalOpen,
-    reminderBusy,
   ])
 
   const displayName = user?.displayName ?? 'Pengguna Dompetku'
   const initials = displayName.slice(0, 1).toUpperCase()
   const isPasswordAccount = getCurrentUserAuthProviders().includes('password')
+  const hasActiveReminder = reminderPrefs.dueDebtAlertEnabled || reminderPrefs.dailyCheckinEnabled
+
+  const persistAndSyncReminders = async (
+    nextPrefs: ReminderPreferences,
+    toastTitle?: string,
+  ) => {
+    setReminderPrefs(nextPrefs)
+    saveReminderPreferences(nextPrefs)
+    setReminderBusy(true)
+    try {
+      const [bills, installments] = await Promise.all([
+        fetchBills().catch(() => []),
+        fetchInstallments().catch(() => []),
+      ])
+      const scheduled = await syncDeviceReminderNotifications({
+        bills,
+        installments,
+        prefs: nextPrefs,
+      })
+      if (toastTitle) {
+        const desc =
+          scheduled > 0
+            ? Capacitor.isNativePlatform()
+              ? `${scheduled} notifikasi sistem dijadwalkan di perangkat.`
+              : `${scheduled} jadwal pengingat disinkronkan ke latar belakang PWA.`
+            : undefined
+        showToast({ tone: 'success', title: toastTitle, description: desc })
+      }
+    } catch {
+      showToast({
+        tone: 'error',
+        title: 'Gagal menyinkronkan pengingat',
+        description: 'Perubahan tersimpan lokal, namun penjadwalan perangkat gagal.',
+      })
+    } finally {
+      setReminderBusy(false)
+    }
+  }
 
   const handleSignOut = async () => {
     setSigningOut(true)
@@ -165,103 +172,6 @@ export function SettingsPage() {
     }
   }
 
-  const handleExportCsv = async () => {
-    setDataBusy(true)
-    setDataStatus(null)
-    try {
-      const startDate = new Date(`${exportStart}T00:00:00`)
-      const endDate = new Date(`${exportEnd}T23:59:59`)
-      const { csv, count } = await exportTransactionsCsvRange({ startDate, endDate })
-      triggerBrowserDownload(`dompetku-${exportStart}_sd_${exportEnd}.csv`, csv, 'text/csv;charset=utf-8')
-      const msg = `Berhasil mengekspor ${count} transaksi ke CSV aman.`
-      setDataStatus(msg)
-      showToast({ tone: 'success', title: `Ekspor CSV selesai (${count} transaksi)` })
-    } catch (err) {
-      setDataStatus(err instanceof Error ? err.message : 'Gagal mengekspor CSV.')
-    } finally {
-      setDataBusy(false)
-    }
-  }
-
-  const handleExportJson = async () => {
-    setDataBusy(true)
-    setDataStatus(null)
-    try {
-      const json = await exportFullBackupJson()
-      triggerBrowserDownload(
-        `dompetku-backup-${new Date().toISOString().slice(0, 10)}.json`,
-        json,
-        'application/json',
-      )
-      const msg = 'Backup lengkap JSON berhasil diunduh.'
-      setDataStatus(msg)
-      showToast({ tone: 'success', title: 'Backup JSON berhasil diunduh' })
-    } catch (err) {
-      setDataStatus(err instanceof Error ? err.message : 'Gagal membuat backup JSON.')
-    } finally {
-      setDataBusy(false)
-    }
-  }
-
-  const handleImportCsvFile = async (file: File | null) => {
-    if (!file) return
-    setDataBusy(true)
-    setDataStatus(null)
-    try {
-      const csvText = await file.text()
-      const [wallets, categories] = await Promise.all([fetchWallets(false), fetchCategories(false)])
-      const defaultWallet = wallets[0]
-      const defaultExp = categories.find((c) => c.type === 'expense')
-      const defaultInc = categories.find((c) => c.type === 'income')
-      if (!defaultWallet || !defaultExp || !defaultInc) {
-        throw new DompetkuError('Pastikan minimal 1 dompet dan kategori aktif tersedia.')
-      }
-      const res = await importCsvTransactions({
-        csvText,
-        walletId: defaultWallet.id,
-        defaultExpenseCategoryId: defaultExp.id,
-        defaultIncomeCategoryId: defaultInc.id,
-      })
-      triggerRefresh()
-      const msg = `Impor selesai: ${res.imported} transaksi ditambahkan, ${res.skippedDuplicates} duplikat dilewati.`
-      setDataStatus(msg)
-      showToast({
-        tone: 'success',
-        title: `Impor CSV selesai (${res.imported} transaksi)`,
-        description:
-          res.skippedDuplicates > 0 ? `${res.skippedDuplicates} entri duplikat dilewati.` : undefined,
-      })
-    } catch (err) {
-      setDataStatus(err instanceof Error ? err.message : 'Gagal mengimpor file CSV.')
-    } finally {
-      setDataBusy(false)
-    }
-  }
-
-  const handleReconcileBalances = async () => {
-    setDataBusy(true)
-    setDataStatus(null)
-    try {
-      const report = await reconcileWalletBalances({ applyRepair: true, rebuildAggregates: true })
-      const fixedCount = report.filter((r) => Math.abs(r.discrepancy) >= 0.01).length
-      triggerRefresh()
-      const msg =
-        fixedCount > 0
-          ? `Rekonsiliasi selesai: ${fixedCount} dompet disinkronkan ulang dan ringkasan bulanan diperbarui.`
-          : 'Semua saldo dompet sudah sesuai dengan histori transaksi.'
-      setDataStatus(msg)
-      showToast({
-        tone: 'success',
-        title: fixedCount > 0 ? `${fixedCount} dompet direkonsiliasi` : 'Saldo dompet sudah sesuai',
-        description: fixedCount > 0 ? 'Ringkasan bulanan telah disinkronkan ulang.' : undefined,
-      })
-    } catch (err) {
-      setDataStatus(err instanceof Error ? err.message : 'Gagal melakukan rekonsiliasi saldo.')
-    } finally {
-      setDataBusy(false)
-    }
-  }
-
   const handleSavePin = async () => {
     setSecurityBusy(true)
     setSecurityMsg(null)
@@ -282,22 +192,41 @@ export function SettingsPage() {
     }
   }
 
-  const handleDisablePin = () => {
-    disableAppPinLock()
-    setPinEnabled(false)
-    setSecurityMsg('Kunci PIN lokal dinonaktifkan.')
-    showToast({ tone: 'info', title: 'Kunci PIN lokal dinonaktifkan' })
+  const handleDisablePin = async () => {
+    if (!disablePinInput.trim()) {
+      setSecurityMsg('Masukkan PIN saat ini untuk menonaktifkan Kunci PIN.')
+      return
+    }
+    setSecurityBusy(true)
+    setSecurityMsg(null)
+    try {
+      const ok = await verifyAppPin(disablePinInput)
+      if (!ok) {
+        setSecurityMsg('PIN saat ini tidak cocok.')
+        return
+      }
+      disableAppPinLock()
+      setPinEnabled(false)
+      setDisablePinInput('')
+      setSecurityMsg('Kunci PIN lokal dinonaktifkan.')
+      showToast({ tone: 'info', title: 'Kunci PIN lokal dinonaktifkan' })
+    } catch (err) {
+      setSecurityMsg(err instanceof DompetkuError ? err.message : 'Gagal memverifikasi PIN.')
+    } finally {
+      setSecurityBusy(false)
+    }
   }
 
   const handleDeleteAccount = async () => {
     if (!deleteAccount) return
     setSecurityBusy(true)
-    setSecurityMsg(null)
+    setError(null)
     try {
       await deleteAccount(isPasswordAccount ? deletePassword : undefined)
-      setSecurityModalOpen(false)
+      setConfirmDeleteAccount(false)
+      setDeletePassword('')
     } catch (err) {
-      setSecurityMsg(
+      setError(
         err instanceof DompetkuError
           ? err.message
           : 'Gagal menghapus akun. Pastikan verifikasi ulang berhasil.',
@@ -312,13 +241,22 @@ export function SettingsPage() {
     try {
       const nextPerm = await requestReminderPermission()
       setNotifPerm(nextPerm)
+      const nextBg = await getPwaBackgroundSupport()
+      setBgSupport(nextBg)
       if (nextPerm === 'granted') {
         const [bills, installments] = await Promise.all([
           fetchBills().catch(() => []),
           fetchInstallments().catch(() => []),
         ])
         await syncDeviceReminderNotifications({ bills, installments, prefs: reminderPrefs })
-        showToast({ tone: 'success', title: 'Izin notifikasi diaktifkan' })
+        showToast({
+          tone: 'success',
+          title: 'Izin notifikasi diaktifkan',
+          description:
+            nextBg === 'periodic-sync'
+              ? 'Notifikasi latar belakang PWA telah dijadwalkan otomatis.'
+              : undefined,
+        })
       } else if (nextPerm === 'denied') {
         showToast({
           tone: 'warning',
@@ -326,32 +264,11 @@ export function SettingsPage() {
           description: 'Aktifkan izin notifikasi di setelan browser atau perangkat.',
         })
       }
-    } finally {
-      setReminderBusy(false)
-    }
-  }
-
-  const handleSaveReminderSettings = async () => {
-    setReminderBusy(true)
-    try {
-      saveReminderPreferences(reminderPrefs)
-      const [bills, installments] = await Promise.all([
-        fetchBills().catch(() => []),
-        fetchInstallments().catch(() => []),
-      ])
-      const scheduled = await syncDeviceReminderNotifications({
-        bills,
-        installments,
-        prefs: reminderPrefs,
-      })
-      setReminderModalOpen(false)
+    } catch {
       showToast({
-        tone: 'success',
-        title: 'Pengingat jatuh tempo diperbarui',
-        description:
-          Capacitor.isNativePlatform() && scheduled > 0
-            ? `${scheduled} notifikasi sistem dijadwalkan di perangkat.`
-            : undefined,
+        tone: 'error',
+        title: 'Gagal meminta izin notifikasi',
+        description: 'Silakan coba lagi dari pengaturan perangkat atau browser.',
       })
     } finally {
       setReminderBusy(false)
@@ -362,6 +279,7 @@ export function SettingsPage() {
     const sent = await dispatchLocalNotificationIfPermitted(
       'Pengingat Dompetku Aktif',
       'Notifikasi pengingat jatuh tempo tagihan & cicilan berjalan normal.',
+      '/dompet?tab=tagihan',
     )
     if (sent) {
       showToast({ tone: 'success', title: 'Notifikasi uji dikirim ke perangkat' })
@@ -374,41 +292,27 @@ export function SettingsPage() {
     }
   }
 
+  const permLabel =
+    notifPerm === 'granted'
+      ? 'Aktif'
+      : notifPerm === 'denied'
+        ? 'Diblokir'
+        : notifPerm === 'unsupported'
+          ? 'Tidak Didukung'
+          : 'Belum Aktif'
+
+  const bgSupportCopy =
+    bgSupport === 'native'
+      ? 'Pada aplikasi Android, pengingat jatuh tempo dan cek harian dijadwalkan lokal dan tetap masuk meski aplikasi ditutup.'
+      : bgSupport === 'periodic-sync'
+        ? 'Notifikasi latar belakang PWA aktif melalui Service Worker dan Periodic Background Sync sehingga pengingat tetap dicek meski tab ditutup.'
+        : bgSupport === 'service-worker'
+          ? 'Notifikasi PWA berjalan melalui Service Worker saat aplikasi dibuka atau aktif di latar belakang browser. Untuk pengecekan otomatis saat aplikasi ditutup penuh, pasang sebagai PWA di Chrome/Edge atau gunakan APK Android.'
+          : 'Browser ini belum mendukung Notification API untuk pengingat perangkat.'
+
   return (
     <div className="stack-col">
-      {/* Account Summary Strip */}
-      <section className="glass-card card-pad strip-bar auth-stagger-1" aria-label="Profil akun">
-        <div style={{ display: 'flex', alignItems: 'center', gap: 14, minWidth: 0 }}>
-          <div className="avatar-dot" style={{ width: 48, height: 48, fontSize: 17 }}>
-            {user?.avatarUrl ? (
-              <img src={user.avatarUrl} alt={displayName} referrerPolicy="no-referrer" />
-            ) : (
-              initials
-            )}
-          </div>
-          <div style={{ minWidth: 0 }}>
-            <div style={{ fontSize: 16, fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-              {displayName}
-            </div>
-            {user?.email && (
-              <div style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                {user.email}
-              </div>
-            )}
-          </div>
-        </div>
-
-        <button
-          type="button"
-          className="btn btn-danger settings-signout-btn"
-          onClick={() => setConfirmSignOut(true)}
-        >
-          <LogOut size={16} aria-hidden="true" />
-          Keluar dari Akun
-        </button>
-      </section>
-
-      {error && (
+      {error && !confirmSignOut && !confirmReset && !confirmDeleteAccount && (
         <div className="error-box" role="alert">
           {error}
         </div>
@@ -430,478 +334,590 @@ export function SettingsPage() {
         </div>
       )}
 
-      {/* 2-Column Preference Cards */}
-      <div className="settings-grid cascade-list">
-        <Link
-          to="/pengaturan/kategori"
-          className="glass-card settings-card-link"
-        >
-          <div className="tx-icon" style={{ background: 'var(--transfer-bg)', color: 'var(--transfer)' }}>
-            <Tag size={17} aria-hidden="true" />
-          </div>
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontSize: 14.5, fontWeight: 600 }}>Kelola kategori</div>
-            <div style={{ fontSize: 12.5, color: 'var(--text-muted)', marginTop: 2 }}>
-              Tambah, ubah, atau arsipkan kategori pemasukan dan pengeluaran
+      <div className="settings-rail-layout">
+        <aside className="settings-rail" aria-label="Menu pengaturan">
+          <section className="glass-card settings-profile-card" aria-label="Profil akun">
+            <div className="settings-profile-top">
+              <div className="avatar-dot" style={{ width: 44, height: 44, fontSize: 16 }}>
+                {user?.avatarUrl ? (
+                  <img src={user.avatarUrl} alt={displayName} referrerPolicy="no-referrer" />
+                ) : (
+                  initials
+                )}
+              </div>
+              <div style={{ minWidth: 0 }}>
+                <div className="settings-profile-name">{displayName}</div>
+                {user?.email && <div className="settings-profile-email">{user.email}</div>}
+              </div>
             </div>
-          </div>
-          <ChevronRight size={18} style={{ color: 'var(--text-muted)', flexShrink: 0 }} aria-hidden="true" />
-        </Link>
 
-        <button
-          type="button"
-          className="glass-card settings-card-link"
-          onClick={() => {
-            setDataStatus(null)
-            setDataModalOpen(true)
-          }}
-        >
-          <div className="tx-icon" style={{ background: 'var(--transfer-bg)', color: 'var(--transfer)' }}>
-            <Download size={17} aria-hidden="true" />
-          </div>
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontSize: 14.5, fontWeight: 600 }}>Ekspor, Impor &amp; Rekonsiliasi</div>
-            <div style={{ fontSize: 12.5, color: 'var(--text-muted)', marginTop: 2 }}>
-              Ekspor CSV/JSON aman, impor mutasi anti-duplikat, dan hitung ulang saldo
-            </div>
-          </div>
-          <ChevronRight size={18} style={{ color: 'var(--text-muted)', flexShrink: 0 }} aria-hidden="true" />
-        </button>
+            <button
+              type="button"
+              className="btn btn-danger btn-sm settings-rail-signout"
+              onClick={() => {
+                setError(null)
+                setConfirmSignOut(true)
+              }}
+            >
+              <LogOut size={15} aria-hidden="true" />
+              Keluar dari Akun
+            </button>
+          </section>
 
-        <button
-          type="button"
-          className="glass-card settings-card-link"
-          onClick={() => setReminderModalOpen(true)}
-        >
-          <div className="tx-icon" style={{ background: 'var(--transfer-bg)', color: 'var(--transfer)' }}>
-            <Bell size={17} aria-hidden="true" />
-          </div>
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontSize: 14.5, fontWeight: 600 }}>Pengingat Jatuh Tempo &amp; Notifikasi</div>
-            <div style={{ fontSize: 12.5, color: 'var(--text-muted)', marginTop: 2 }}>
-              {reminderPrefs.dueDebtAlertEnabled ? 'Pengingat H-1 aktif' : 'Pengingat H-1 nonaktif'}
-              {reminderPrefs.dailyCheckinEnabled ? ` · Harian ${String(reminderPrefs.dailyHour).padStart(2, '0')}:00` : ''}
-            </div>
-          </div>
-          <ChevronRight size={18} style={{ color: 'var(--text-muted)', flexShrink: 0 }} aria-hidden="true" />
-        </button>
+          <nav className="glass-card settings-rail-nav" role="tablist" aria-label="Kategori pengaturan">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'umum'}
+              className={`settings-rail-tab${activeTab === 'umum' ? ' active' : ''}`}
+              onClick={() => setActiveTab('umum')}
+            >
+              <span className="settings-rail-tab-left">
+                <FileSpreadsheet size={16} aria-hidden="true" />
+                Keuangan &amp; Data
+              </span>
+              <span className="settings-badge-muted">3</span>
+            </button>
 
-        <Link
-          to="/dompet?tab=tagihan"
-          className="glass-card settings-card-link"
-        >
-          <div className="tx-icon" style={{ background: 'var(--transfer-bg)', color: 'var(--transfer)' }}>
-            <CalendarClock size={17} aria-hidden="true" />
-          </div>
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontSize: 14.5, fontWeight: 600 }}>Tagihan &amp; Cicilan</div>
-            <div style={{ fontSize: 12.5, color: 'var(--text-muted)', marginTop: 2 }}>
-              Kelola daftar tagihan bulanan, cicilan bertenor, dan pengingat H-1
-            </div>
-          </div>
-          <ChevronRight size={18} style={{ color: 'var(--text-muted)', flexShrink: 0 }} aria-hidden="true" />
-        </Link>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'notifikasi'}
+              className={`settings-rail-tab${activeTab === 'notifikasi' ? ' active' : ''}`}
+              onClick={() => setActiveTab('notifikasi')}
+            >
+              <span className="settings-rail-tab-left">
+                <Bell size={16} aria-hidden="true" />
+                Pengingat &amp; Notifikasi
+              </span>
+              <span className={hasActiveReminder ? 'settings-badge-mint' : 'settings-badge-muted'}>
+                {hasActiveReminder ? 'Aktif' : 'Off'}
+              </span>
+            </button>
 
-        <button
-          type="button"
-          className="glass-card settings-card-link"
-          onClick={() => {
-            setSecurityMsg(null)
-            setConfirmDeleteAccount(false)
-            setSecurityModalOpen(true)
-          }}
-        >
-          <div className="tx-icon" style={{ background: 'var(--transfer-bg)', color: 'var(--transfer)' }}>
-            <Lock size={17} aria-hidden="true" />
-          </div>
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontSize: 14.5, fontWeight: 600 }}>Keamanan PIN &amp; Privasi Akun</div>
-            <div style={{ fontSize: 12.5, color: 'var(--text-muted)', marginTop: 2 }}>
-              Kunci PIN lokal aplikasi dan hapus akun permanen dengan verifikasi ulang
-            </div>
-          </div>
-          <ChevronRight size={18} style={{ color: 'var(--text-muted)', flexShrink: 0 }} aria-hidden="true" />
-        </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'keamanan'}
+              className={`settings-rail-tab${activeTab === 'keamanan' ? ' active' : ''}`}
+              onClick={() => setActiveTab('keamanan')}
+            >
+              <span className="settings-rail-tab-left">
+                <Lock size={16} aria-hidden="true" />
+                Keamanan &amp; PIN
+              </span>
+              <span className={pinEnabled ? 'settings-badge-mint' : 'settings-badge-muted'}>
+                {pinEnabled ? 'Aktif' : 'Off'}
+              </span>
+            </button>
 
-        <button type="button" className="glass-card settings-card-link" onClick={() => setGuideOpen(true)}>
-          <div className="tx-icon" style={{ background: 'var(--transfer-bg)', color: 'var(--transfer)' }}>
-            <Smartphone size={17} aria-hidden="true" />
-          </div>
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontSize: 14.5, fontWeight: 600 }}>Cara pasang di Layar Utama iPhone</div>
-            <div style={{ fontSize: 12.5, color: 'var(--text-muted)', marginTop: 2 }}>
-              Panduan menggunakan Dompetku sebagai PWA di Safari iOS
-            </div>
-          </div>
-          <ChevronRight size={18} style={{ color: 'var(--text-muted)', flexShrink: 0 }} aria-hidden="true" />
-        </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'perangkat'}
+              className={`settings-rail-tab${activeTab === 'perangkat' ? ' active' : ''}`}
+              onClick={() => setActiveTab('perangkat')}
+            >
+              <span className="settings-rail-tab-left">
+                <Smartphone size={16} aria-hidden="true" />
+                Perangkat &amp; Bahaya
+              </span>
+            </button>
+          </nav>
+        </aside>
 
-        <button
-          type="button"
-          className="glass-card settings-card-link settings-card-danger"
-          onClick={() => {
-            setError(null)
-            setResetPassword('')
-            setConfirmReset(true)
-          }}
-        >
-          <div className="tx-icon" style={{ background: 'var(--expense-bg)', color: 'var(--expense)' }}>
-            <Trash2 size={17} aria-hidden="true" />
-          </div>
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontSize: 14.5, fontWeight: 600, color: 'var(--expense)' }}>
-              Hapus semua data
-            </div>
-            <div style={{ fontSize: 12.5, color: 'var(--text-muted)', marginTop: 2 }}>
-              Bersihkan semua transaksi, dompet, dan kategori khusus untuk memulai ulang
-            </div>
-          </div>
-          <ChevronRight size={18} style={{ color: 'var(--text-muted)', flexShrink: 0 }} aria-hidden="true" />
-        </button>
+        <div className="settings-main" role="tabpanel">
+          {activeTab === 'umum' && (
+            <>
+              <section className="glass-card settings-panel">
+                <div className="settings-panel-head">
+                  <div>
+                    <h2 className="settings-panel-title">Kelola Data &amp; Pintasan Keuangan</h2>
+                    <p className="settings-panel-sub">
+                      Akses cepat laporan Excel, kategori transaksi, dan daftar tagihan rutin.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="settings-row-list">
+                  <Link to="/laporan" className="settings-row is-interactive">
+                    <div className="settings-row-left">
+                      <div className="tx-icon" style={{ background: 'var(--transfer-bg)', color: 'var(--transfer)' }}>
+                        <FileSpreadsheet size={17} aria-hidden="true" />
+                      </div>
+                      <div style={{ minWidth: 0 }}>
+                        <div className="settings-row-title">Ekspor Laporan Excel (.xlsx)</div>
+                        <div className="settings-row-desc">
+                          Unduh ringkasan kas, transaksi, dompet, anggaran, dan tagihan dalam satu file Excel.
+                        </div>
+                      </div>
+                    </div>
+                    <span className="btn btn-sm">Buka</span>
+                  </Link>
+
+                  <Link to="/pengaturan/kategori" className="settings-row is-interactive">
+                    <div className="settings-row-left">
+                      <div className="tx-icon" style={{ background: 'var(--transfer-bg)', color: 'var(--transfer)' }}>
+                        <Tag size={17} aria-hidden="true" />
+                      </div>
+                      <div style={{ minWidth: 0 }}>
+                        <div className="settings-row-title">Kelola Kategori</div>
+                        <div className="settings-row-desc">
+                          Tambah, ubah, atau arsipkan kategori pemasukan dan pengeluaran.
+                        </div>
+                      </div>
+                    </div>
+                    <span className="btn btn-sm">Kelola</span>
+                  </Link>
+
+                  <Link to="/dompet?tab=tagihan" className="settings-row is-interactive">
+                    <div className="settings-row-left">
+                      <div className="tx-icon" style={{ background: 'var(--transfer-bg)', color: 'var(--transfer)' }}>
+                        <CalendarClock size={17} aria-hidden="true" />
+                      </div>
+                      <div style={{ minWidth: 0 }}>
+                        <div className="settings-row-title">Tagihan &amp; Cicilan</div>
+                        <div className="settings-row-desc">
+                          Kelola daftar tagihan bulanan, cicilan bertenor, dan jadwal jatuh tempo.
+                        </div>
+                      </div>
+                    </div>
+                    <span className="btn btn-sm">Kelola</span>
+                  </Link>
+                </div>
+              </section>
+
+              <section className="glass-card settings-panel">
+                <div className="settings-panel-head">
+                  <div>
+                    <h2 className="settings-panel-title">Pengingat Cepat</h2>
+                    <p className="settings-panel-sub">
+                      Ubah status pengingat langsung tanpa membuka jendela terpisah.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="settings-row-list">
+                  <div className="settings-row">
+                    <div className="settings-row-left">
+                      <div className="tx-icon" style={{ background: 'var(--transfer-bg)', color: 'var(--transfer)' }}>
+                        <Bell size={17} aria-hidden="true" />
+                      </div>
+                      <div style={{ minWidth: 0 }}>
+                        <div className="settings-row-title">Pengingat jatuh tempo</div>
+                        <div className="settings-row-desc">
+                          Beri tahu sebelum tagihan bulanan atau cicilan jatuh tempo.
+                        </div>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={reminderPrefs.dueDebtAlertEnabled}
+                      aria-label="Pengingat jatuh tempo"
+                      className="settings-switch"
+                      disabled={reminderBusy}
+                      onClick={() =>
+                        void persistAndSyncReminders(
+                          {
+                            ...reminderPrefs,
+                            dueDebtAlertEnabled: !reminderPrefs.dueDebtAlertEnabled,
+                          },
+                          !reminderPrefs.dueDebtAlertEnabled
+                            ? 'Pengingat jatuh tempo diaktifkan'
+                            : 'Pengingat jatuh tempo dinonaktifkan',
+                        )
+                      }
+                    />
+                  </div>
+
+                  <div className="settings-row">
+                    <div className="settings-row-left">
+                      <div className="tx-icon" style={{ background: 'var(--surface-tile)', color: 'var(--text-primary)', border: '1px solid var(--border-subtle)' }}>
+                        <Lock size={17} aria-hidden="true" />
+                      </div>
+                      <div style={{ minWidth: 0 }}>
+                        <div className="settings-row-title">Kunci PIN Lokal</div>
+                        <div className="settings-row-desc">
+                          {pinEnabled
+                            ? 'Kunci PIN aktif. Aplikasi mengunci otomatis setelah 30 detik tidak aktif.'
+                            : 'Kunci otomatis aplikasi di perangkat ini setelah 30 detik tidak aktif.'}
+                        </div>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => setActiveTab('keamanan')}
+                    >
+                      {pinEnabled ? 'Kelola PIN' : 'Aktifkan PIN'}
+                    </button>
+                  </div>
+                </div>
+              </section>
+            </>
+          )}
+
+          {activeTab === 'notifikasi' && (
+            <section className="glass-card settings-panel">
+              <div className="settings-panel-head">
+                <div>
+                  <h2 className="settings-panel-title">Pengingat Jatuh Tempo &amp; Notifikasi</h2>
+                  <p className="settings-panel-sub">
+                    Atur izin notifikasi perangkat dan jadwal pengingat latar belakang.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  disabled={reminderBusy || notifPerm !== 'granted'}
+                  onClick={() => void handleTestReminderNotification()}
+                >
+                  Tes Notifikasi
+                </button>
+              </div>
+
+              <div className="settings-panel-body">
+                <div className="settings-inline-callout">
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                      <span style={{ fontSize: 13.5, fontWeight: 600 }}>
+                        Izin Notifikasi Perangkat: {permLabel}
+                      </span>
+                      {notifPerm === 'granted' && (
+                        <span className="settings-badge-mint">
+                          {bgSupport === 'native'
+                            ? 'Latar Belakang Android'
+                            : bgSupport === 'periodic-sync'
+                              ? 'PWA Latar Belakang Aktif'
+                              : 'Service Worker Aktif'}
+                        </span>
+                      )}
+                    </div>
+                    <p className="settings-row-desc" style={{ marginTop: 4 }}>
+                      {bgSupportCopy}
+                    </p>
+                  </div>
+                  {notifPerm !== 'granted' && notifPerm !== 'unsupported' && (
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      disabled={reminderBusy}
+                      onClick={() => void handleRequestNotifPermission()}
+                    >
+                      Aktifkan Izin
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="settings-row-list settings-row-bordered-top">
+                <div className="settings-row">
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <div className="settings-row-title">Ingatkan jatuh tempo tagihan &amp; cicilan</div>
+                    <div className="settings-row-desc">
+                      Pengingat dikirim sebelum tanggal pembayaran tagihan dan cicilan aktif.
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={reminderPrefs.dueDebtAlertEnabled}
+                    aria-label="Ingatkan jatuh tempo tagihan dan cicilan"
+                    className="settings-switch"
+                    disabled={reminderBusy}
+                    onClick={() =>
+                      void persistAndSyncReminders(
+                        {
+                          ...reminderPrefs,
+                          dueDebtAlertEnabled: !reminderPrefs.dueDebtAlertEnabled,
+                        },
+                        'Pengingat jatuh tempo diperbarui',
+                      )
+                    }
+                  />
+                </div>
+
+                <div className="settings-row">
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <div className="settings-row-title">Pengingat catat transaksi harian</div>
+                    <div className="settings-row-desc">
+                      Jadwal pengingat rutin di PWA maupun Android saat izin notifikasi aktif.
+                    </div>
+                  </div>
+                  <div className="settings-row-actions">
+                    <select
+                      id="settings-daily-hour"
+                      name="settings-daily-hour"
+                      className="input settings-hour-select"
+                      aria-label="Jam pengingat harian"
+                      value={reminderPrefs.dailyHour}
+                      disabled={reminderBusy}
+                      onChange={(e) => {
+                        const nextHour = Number.parseInt(e.target.value, 10) || 20
+                        void persistAndSyncReminders(
+                          { ...reminderPrefs, dailyHour: nextHour },
+                          'Jam pengingat harian diperbarui',
+                        )
+                      }}
+                    >
+                      {Array.from({ length: 17 }, (_, i) => i + 6).map((h) => (
+                        <option key={h} value={h}>
+                          Pukul {String(h).padStart(2, '0')}:00
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={reminderPrefs.dailyCheckinEnabled}
+                      aria-label="Pengingat catat transaksi harian"
+                      className="settings-switch"
+                      disabled={reminderBusy}
+                      onClick={() =>
+                        void persistAndSyncReminders(
+                          {
+                            ...reminderPrefs,
+                            dailyCheckinEnabled: !reminderPrefs.dailyCheckinEnabled,
+                          },
+                          !reminderPrefs.dailyCheckinEnabled
+                            ? 'Pengingat harian diaktifkan'
+                            : 'Pengingat harian dinonaktifkan',
+                        )
+                      }
+                    />
+                  </div>
+                </div>
+              </div>
+            </section>
+          )}
+
+          {activeTab === 'keamanan' && (
+            <section className="glass-card settings-panel">
+              <div className="settings-panel-head">
+                <div>
+                  <h2 className="settings-panel-title">Keamanan PIN &amp; Privasi Akun</h2>
+                  <p className="settings-panel-sub">
+                    Lindungi akses Dompetku di perangkat ini dengan PIN 4 sampai 8 digit.
+                  </p>
+                </div>
+                <span className={pinEnabled ? 'settings-badge-mint' : 'settings-badge-muted'}>
+                  {pinEnabled ? 'PIN Aktif' : 'PIN Nonaktif'}
+                </span>
+              </div>
+
+              <div className="settings-panel-body stack-col">
+                {pinEnabled ? (
+                  <div className="stack-col" style={{ gap: 10 }}>
+                    <div className="settings-inline-callout">
+                      <div>
+                        <div style={{ fontSize: 13.5, fontWeight: 600 }}>Kunci PIN Lokal Aktif</div>
+                        <p className="settings-row-desc" style={{ marginTop: 2 }}>
+                          Aplikasi mengunci otomatis setelah 30 detik tidak aktif di perangkat ini.
+                        </p>
+                      </div>
+                    </div>
+                    <label htmlFor="settings-disable-pin-input" className="field-label">
+                      Verifikasi PIN Saat Ini untuk Menonaktifkan
+                    </label>
+                    <div className="settings-pin-row">
+                      <input
+                        id="settings-disable-pin-input"
+                        name="settings-disable-pin-input"
+                        type="password"
+                        inputMode="numeric"
+                        maxLength={8}
+                        className="input mono settings-pin-input"
+                        placeholder="Masukkan PIN saat ini"
+                        value={disablePinInput}
+                        disabled={securityBusy}
+                        onChange={(e) => setDisablePinInput(e.target.value.replace(/[^0-9]/g, ''))}
+                      />
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        disabled={securityBusy || disablePinInput.length < 4}
+                        onClick={() => void handleDisablePin()}
+                      >
+                        Nonaktifkan Kunci PIN
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="stack-col" style={{ gap: 10 }}>
+                    <label htmlFor="settings-pin-input" className="field-label">
+                      Buat PIN Lokal (4-8 digit)
+                    </label>
+                    <div className="settings-pin-row">
+                      <input
+                        id="settings-pin-input"
+                        name="settings-pin-input"
+                        type="password"
+                        inputMode="numeric"
+                        maxLength={8}
+                        className="input mono settings-pin-input"
+                        placeholder="Masukkan PIN 4-8 digit"
+                        value={pinInput}
+                        disabled={securityBusy}
+                        onChange={(e) => setPinInput(e.target.value.replace(/[^0-9]/g, ''))}
+                      />
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        disabled={securityBusy || pinInput.length < 4}
+                        onClick={() => void handleSavePin()}
+                      >
+                        Aktifkan Kunci PIN
+                      </button>
+                    </div>
+                    <div className="settings-row-desc">
+                      PIN di-hash secara lokal dengan salt acak dan mengunci layar otomatis setelah 30 detik tidak aktif.
+                    </div>
+                  </div>
+                )}
+
+                {securityMsg && (
+                  <div role="status" style={{ fontSize: 13, fontWeight: 600, color: 'var(--brand)' }}>
+                    {securityMsg}
+                  </div>
+                )}
+              </div>
+            </section>
+          )}
+
+          {activeTab === 'perangkat' && (
+            <>
+              <section className="glass-card settings-panel">
+                <div className="settings-row-list">
+                  <div className="settings-row">
+                    <div className="settings-row-left">
+                      <div className="tx-icon" style={{ background: 'var(--transfer-bg)', color: 'var(--transfer)' }}>
+                        <Smartphone size={17} aria-hidden="true" />
+                      </div>
+                      <div style={{ minWidth: 0 }}>
+                        <div className="settings-row-title">Cara pasang di Layar Utama iPhone</div>
+                        <div className="settings-row-desc">
+                          Panduan menggunakan Dompetku sebagai aplikasi PWA layar penuh di Safari iOS.
+                        </div>
+                      </div>
+                    </div>
+                    <button type="button" className="btn btn-sm" onClick={() => setGuideOpen(true)}>
+                      Lihat Panduan
+                    </button>
+                  </div>
+                </div>
+              </section>
+
+              <section className="settings-danger-card" aria-label="Zona bahaya">
+                <div className="settings-danger-head">
+                  <ShieldAlert size={15} aria-hidden="true" />
+                  Zona Bahaya
+                </div>
+                <div className="settings-row-list">
+                  <div className="settings-row">
+                    <div style={{ minWidth: 0, flex: 1 }}>
+                      <div className="settings-row-title" style={{ color: 'var(--expense)' }}>
+                        Hapus Semua Data
+                      </div>
+                      <div className="settings-row-desc">
+                        Bersihkan semua transaksi, dompet tambahan, dan kategori khusus untuk memulai ulang.
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-danger btn-sm"
+                      onClick={() => {
+                        setError(null)
+                        setResetPassword('')
+                        setConfirmReset(true)
+                      }}
+                    >
+                      Hapus Data
+                    </button>
+                  </div>
+
+                  <div className="settings-row">
+                    <div style={{ minWidth: 0, flex: 1 }}>
+                      <div className="settings-row-title" style={{ color: 'var(--expense)' }}>
+                        Hapus Akun Permanen
+                      </div>
+                      <div className="settings-row-desc">
+                        Menghapus seluruh data Firestore dan akun autentikasi secara permanen setelah verifikasi ulang.
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-danger btn-sm"
+                      onClick={() => {
+                        setError(null)
+                        setDeletePassword('')
+                        setConfirmDeleteAccount(true)
+                      }}
+                    >
+                      Hapus Akun
+                    </button>
+                  </div>
+                </div>
+              </section>
+            </>
+          )}
+        </div>
       </div>
 
       <IosInstallGuideModal open={guideOpen} onClose={() => setGuideOpen(false)} />
 
-      {/* Data Export / Import / Reconciliation Modal */}
-      {dataModalOpen && (
+      {confirmDeleteAccount && (
         <div
           className="modal-backdrop"
           role="dialog"
           aria-modal="true"
-          aria-labelledby="data-tools-title"
-          onClick={() => !dataBusy && setDataModalOpen(false)}
+          aria-labelledby="delete-account-title"
+          onClick={() => !securityBusy && setConfirmDeleteAccount(false)}
         >
           <div className="modal-panel stack-col" onClick={(e) => e.stopPropagation()}>
-            <h3 id="data-tools-title" className="modal-title">
-              Ekspor, Impor &amp; Rekonsiliasi
+            <h3 id="delete-account-title" className="modal-title">
+              Hapus Akun Permanen?
             </h3>
-
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-              <label className="field">
-                <span className="field-label">Dari tanggal</span>
+            <p style={{ margin: 0, fontSize: 14, color: 'var(--text-muted)', lineHeight: 1.5 }}>
+              Seluruh data transaksi, dompet, anggaran, dan akun autentikasi Anda akan dihapus secara
+              permanen setelah verifikasi ulang dan tidak dapat dikembalikan.
+            </p>
+            {isPasswordAccount && (
+              <label className="field" htmlFor="delete-account-password">
+                <span className="field-label">Kata sandi saat ini</span>
                 <input
-                  type="date"
+                  id="delete-account-password"
+                  name="delete-account-password"
+                  type="password"
                   className="input"
-                  value={exportStart}
-                  disabled={dataBusy}
-                  onChange={(e) => setExportStart(e.target.value)}
+                  placeholder="Masukkan kata sandi saat ini"
+                  value={deletePassword}
+                  disabled={securityBusy}
+                  onChange={(e) => setDeletePassword(e.target.value)}
                 />
               </label>
-              <label className="field">
-                <span className="field-label">Sampai tanggal</span>
-                <input
-                  type="date"
-                  className="input"
-                  value={exportEnd}
-                  disabled={dataBusy}
-                  onChange={(e) => setExportEnd(e.target.value)}
-                />
-              </label>
-            </div>
-
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              <button
-                type="button"
-                className="btn btn-primary btn-sm"
-                disabled={dataBusy}
-                onClick={() => void handleExportCsv()}
-              >
-                Ekspor CSV
-              </button>
-              <button
-                type="button"
-                className="btn btn-sm"
-                disabled={dataBusy}
-                onClick={() => void handleExportJson()}
-              >
-                Backup JSON Penuh
-              </button>
-              <button
-                type="button"
-                className="btn btn-sm"
-                disabled={dataBusy}
-                onClick={() => void handleReconcileBalances()}
-              >
-                Rekonsiliasi Saldo
-              </button>
-            </div>
-
-            <label className="field">
-              <span className="field-label">Impor Mutasi CSV (otomatis cegah duplikat)</span>
-              <input
-                type="file"
-                accept=".csv,text/csv"
-                className="input"
-                disabled={dataBusy}
-                onChange={(e) => void handleImportCsvFile(e.target.files?.[0] ?? null)}
-              />
-            </label>
-
-            {dataStatus && (
-              <div style={{ fontSize: 13, color: 'var(--brand)', fontWeight: 500 }}>{dataStatus}</div>
             )}
-
-            <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-              <button
-                type="button"
-                className="btn"
-                disabled={dataBusy}
-                onClick={() => setDataModalOpen(false)}
-              >
-                Tutup
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Reminder & Notification Settings Modal */}
-      {reminderModalOpen && (
-        <div
-          className="modal-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="reminder-modal-title"
-          onClick={() => !reminderBusy && setReminderModalOpen(false)}
-        >
-          <div className="modal-panel stack-col" onClick={(e) => e.stopPropagation()}>
-            <h3 id="reminder-modal-title" className="modal-title">
-              Pengingat Jatuh Tempo &amp; Notifikasi
-            </h3>
-
-            <div
-              className="glass-card card-pad"
-              style={{ display: 'flex', flexDirection: 'column', gap: 10, background: 'var(--surface-tile)' }}
-            >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                <span style={{ fontSize: 13.5, fontWeight: 600 }}>
-                  Izin Notifikasi Perangkat:{' '}
-                  {notifPerm === 'granted'
-                    ? 'Aktif'
-                    : notifPerm === 'denied'
-                      ? 'Diblokir'
-                      : notifPerm === 'unsupported'
-                        ? 'Tidak Didukung'
-                        : 'Belum Aktif'}
-                </span>
-                {notifPerm !== 'granted' && notifPerm !== 'unsupported' && (
-                  <button
-                    type="button"
-                    className="btn btn-primary btn-sm"
-                    disabled={reminderBusy}
-                    onClick={() => void handleRequestNotifPermission()}
-                  >
-                    Aktifkan Izin
-                  </button>
-                )}
-              </div>
-              <p style={{ margin: 0, fontSize: 12, color: 'var(--text-muted)', lineHeight: 1.45 }}>
-                {Capacitor.isNativePlatform()
-                  ? 'Pada aplikasi Android, pengingat H-1 dan cek harian dijadwalkan lokal dan tetap masuk meski aplikasi ditutup.'
-                  : 'Pada web/PWA, pengingat muncul saat aplikasi dibuka. Untuk pengingat sistem saat aplikasi tertutup penuh, gunakan aplikasi APK Android.'}
-              </p>
-            </div>
-
-            <label style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer', fontSize: 14 }}>
-              <input
-                type="checkbox"
-                checked={reminderPrefs.dueDebtAlertEnabled}
-                onChange={(e) =>
-                  setReminderPrefs((prev) => ({ ...prev, dueDebtAlertEnabled: e.target.checked }))
-                }
-              />
-              <span>Ingatkan jatuh tempo tagihan &amp; cicilan H-1</span>
-            </label>
-
-            <div className="stack-col" style={{ gap: 8 }}>
-              <label style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer', fontSize: 14 }}>
-                <input
-                  type="checkbox"
-                  checked={reminderPrefs.dailyCheckinEnabled}
-                  onChange={(e) =>
-                    setReminderPrefs((prev) => ({ ...prev, dailyCheckinEnabled: e.target.checked }))
-                  }
-                />
-                <span>Pengingat catat transaksi harian (khusus Android / izin aktif)</span>
-              </label>
-
-              {reminderPrefs.dailyCheckinEnabled && (
-                <label className="field">
-                  <span className="field-label">Jam pengingat harian</span>
-                  <select
-                    className="input"
-                    value={reminderPrefs.dailyHour}
-                    onChange={(e) =>
-                      setReminderPrefs((prev) => ({
-                        ...prev,
-                        dailyHour: Number.parseInt(e.target.value, 10) || 20,
-                      }))
-                    }
-                  >
-                    {Array.from({ length: 17 }, (_, i) => i + 6).map((h) => (
-                      <option key={h} value={h}>
-                        Pukul {String(h).padStart(2, '0')}:00
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              )}
-            </div>
-
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'space-between' }}>
-              <button
-                type="button"
-                className="btn btn-sm"
-                disabled={reminderBusy || notifPerm !== 'granted'}
-                onClick={() => void handleTestReminderNotification()}
-              >
-                Tes Notifikasi
-              </button>
-
-              <div style={{ display: 'flex', gap: 8 }}>
-                <button
-                  type="button"
-                  className="btn"
-                  disabled={reminderBusy}
-                  onClick={() => setReminderModalOpen(false)}
-                >
-                  Batal
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  disabled={reminderBusy}
-                  onClick={() => void handleSaveReminderSettings()}
-                >
-                  {reminderBusy ? 'Menyimpan...' : 'Simpan & Terapkan'}
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Security & Permanent Account Deletion Modal */}
-      {securityModalOpen && (
-        <div
-          className="modal-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="security-modal-title"
-          onClick={() => !securityBusy && setSecurityModalOpen(false)}
-        >
-          <div className="modal-panel stack-col" onClick={(e) => e.stopPropagation()}>
-            <h3 id="security-modal-title" className="modal-title">
-              Keamanan PIN &amp; Privasi Akun
-            </h3>
-
-            <div className="field">
-              <span className="field-label">
-                Kunci PIN Lokal ({pinEnabled ? 'Aktif' : 'Nonaktif'})
-              </span>
-              {pinEnabled ? (
-                <button
-                  type="button"
-                  className="btn btn-sm"
-                  disabled={securityBusy}
-                  onClick={handleDisablePin}
-                >
-                  Nonaktifkan Kunci PIN
-                </button>
-              ) : (
-                <div style={{ display: 'flex', gap: 8 }}>
-                  <input
-                    type="password"
-                    inputMode="numeric"
-                    maxLength={8}
-                    className="input mono"
-                    placeholder="PIN 4–8 digit"
-                    value={pinInput}
-                    disabled={securityBusy}
-                    onChange={(e) => setPinInput(e.target.value.replace(/[^0-9]/g, ''))}
-                  />
-                  <button
-                    type="button"
-                    className="btn btn-primary btn-sm"
-                    disabled={securityBusy || pinInput.length < 4}
-                    onClick={() => void handleSavePin()}
-                  >
-                    Aktifkan
-                  </button>
-                </div>
-              )}
-            </div>
-
-            <div
-              className="glass-card card-pad stack-col"
-              style={{ borderColor: 'var(--expense)', background: 'var(--expense-bg)' }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 600, color: 'var(--expense)', fontSize: 13.5 }}>
-                <ShieldAlert size={16} aria-hidden="true" />
-                Hapus Akun Permanen
-              </div>
-              <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-muted)' }}>
-                Menghapus seluruh data Firestore dan akun autentikasi secara permanen setelah
-                verifikasi ulang.
-              </p>
-
-              {!confirmDeleteAccount ? (
-                <button
-                  type="button"
-                  className="btn btn-danger btn-sm"
-                  disabled={securityBusy}
-                  onClick={() => setConfirmDeleteAccount(true)}
-                >
-                  Lanjut Hapus Akun Permanen
-                </button>
-              ) : (
-                <div className="stack-col">
-                  {isPasswordAccount && (
-                    <input
-                      type="password"
-                      className="input"
-                      placeholder="Masukkan kata sandi saat ini"
-                      value={deletePassword}
-                      disabled={securityBusy}
-                      onChange={(e) => setDeletePassword(e.target.value)}
-                    />
-                  )}
-                  <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
-                    <button
-                      type="button"
-                      className="btn btn-sm"
-                      disabled={securityBusy}
-                      onClick={() => setConfirmDeleteAccount(false)}
-                    >
-                      Batal
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-danger btn-sm"
-                      disabled={securityBusy}
-                      onClick={() => void handleDeleteAccount()}
-                    >
-                      {securityBusy ? 'Menghapus...' : 'Konfirmasi Hapus Akun'}
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {securityMsg && (
-              <div style={{ fontSize: 13, fontWeight: 500, color: 'var(--text-primary)' }}>
-                {securityMsg}
+            {error && (
+              <div className="error-box" role="alert">
+                {error}
               </div>
             )}
-
-            <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+            <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
               <button
                 type="button"
                 className="btn"
                 disabled={securityBusy}
-                onClick={() => setSecurityModalOpen(false)}
+                onClick={() => setConfirmDeleteAccount(false)}
               >
-                Tutup
+                Batal
+              </button>
+              <button
+                type="button"
+                className="btn btn-danger"
+                disabled={securityBusy}
+                onClick={() => void handleDeleteAccount()}
+              >
+                {securityBusy ? 'Menghapus...' : 'Konfirmasi Hapus Akun'}
               </button>
             </div>
           </div>
@@ -916,7 +932,7 @@ export function SettingsPage() {
           aria-labelledby="reset-data-title"
           onClick={() => !resetting && setConfirmReset(false)}
         >
-          <div className="modal-panel" onClick={(e) => e.stopPropagation()}>
+          <div className="modal-panel stack-col" onClick={(e) => e.stopPropagation()}>
             <h3 id="reset-data-title" className="modal-title">
               Hapus Semua Data?
             </h3>
@@ -926,14 +942,19 @@ export function SettingsPage() {
               (dompet Tunai Rp 0).
             </p>
             {isPasswordAccount && (
-              <input
-                type="password"
-                className="input"
-                placeholder="Masukkan kata sandi saat ini untuk verifikasi ulang"
-                value={resetPassword}
-                disabled={resetting}
-                onChange={(e) => setResetPassword(e.target.value)}
-              />
+              <label className="field" htmlFor="reset-data-password">
+                <span className="field-label">Kata sandi saat ini</span>
+                <input
+                  id="reset-data-password"
+                  name="reset-data-password"
+                  type="password"
+                  className="input"
+                  placeholder="Masukkan kata sandi saat ini untuk verifikasi ulang"
+                  value={resetPassword}
+                  disabled={resetting}
+                  onChange={(e) => setResetPassword(e.target.value)}
+                />
+              </label>
             )}
             {error && (
               <div className="error-box" role="alert">
@@ -970,7 +991,7 @@ export function SettingsPage() {
           aria-labelledby="signout-title"
           onClick={() => !signingOut && setConfirmSignOut(false)}
         >
-          <div className="modal-panel" onClick={(e) => e.stopPropagation()}>
+          <div className="modal-panel stack-col" onClick={(e) => e.stopPropagation()}>
             <h3 id="signout-title" className="modal-title">
               Keluar dari Dompetku?
             </h3>

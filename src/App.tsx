@@ -27,12 +27,15 @@ const SettingsPage = lazy(() =>
 const CategoriesPage = lazy(() =>
   import('./pages/CategoriesPage').then((m) => ({ default: m.CategoriesPage })),
 )
+const ReportsPage = lazy(() =>
+  import('./pages/ReportsPage').then((m) => ({ default: m.ReportsPage })),
+)
 
 function FullScreenLoading() {
   return (
     <div
       style={{
-        minHeight: '100dvh',
+        minHeight: '100svh',
         display: 'grid',
         placeItems: 'center',
         padding: 24,
@@ -54,43 +57,53 @@ function AppRoutes() {
   }
 
   return (
-    <DompetkuProvider key={user?.id ?? 'guest'}>
-      <BrowserRouter>
-        <ToastHost />
-        <Suspense fallback={<FullScreenLoading />}>
-          <Routes>
-            <Route
-              path="/login"
-              element={user ? <Navigate to="/beranda" replace /> : <LoginPage />}
-            />
+    <BrowserRouter>
+      <Routes>
+        <Route
+          path="/login"
+          element={
+            user ? (
+              <Navigate to="/beranda" replace />
+            ) : (
+              <>
+                <ToastHost />
+                <Suspense fallback={<FullScreenLoading />}>
+                  <LoginPage />
+                </Suspense>
+              </>
+            )
+          }
+        />
 
-            <Route
-              element={
-                user ? (
-                  <AppLockGate>
-                    <AppShell />
-                  </AppLockGate>
-                ) : (
-                  <Navigate to="/login" replace />
-                )
-              }
-            >
-              <Route path="/beranda" element={<DashboardPage />} />
-              <Route path="/analitik" element={<AnalyticsPage />} />
-              <Route path="/anggaran" element={<BudgetsPage />} />
-              <Route path="/dompet" element={<WalletsPage />} />
-              <Route path="/pengaturan" element={<SettingsPage />} />
-              <Route path="/pengaturan/kategori" element={<CategoriesPage />} />
-            </Route>
+        <Route
+          element={
+            user ? (
+              <AppLockGate>
+                <DompetkuProvider key={user.id}>
+                  <ToastHost />
+                  <AppShell />
+                </DompetkuProvider>
+              </AppLockGate>
+            ) : (
+              <Navigate to="/login" replace />
+            )
+          }
+        >
+          <Route path="/beranda" element={<DashboardPage />} />
+          <Route path="/analitik" element={<AnalyticsPage />} />
+          <Route path="/anggaran" element={<BudgetsPage />} />
+          <Route path="/dompet" element={<WalletsPage />} />
+          <Route path="/pengaturan" element={<SettingsPage />} />
+          <Route path="/pengaturan/kategori" element={<CategoriesPage />} />
+          <Route path="/laporan" element={<ReportsPage />} />
+        </Route>
 
-            <Route
-              path="*"
-              element={<Navigate to={user ? '/beranda' : '/login'} replace />}
-            />
-          </Routes>
-        </Suspense>
-      </BrowserRouter>
-    </DompetkuProvider>
+        <Route
+          path="*"
+          element={<Navigate to={user ? '/beranda' : '/login'} replace />}
+        />
+      </Routes>
+    </BrowserRouter>
   )
 }
 

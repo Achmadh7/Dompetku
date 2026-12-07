@@ -1,6 +1,24 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import { formatCurrency } from '../lib/formatters'
 
+function usePrefersReducedMotion(): boolean {
+  const [reduced, setReduced] = useState(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      : false,
+  )
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)')
+    const onChange = () => setReduced(mq.matches)
+    mq.addEventListener('change', onChange)
+    return () => mq.removeEventListener('change', onChange)
+  }, [])
+
+  return reduced
+}
+
 interface CurtainMaskProps {
   masked: boolean
   maskText?: string
@@ -49,25 +67,22 @@ export function AnimatedNumber({
   className,
   style,
 }: AnimatedNumberProps) {
-  const [mounted, setMounted] = useState(false)
-
-  useEffect(() => {
-    const raf = requestAnimationFrame(() => setMounted(true))
-    return () => cancelAnimationFrame(raf)
-  }, [])
-
-  const formatted = format(value)
+  const reducedMotion = usePrefersReducedMotion()
+  const safeValue = Number.isFinite(value) ? value : 0
+  const formatted = format(safeValue)
   const chars = Array.from(formatted)
   const totalLen = chars.length
 
   const mergedClass = className ? `tabular ${className}` : 'tabular'
 
-  const odometerNode = (
+  const odometerNode = reducedMotion ? (
+    <span aria-hidden="true">{formatted}</span>
+  ) : (
     <span aria-hidden="true" className="odometer">
       {chars.map((ch, idx) => {
         const rightPos = totalLen - 1 - idx
         if (ch >= '0' && ch <= '9') {
-          const digit = mounted ? Number(ch) : 0
+          const digit = Number(ch)
           return (
             <span key={`d-${rightPos}`} className="odo-slot">
               <span

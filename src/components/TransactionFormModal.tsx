@@ -1,5 +1,7 @@
 import { AlertTriangle, Trash2, X } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { Link } from 'react-router-dom'
+import { useDialogFocusTrap } from '../hooks/useDialogFocusTrap'
 import { useDompetku } from '../hooks/useDompetkuData'
 import { useOnlineStatus } from '../hooks/useOnlineStatus'
 import {
@@ -9,8 +11,9 @@ import {
   parseCurrencyInput,
   toDateTimeLocalValue,
 } from '../lib/formatters'
+import { getPeriodFromDate, parseDateTimeLocalInTimezone } from '../lib/timezone'
 import { fetchBudgetOverview, getBudgetHealthStatus } from '../services/budgetService'
-import { fetchCategoryRules, suggestCategoryForNote } from '../services/categoryRuleService'
+import { suggestCategoryForNote } from '../services/categoryRuleService'
 import { fetchCategories } from '../services/categoryService'
 import { showToast } from '../services/toastService'
 import * as txService from '../services/transactionService'
@@ -25,11 +28,14 @@ import {
   TRANSACTION_TYPE_LABELS,
   getTransactionDisplayTitle,
   type Category,
-  type CategoryKeywordRule,
   type MonthlyBudgetOverview,
   type TransactionItem,
   type Wallet,
 } from '../types/dompetku'
+
+const QUICK_AMOUNTS = [10_000, 25_000, 50_000, 100_000] as const
+const DEFAULT_EXPENSE_NOTES = ['Makan', 'Kopi', 'Transport', 'Belanja'] as const
+const DEFAULT_INCOME_NOTES = ['Gaji', 'Bonus', 'Freelance'] as const
 
 export function TransactionFormModal() {
   const { txModal, closeTransactionModal, triggerRefresh } = useDompetku()
@@ -47,14 +53,23 @@ export function TransactionFormModal() {
 
   const [wallets, setWallets] = useState<Wallet[]>([])
   const [categories, setCategories] = useState<Category[]>([])
-  const [customRules, setCustomRules] = useState<CategoryKeywordRule[]>([])
+  const [monthlyTxHistory, setMonthlyTxHistory] = useState<TransactionItem[]>([])
   const [budgetOverview, setBudgetOverview] = useState<MonthlyBudgetOverview | null>(null)
   const [loadingOptions, setLoadingOptions] = useState(false)
+  const [optionsLoaded, setOptionsLoaded] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [confirmingDelete, setConfirmingDelete] = useState(false)
   const [duplicateWarning, setDuplicateWarning] = useState<TransactionItem | null>(null)
   const [error, setError] = useState<string | null>(null)
   const manualCategoryPickedRef = useRef(false)
+  const panelRef = useRef<HTMLDivElement | null>(null)
+
+  useDialogFocusTrap({
+    open: txModal.open,
+    containerRef: panelRef,
+    onClose: closeTransactionModal,
+    disabled: submitting,
+  })
 
   useEffect(() => {
     if (!txModal.open) return
@@ -74,23 +89,41 @@ export function TransactionFormModal() {
     setError(null)
     manualCategoryPickedRef.current = Boolean(existing)
 
+    let loadMonthlyTx: Promise<TransactionItem[]> = Promise.resolve([])
+    if (!existing) {
+      try {
+        const fn = (txService as Partial<typeof import('../services/transactionService')>)
+          .fetchMonthlyTransactions
+        if (typeof fn === 'function') {
+          loadMonthlyTx = fn(getCurrentMonthPeriod()).catch(() => [])
+        }
+      } catch {
+        loadMonthlyTx = Promise.resolve([])
+      }
+    }
+
     let active = true
     setLoadingOptions(true)
+    setOptionsLoaded(false)
     Promise.all([
-      fetchWallets(false),
-      fetchCategories(false),
-      typeof fetchCategoryRules === 'function'
-        ? fetchCategoryRules().catch(() => [])
-        : Promise.resolve([]),
+      fetchWallets(Boolean(existing)),
+      fetchCategories(Boolean(existing)),
+      loadMonthlyTx,
     ])
-      .then(([loadedWallets, loadedCategories, loadedRules]) => {
+      .then(([loadedWallets, loadedCategories, loadedMonthlyTx]) => {
         if (!active) return
-        setWallets(loadedWallets)
-        setCategories(loadedCategories)
-        setCustomRules(loadedRules)
+        const visibleWallets = existing
+          ? loadedWallets.filter((w) => !w.isArchived || w.id === existing.walletId)
+          : loadedWallets
+        const visibleCategories = existing
+          ? loadedCategories.filter((c) => !c.isArchived || c.id === existing.categoryId)
+          : loadedCategories
+        setWallets(visibleWallets)
+        setCategories(visibleCategories)
+        setMonthlyTxHistory(loadedMonthlyTx)
 
-        if (!existing && loadedWallets.length > 0) {
-          setWalletId(loadedWallets[0].id)
+        if (!existing && visibleWallets.length > 0) {
+          setWalletId(visibleWallets[0].id)
         }
       })
       .catch((err: unknown) => {
@@ -99,22 +132,16 @@ export function TransactionFormModal() {
         }
       })
       .finally(() => {
-        if (active) setLoadingOptions(false)
+        if (active) {
+          setLoadingOptions(false)
+          setOptionsLoaded(true)
+        }
       })
 
     return () => {
       active = false
     }
   }, [txModal.open, txModal.initialType, existing])
-
-  useEffect(() => {
-    if (!txModal.open) return
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !submitting) closeTransactionModal()
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [txModal.open, submitting, closeTransactionModal])
 
   // Sync valid category whenever transaction type or options change
   useEffect(() => {
@@ -136,25 +163,28 @@ export function TransactionFormModal() {
       note,
       type,
       categories,
-      customRules,
+      customRules: [],
     })
     if (suggested && suggested.id !== categoryId) {
       setCategoryId(suggested.id)
     }
-  }, [note, type, categories, customRules, txModal.open, isEditing, categoryId])
+  }, [note, type, categories, txModal.open, isEditing, categoryId])
+
+  const parsedBudgetDate = parseDateTimeLocalInTimezone(dateValue)
+  const budgetTargetPeriod = parsedBudgetDate
+    ? getPeriodFromDate(parsedBudgetDate)
+    : getCurrentMonthPeriod()
+  const budgetTargetYear = budgetTargetPeriod.year
+  const budgetTargetMonth = budgetTargetPeriod.month
 
   useEffect(() => {
     if (!txModal.open || type !== 'expense') {
       setBudgetOverview(null)
       return
     }
-    const parsed = new Date(dateValue)
-    const targetPeriod = Number.isNaN(parsed.getTime())
-      ? getCurrentMonthPeriod()
-      : { year: parsed.getFullYear(), month: parsed.getMonth() + 1 }
 
     let active = true
-    fetchBudgetOverview(targetPeriod)
+    fetchBudgetOverview({ year: budgetTargetYear, month: budgetTargetMonth })
       .then((overview) => {
         if (active) setBudgetOverview(overview)
       })
@@ -165,7 +195,7 @@ export function TransactionFormModal() {
     return () => {
       active = false
     }
-  }, [txModal.open, type, dateValue])
+  }, [txModal.open, type, budgetTargetYear, budgetTargetMonth])
 
   if (!txModal.open) return null
 
@@ -175,14 +205,29 @@ export function TransactionFormModal() {
       ? budgetOverview?.items.find((b) => b.categoryId === categoryId)
       : undefined
   const parsedAmount = parseCurrencyInput(amountText) ?? 0
-  const parsedDateObj = new Date(dateValue)
+  const quickNotePresets = (() => {
+    if (isEditing) return []
+    const counts = new Map<string, number>()
+    for (const item of monthlyTxHistory) {
+      if (item.type !== type || !item.note) continue
+      const trimmed = item.note.trim()
+      if (trimmed.length < 2 || trimmed.length > 36) continue
+      counts.set(trimmed, (counts.get(trimmed) ?? 0) + 1)
+    }
+    const topFromHistory = Array.from(counts.entries())
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 5)
+      .map(([label]) => label)
+    if (topFromHistory.length > 0) return topFromHistory
+    return type === 'expense' ? [...DEFAULT_EXPENSE_NOTES] : [...DEFAULT_INCOME_NOTES]
+  })()
+  const existingPeriod = existing ? getPeriodFromDate(existing.transactionDate) : null
   const sameExistingBudgetPeriod =
-    Boolean(existing) &&
+    Boolean(existing && parsedBudgetDate && existingPeriod) &&
     existing?.type === 'expense' &&
     existing?.categoryId === categoryId &&
-    !Number.isNaN(parsedDateObj.getTime()) &&
-    existing.transactionDate.getFullYear() === parsedDateObj.getFullYear() &&
-    existing.transactionDate.getMonth() === parsedDateObj.getMonth()
+    existingPeriod?.year === budgetTargetYear &&
+    existingPeriod?.month === budgetTargetMonth
 
   const projectedSpent = matchedBudget
     ? Math.max(0, matchedBudget.spentAmount - (sameExistingBudgetPeriod && existing ? existing.amount : 0)) +
@@ -222,8 +267,8 @@ export function TransactionFormModal() {
       return
     }
 
-    const parsedDate = new Date(dateValue)
-    if (Number.isNaN(parsedDate.getTime())) {
+    const parsedDate = parseDateTimeLocalInTimezone(dateValue)
+    if (!parsedDate) {
       setError('Tanggal transaksi tidak valid.')
       return
     }
@@ -254,10 +299,7 @@ export function TransactionFormModal() {
           findDupFn = undefined
         }
         if (typeof fetchMonthlyFn === 'function' && typeof findDupFn === 'function') {
-          const recent = await fetchMonthlyFn({
-            year: parsedDate.getFullYear(),
-            month: parsedDate.getMonth() + 1,
-          }).catch(() => [])
+          const recent = await fetchMonthlyFn(getPeriodFromDate(parsedDate)).catch(() => [])
           const possibleDup = findDupFn(payload, recent)
           if (possibleDup) {
             setDuplicateWarning(possibleDup)
@@ -334,7 +376,7 @@ export function TransactionFormModal() {
 
   const handleDelete = async () => {
     if (!existing) return
-    if (!isOnline) {
+    if (!isOnline && !existing.pendingSync) {
       setError('Sambungkan internet untuk menghapus transaksi.')
       return
     }
@@ -346,7 +388,9 @@ export function TransactionFormModal() {
       showToast({
         tone: 'info',
         title: `Transaksi ${formatCurrency(existing.amount)} dihapus`,
-        description: 'Saldo dompet telah diperbarui.',
+        description: existing.pendingSync
+          ? 'Antrean offline transaksi dibatalkan.'
+          : 'Saldo dompet telah diperbarui.',
       })
       triggerRefresh()
       closeTransactionModal()
@@ -367,7 +411,12 @@ export function TransactionFormModal() {
         if (!submitting) closeTransactionModal()
       }}
     >
-      <div className="modal-panel" onClick={(e) => e.stopPropagation()}>
+      <div
+        ref={panelRef}
+        tabIndex={-1}
+        className="modal-panel"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="modal-header">
           <h2 id="tx-modal-title" className="modal-title">
             {isEditing ? 'Ubah Transaksi' : 'Catat Transaksi'}
@@ -430,20 +479,69 @@ export function TransactionFormModal() {
                 />
               </label>
 
+              {!isEditing && (
+                <div className="quick-chip-row" role="group" aria-label="Pilih cepat nominal">
+                  {QUICK_AMOUNTS.map((delta) => (
+                    <button
+                      key={delta}
+                      type="button"
+                      className="chip-btn quick-chip"
+                      disabled={submitting}
+                      onClick={() => {
+                        const next = Math.min(1_000_000_000_000, parsedAmount + delta)
+                        setAmountText(formatRupiahInput(String(next)))
+                        setDuplicateWarning(null)
+                      }}
+                    >
+                      +{delta / 1000}rb
+                    </button>
+                  ))}
+                  {parsedAmount > 0 && (
+                    <button
+                      type="button"
+                      className="chip-btn quick-chip"
+                      disabled={submitting}
+                      onClick={() => {
+                        setAmountText('')
+                        setDuplicateWarning(null)
+                      }}
+                    >
+                      Reset
+                    </button>
+                  )}
+                </div>
+              )}
+
               <label className="field">
                 <span className="field-label">Dompet</span>
-                <select
-                  className="select"
-                  value={walletId}
-                  disabled={submitting || loadingOptions}
-                  onChange={(e) => setWalletId(e.target.value)}
-                >
-                  {wallets.map((w) => (
-                    <option key={w.id} value={w.id}>
-                      {w.name} ({formatCurrency(w.currentBalance)})
-                    </option>
-                  ))}
-                </select>
+                {optionsLoaded && !loadingOptions && wallets.length === 0 ? (
+                  <div className="budget-warning-note warning" role="status">
+                    <span>
+                      Belum ada dompet aktif.{' '}
+                      <Link
+                        to="/dompet"
+                        onClick={closeTransactionModal}
+                        style={{ color: 'inherit', fontWeight: 700, textDecoration: 'underline' }}
+                      >
+                        Buat dompet dulu
+                      </Link>
+                    </span>
+                  </div>
+                ) : (
+                  <select
+                    className="select"
+                    value={walletId}
+                    disabled={submitting || loadingOptions}
+                    onChange={(e) => setWalletId(e.target.value)}
+                  >
+                    {wallets.map((w) => (
+                      <option key={w.id} value={w.id}>
+                        {w.name}
+                        {w.isArchived ? ' (Diarsipkan)' : ''} ({formatCurrency(w.currentBalance)})
+                      </option>
+                    ))}
+                  </select>
+                )}
               </label>
 
               <label className="field">
@@ -460,6 +558,7 @@ export function TransactionFormModal() {
                   {filteredCategories.map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.name}
+                      {c.isArchived ? ' (Diarsipkan)' : ''}
                     </option>
                   ))}
                 </select>
@@ -491,6 +590,25 @@ export function TransactionFormModal() {
                   }}
                 />
               </label>
+
+              {quickNotePresets.length > 0 && (
+                <div className="quick-chip-row" role="group" aria-label="Catatan cepat">
+                  {quickNotePresets.map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      className={`chip-btn quick-chip ${note.trim().toLowerCase() === preset.toLowerCase() ? 'active' : ''}`}
+                      disabled={submitting}
+                      onClick={() => {
+                        setNote(preset)
+                        setDuplicateWarning(null)
+                      }}
+                    >
+                      {preset}
+                    </button>
+                  ))}
+                </div>
+              )}
             </>
           )}
 

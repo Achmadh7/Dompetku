@@ -1,9 +1,19 @@
-import { Archive, ArchiveRestore, Pencil, Plus } from 'lucide-react'
-import { useState } from 'react'
+import {
+  Archive,
+  ArchiveRestore,
+  CalendarCheck,
+  CreditCard,
+  Pencil,
+  Plus,
+  Target,
+  Wallet as WalletIcon,
+} from 'lucide-react'
+import { useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { AnimatedNumber } from '../components/AnimatedNumber'
 import { IconGlyph } from '../components/IconGlyph'
 import { BillsSection } from '../components/BillsSection'
+import { GoalsSection } from '../components/GoalsSection'
 import { InstallmentsSection } from '../components/InstallmentsSection'
 import {
   StateEmptyCard,
@@ -12,6 +22,7 @@ import {
 } from '../components/StateViews'
 import { WalletFormModal } from '../components/WalletFormModal'
 import { useAsyncData } from '../hooks/useAsyncData'
+import { useDialogFocusTrap } from '../hooks/useDialogFocusTrap'
 import { useDompetku } from '../hooks/useDompetkuData'
 import { useOnlineStatus } from '../hooks/useOnlineStatus'
 import { formatCurrency } from '../lib/formatters'
@@ -20,13 +31,25 @@ import { fetchWallets, setWalletArchived } from '../services/walletService'
 import { showToast } from '../services/toastService'
 import { DompetkuError, WALLET_TYPE_LABELS, type Wallet } from '../types/dompetku'
 
-type WalletsPageTab = 'wallets' | 'tagihan' | 'cicilan'
+type WalletsPageTab = 'wallets' | 'tagihan' | 'cicilan' | 'target'
+
+const WALLET_TAB_CARDS = [
+  { id: 'wallets', label: 'Dompet', description: 'Akun & saldo aktif', icon: WalletIcon },
+  { id: 'tagihan', label: 'Tagihan', description: 'Rutin tiap bulan', icon: CalendarCheck },
+  { id: 'cicilan', label: 'Cicilan', description: 'Tenor berjalan', icon: CreditCard },
+  { id: 'target', label: 'Target', description: 'Tabungan impian', icon: Target },
+] as const satisfies ReadonlyArray<{
+  id: WalletsPageTab
+  label: string
+  description: string
+  icon: typeof WalletIcon
+}>
 
 export function WalletsPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const rawTab = searchParams.get('tab')
   const activeTab: WalletsPageTab =
-    rawTab === 'tagihan' || rawTab === 'cicilan' ? rawTab : 'wallets'
+    rawTab === 'tagihan' || rawTab === 'cicilan' || rawTab === 'target' ? rawTab : 'wallets'
 
   const { refreshNonce, triggerRefresh } = useDompetku()
   const isOnline = useOnlineStatus()
@@ -37,6 +60,14 @@ export function WalletsPage() {
   const [archiveTarget, setArchiveTarget] = useState<Wallet | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const [busyId, setBusyId] = useState<string | null>(null)
+  const archivePanelRef = useRef<HTMLDivElement | null>(null)
+
+  useDialogFocusTrap({
+    open: Boolean(archiveTarget),
+    containerRef: archivePanelRef,
+    onClose: () => setArchiveTarget(null),
+    disabled: Boolean(busyId),
+  })
 
   const walletsState = useAsyncData(
     () => fetchWallets(includeArchived),
@@ -107,40 +138,38 @@ export function WalletsPage() {
 
   return (
     <div className="stack-col">
-      <div className="segmented segmented-inline auth-stagger-1" role="tablist" aria-label="Kategori pengelolaan dompet">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'wallets'}
-          className={`segmented-btn ${activeTab === 'wallets' ? 'active' : ''}`}
-          onClick={() => switchTab('wallets')}
-        >
-          Dompet
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'tagihan'}
-          className={`segmented-btn ${activeTab === 'tagihan' ? 'active' : ''}`}
-          onClick={() => switchTab('tagihan')}
-        >
-          Tagihan
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'cicilan'}
-          className={`segmented-btn ${activeTab === 'cicilan' ? 'active' : ''}`}
-          onClick={() => switchTab('cicilan')}
-        >
-          Cicilan
-        </button>
+      <div className="wallet-tab-grid auth-stagger-1" role="tablist" aria-label="Kategori pengelolaan dompet">
+        {WALLET_TAB_CARDS.map((item) => {
+          const Icon = item.icon
+          const isActive = activeTab === item.id
+          return (
+            <button
+              key={item.id}
+              type="button"
+              role="tab"
+              aria-selected={isActive}
+              aria-label={item.label}
+              className={`wallet-tab-card${isActive ? ' active' : ''}`}
+              onClick={() => switchTab(item.id)}
+            >
+              <span className="wallet-tab-icon" aria-hidden="true">
+                <Icon size={18} />
+              </span>
+              <span className="wallet-tab-copy">
+                <span className="wallet-tab-label">{item.label}</span>
+                <span className="wallet-tab-sub">{item.description}</span>
+              </span>
+            </button>
+          )
+        })}
       </div>
 
       {activeTab === 'tagihan' ? (
         <BillsSection />
       ) : activeTab === 'cicilan' ? (
         <InstallmentsSection />
+      ) : activeTab === 'target' ? (
+        <GoalsSection />
       ) : (
         <>
           <section className="glass-card card-pad strip-bar auth-stagger-1" aria-label="Ringkasan dan kontrol dompet">
@@ -215,9 +244,8 @@ export function WalletsPage() {
             return (
               <article
                 key={wallet.id}
-                className="glass-card card-pad"
+                className={`glass-card card-pad${wallet.isArchived ? ' is-archived' : ''}`}
                 style={{
-                  opacity: wallet.isArchived ? 0.68 : 1,
                   display: 'flex',
                   flexDirection: 'column',
                   gap: 14,
@@ -327,9 +355,14 @@ export function WalletsPage() {
           role="dialog"
           aria-modal="true"
           aria-labelledby="archive-wallet-title"
-          onClick={() => setArchiveTarget(null)}
+          onClick={() => !busyId && setArchiveTarget(null)}
         >
-          <div className="modal-panel" onClick={(e) => e.stopPropagation()}>
+          <div
+            ref={archivePanelRef}
+            tabIndex={-1}
+            className="modal-panel"
+            onClick={(e) => e.stopPropagation()}
+          >
             <h3 id="archive-wallet-title" className="modal-title">
               Arsipkan dompet?
             </h3>

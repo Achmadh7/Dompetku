@@ -57,7 +57,7 @@ export async function createWallet(input: WalletInput): Promise<Wallet> {
     const userId = requireUserId()
     const name = input.name.trim()
     if (!name || name.length > 60) {
-      throw new DompetkuError('Nama dompet harus diisi (1–60 karakter).')
+      throw new DompetkuError('Nama dompet harus diisi (1 sampai 60 karakter).')
     }
     assertValidBalance(input.initialBalance)
     const safeColor = sanitizeHexColor(input.colorHex, '#0F766E')
@@ -90,7 +90,7 @@ export async function updateWallet(id: string, input: WalletInput): Promise<Wall
     const userId = requireUserId()
     const name = input.name.trim()
     if (!name || name.length > 60) {
-      throw new DompetkuError('Nama dompet harus diisi (1–60 karakter).')
+      throw new DompetkuError('Nama dompet harus diisi (1 sampai 60 karakter).')
     }
     assertValidBalance(input.initialBalance)
     const safeColor = sanitizeHexColor(input.colorHex, '#0F766E')

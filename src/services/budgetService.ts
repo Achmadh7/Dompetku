@@ -38,6 +38,67 @@ import {
 import { fetchMonthlyTransactions } from './transactionService'
 import { markUserSeeded } from './seeder'
 
+export interface DailySpendSummary {
+  hasBudget: boolean
+  dailySafeToSpend: number
+  dailyAverageSpent: number
+  remainingBudget: number
+  remainingDays: number
+  elapsedDays: number
+}
+
+export function getPeriodDayMetrics(
+  period: MonthPeriod,
+  now = new Date(),
+  timeZone?: string,
+): { daysInMonth: number; elapsedDays: number; remainingDays: number; isPastMonth: boolean } {
+  const daysInMonth = getDaysInMonth(period)
+  const currentPeriod = getCurrentMonthPeriodInTimezone(now, timeZone)
+  const nowParts = getDatePartsInTimezone(now, timeZone)
+  const isCurrentMonth =
+    period.year === currentPeriod.year && period.month === currentPeriod.month
+  const isPastMonth =
+    period.year < currentPeriod.year ||
+    (period.year === currentPeriod.year && period.month < currentPeriod.month)
+
+  const elapsedDays = isCurrentMonth
+    ? Math.max(1, Math.min(daysInMonth, nowParts.day))
+    : isPastMonth
+      ? daysInMonth
+      : 1
+  const remainingDays = isCurrentMonth
+    ? Math.max(1, daysInMonth - nowParts.day + 1)
+    : isPastMonth
+      ? 1
+      : daysInMonth
+
+  return { daysInMonth, elapsedDays, remainingDays, isPastMonth }
+}
+
+export function computeDailySpendSummary(params: {
+  period: MonthPeriod
+  totalExpense: number
+  budgetOverview: Pick<MonthlyBudgetOverview, 'items' | 'totalRemaining' | 'dailySafeToSpendTotal'> | null
+  now?: Date
+  timeZone?: string
+}): DailySpendSummary {
+  const { elapsedDays, remainingDays } = getPeriodDayMetrics(
+    params.period,
+    params.now,
+    params.timeZone,
+  )
+  const hasBudget = Boolean(params.budgetOverview && params.budgetOverview.items.length > 0)
+  const dailyAverageSpent = params.totalExpense > 0 ? Math.round(params.totalExpense / elapsedDays) : 0
+  return {
+    hasBudget,
+    dailySafeToSpend: hasBudget ? (params.budgetOverview?.dailySafeToSpendTotal ?? 0) : 0,
+    dailyAverageSpent,
+    remainingBudget: hasBudget ? (params.budgetOverview?.totalRemaining ?? 0) : 0,
+    remainingDays,
+    elapsedDays,
+  }
+}
+
 export function getBudgetHealthStatus(
   spentAmount: number,
   monthlyLimit: number,
@@ -149,25 +210,11 @@ export function computeBudgetOverview(params: {
   const effectiveBudgets = resolveEffectiveBudgetsForPeriod(budgets, period)
   const budgetedCategoryIds = new Set<string>()
 
-  const daysInMonth = getDaysInMonth(period)
-  const currentPeriod = getCurrentMonthPeriodInTimezone(now, timeZone)
-  const nowParts = getDatePartsInTimezone(now, timeZone)
-  const isCurrentMonth =
-    period.year === currentPeriod.year && period.month === currentPeriod.month
-  const isPastMonth =
-    period.year < currentPeriod.year ||
-    (period.year === currentPeriod.year && period.month < currentPeriod.month)
-
-  const elapsedDays = isCurrentMonth
-    ? Math.max(1, Math.min(daysInMonth, nowParts.day))
-    : isPastMonth
-      ? daysInMonth
-      : 1
-  const remainingDays = isCurrentMonth
-    ? Math.max(1, daysInMonth - nowParts.day + 1)
-    : isPastMonth
-      ? 1
-      : daysInMonth
+  const { daysInMonth, elapsedDays, remainingDays, isPastMonth } = getPeriodDayMetrics(
+    period,
+    now,
+    timeZone,
+  )
 
   const items: BudgetStatusItem[] = []
   let totalLimit = 0

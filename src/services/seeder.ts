@@ -34,6 +34,7 @@ import {
 } from './firestoreHelpers'
 import { clearKnownAggregatePeriods } from './monthlyAggregateService'
 import { clearOutboxForUser } from './outboxService'
+import { cancelAllScheduledReminders } from './reminderService'
 
 const STARTER_CATEGORIES: ReadonlyArray<
   readonly [
@@ -60,8 +61,29 @@ const STARTER_CATEGORIES: ReadonlyArray<
 ]
 
 const SEEDED_STORAGE_PREFIX = 'dompetku.seeded.'
+const TZ_STORAGE_PREFIX = 'dompetku.tz.'
 const seededUids = new Set<string>()
 const inFlightSeeds = new Map<string, Promise<void>>()
+
+function readPersistedTimezone(uid: string): string | null {
+  try {
+    return typeof sessionStorage !== 'undefined'
+      ? sessionStorage.getItem(`${TZ_STORAGE_PREFIX}${uid}`)
+      : null
+  } catch {
+    return null
+  }
+}
+
+function writePersistedTimezone(uid: string, tz: string): void {
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      sessionStorage.setItem(`${TZ_STORAGE_PREFIX}${uid}`, tz)
+    }
+  } catch {
+    // Ignore storage restriction errors.
+  }
+}
 
 function readPersistedSeedFlag(uid: string): boolean {
   try {
@@ -88,7 +110,7 @@ function clearPersistedSeedFlags(): void {
     const toRemove: string[] = []
     for (let i = 0; i < sessionStorage.length; i++) {
       const k = sessionStorage.key(i)
-      if (k && k.startsWith(SEEDED_STORAGE_PREFIX)) {
+      if (k && (k.startsWith(SEEDED_STORAGE_PREFIX) || k.startsWith(TZ_STORAGE_PREFIX))) {
         toRemove.push(k)
       }
     }
@@ -120,6 +142,10 @@ export async function ensureUserSeeded(displayNameOverride?: string): Promise<st
   const hasOverride = Boolean(displayNameOverride?.trim())
   if (!hasOverride && (seededUids.has(user.uid) || readPersistedSeedFlag(user.uid))) {
     seededUids.add(user.uid)
+    const cachedTz = readPersistedTimezone(user.uid)
+    if (cachedTz) {
+      setActiveUserTimezone(cachedTz)
+    }
     return user.uid
   }
 
@@ -140,11 +166,11 @@ async function seedUser(user: User, displayNameOverride?: string): Promise<void>
   const profileSnap = await withTimeout(getDoc(userRef))
   const profileData = profileSnap.data()
 
-  if (typeof profileData?.timezone === 'string') {
-    setActiveUserTimezone(profileData.timezone)
-  } else {
-    setActiveUserTimezone(DEFAULT_TIMEZONE)
-  }
+  const resolvedTz =
+    typeof profileData?.timezone === 'string'
+      ? setActiveUserTimezone(profileData.timezone)
+      : setActiveUserTimezone(DEFAULT_TIMEZONE)
+  writePersistedTimezone(user.uid, resolvedTz)
 
   const alreadySeeded = profileSnap.exists() && Boolean(profileData?.seeded)
   if (alreadySeeded) {
@@ -316,6 +342,7 @@ export async function purgeAllUserSubcollections(uid: string): Promise<void> {
 
   await deleteRefsInResilientChunks(orderedRefs)
   await clearOutboxForUser(uid)
+  await cancelAllScheduledReminders().catch(() => undefined)
   clearKnownAggregatePeriods()
   invalidateUserCache(uid)
 }

@@ -17,30 +17,83 @@ export function AppLockGate({ children }: { children: ReactNode }) {
   const [verifying, setVerifying] = useState(false)
   const [signingOut, setSigningOut] = useState(false)
   const hiddenAtRef = useRef<number | null>(null)
+  const idleTimerRef = useRef<number | null>(null)
 
   useEffect(() => {
-    const onVisibilityChange = () => {
+    const triggerLock = () => {
+      setPin('')
+      setError(null)
+      setLocked(true)
+    }
+
+    const resetIdleTimer = () => {
+      if (idleTimerRef.current !== null) {
+        window.clearTimeout(idleTimerRef.current)
+        idleTimerRef.current = null
+      }
+      const cfg = getAppLockConfig()
+      if (!cfg?.enabled || locked || cfg.lockAfterSeconds <= 0) return
+      idleTimerRef.current = window.setTimeout(() => {
+        if (getAppLockConfig()?.enabled) {
+          triggerLock()
+        }
+      }, cfg.lockAfterSeconds * 1000)
+    }
+
+    const checkElapsedBackground = () => {
       const cfg = getAppLockConfig()
       if (!cfg?.enabled) {
         setLocked(false)
+        hiddenAtRef.current = null
         return
       }
-      if (document.visibilityState === 'hidden') {
-        hiddenAtRef.current = Date.now()
-      } else if (document.visibilityState === 'visible' && hiddenAtRef.current !== null) {
+      if (hiddenAtRef.current !== null) {
         const elapsedSec = (Date.now() - hiddenAtRef.current) / 1000
         hiddenAtRef.current = null
         if (elapsedSec >= cfg.lockAfterSeconds) {
-          setPin('')
-          setError(null)
-          setLocked(true)
+          triggerLock()
+          return
         }
+      }
+      resetIdleTimer()
+    }
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        hiddenAtRef.current = Date.now()
+      } else if (document.visibilityState === 'visible') {
+        checkElapsedBackground()
       }
     }
 
+    const onBlur = () => {
+      if (hiddenAtRef.current === null) {
+        hiddenAtRef.current = Date.now()
+      }
+    }
+
+    const activityEvents = ['pointerdown', 'keydown', 'touchstart', 'scroll'] as const
+    for (const evt of activityEvents) {
+      window.addEventListener(evt, resetIdleTimer, { passive: true })
+    }
     document.addEventListener('visibilitychange', onVisibilityChange)
-    return () => document.removeEventListener('visibilitychange', onVisibilityChange)
-  }, [])
+    window.addEventListener('blur', onBlur)
+    window.addEventListener('focus', checkElapsedBackground)
+    resetIdleTimer()
+
+    return () => {
+      if (idleTimerRef.current !== null) {
+        window.clearTimeout(idleTimerRef.current)
+        idleTimerRef.current = null
+      }
+      for (const evt of activityEvents) {
+        window.removeEventListener(evt, resetIdleTimer)
+      }
+      document.removeEventListener('visibilitychange', onVisibilityChange)
+      window.removeEventListener('blur', onBlur)
+      window.removeEventListener('focus', checkElapsedBackground)
+    }
+  }, [locked])
 
   if (!locked) {
     return <>{children}</>
@@ -92,7 +145,7 @@ export function AppLockGate({ children }: { children: ReactNode }) {
   return (
     <div
       style={{
-        minHeight: '100dvh',
+        minHeight: '100svh',
         display: 'grid',
         placeItems: 'center',
         padding: 24,
@@ -125,7 +178,12 @@ export function AppLockGate({ children }: { children: ReactNode }) {
         <p style={{ margin: 0, fontSize: 13, color: 'var(--text-muted)' }}>
           Masukkan PIN lokal Anda untuk membuka catatan keuangan.
         </p>
+        <label htmlFor="app-lock-pin-input" className="field-label" style={{ textAlign: 'left' }}>
+          PIN Aplikasi
+        </label>
         <input
+          id="app-lock-pin-input"
+          name="app-lock-pin"
           type="password"
           inputMode="numeric"
           autoComplete="off"

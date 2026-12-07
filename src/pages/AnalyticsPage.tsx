@@ -1,48 +1,53 @@
-import { X } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { FileSpreadsheet, Inbox, X } from 'lucide-react'
+import { useMemo, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { AnimatedNumber } from '../components/AnimatedNumber'
-import { CashflowTrendChart, CategoryDonutChart } from '../components/Charts'
-import { IconGlyph } from '../components/IconGlyph'
 import {
-  StateEmptyCard,
-  StateErrorCard,
-  StateLoadingCard,
-} from '../components/StateViews'
+  CategoryDonutChart,
+  ExpenseCategoryComparisonChart,
+} from '../components/Charts'
+import { StateErrorCard, StateLoadingCard } from '../components/StateViews'
 import { useAsyncData } from '../hooks/useAsyncData'
+import { useDialogFocusTrap } from '../hooks/useDialogFocusTrap'
 import { useDompetku } from '../hooks/useDompetkuData'
 import {
   formatCurrency,
+  formatPeriodLabel,
   formatShortDate,
   formatShortPeriodLabel,
+  getPreviousMonthPeriod,
 } from '../lib/formatters'
 import { sanitizeHexColor } from '../lib/iconMap'
 import {
-  fetchCashflowTrend,
   fetchCategoryBreakdown,
+  fetchExpenseCategoryComparison,
   fetchMonthlySummary,
 } from '../services/analyticsService'
 import { fetchMonthlyTransactions } from '../services/transactionService'
 import type { CategoryBreakdownItem, CategoryType } from '../types/dompetku'
 
-function formatDeltaLabel(pct: number | null): string {
-  if (pct === null) return 'Belum ada data pembanding bulan lalu'
+function formatCompactDelta(pct: number | null, prevShort: string): string {
+  if (pct === null || !Number.isFinite(pct)) return `Belum ada data ${prevShort}`
   const rounded = Math.abs(pct).toFixed(1).replace('.', ',')
-  if (pct > 0) return `Naik ${rounded}% dibanding bulan lalu`
-  if (pct < 0) return `Turun ${rounded}% dibanding bulan lalu`
-  return 'Sama persis dengan bulan lalu'
+  if (pct > 0) return `Naik ${rounded}% vs ${prevShort}`
+  if (pct < 0) return `Turun ${rounded}% vs ${prevShort}`
+  return `Sama vs ${prevShort}`
 }
 
 export function AnalyticsPage() {
   const { period, refreshNonce, openEditTransaction } = useDompetku()
   const [breakdownType, setBreakdownType] = useState<CategoryType>('expense')
   const [selectedCategory, setSelectedCategory] = useState<CategoryBreakdownItem | null>(null)
+  const drillPanelRef = useRef<HTMLDivElement | null>(null)
+
+  useDialogFocusTrap({
+    open: Boolean(selectedCategory),
+    containerRef: drillPanelRef,
+    onClose: () => setSelectedCategory(null),
+  })
 
   const summaryState = useAsyncData(
     () => fetchMonthlySummary(period),
-    [period.year, period.month, refreshNonce],
-  )
-  const trendState = useAsyncData(
-    () => fetchCashflowTrend(period, 6),
     [period.year, period.month, refreshNonce],
   )
   const breakdownState = useAsyncData(
@@ -53,6 +58,10 @@ export function AnalyticsPage() {
     () => fetchMonthlyTransactions(period),
     [period.year, period.month, refreshNonce],
   )
+  const comparisonState = useAsyncData(
+    () => fetchExpenseCategoryComparison(period),
+    [period.year, period.month, refreshNonce],
+  )
 
   const categoryTransactions = useMemo(() => {
     if (!selectedCategory || !monthlyTxState.data) return []
@@ -61,160 +70,275 @@ export function AnalyticsPage() {
     )
   }, [selectedCategory, monthlyTxState.data, breakdownType])
 
+  const prevPeriod = getPreviousMonthPeriod(period)
+  const prevShort = formatShortPeriodLabel(prevPeriod)
+  const summary = summaryState.data
+  const netPositive = (summary?.netCashflow ?? 0) >= 0
+  const hasIncome = (summary?.totalIncome ?? 0) > 0
+  const savingsRate =
+    summary && summary.totalIncome > 0
+      ? (summary.netCashflow / summary.totalIncome) * 100
+      : null
+
   return (
-    <>
-      {/* MoM Comparison */}
-      {summaryState.loading && !summaryState.data ? (
-        <StateLoadingCard message="Memuat perbandingan bulan..." minHeight={110} />
+    <div className="stack-col">
+      <div className="analytics-head-bar auth-stagger-1">
+        <div>
+          <h1 className="display-font dash-greeting-title">Analitik</h1>
+          <p className="dash-greeting-sub">
+            Perbandingan terhadap {formatPeriodLabel(prevPeriod)} dan proporsi kategori{' '}
+            {formatPeriodLabel(period)}.
+          </p>
+        </div>
+        <Link to="/laporan" className="btn btn-sm analytics-export-mint">
+          <FileSpreadsheet size={15} aria-hidden="true" />
+          Ekspor Excel (.xlsx)
+        </Link>
+      </div>
+
+      {summaryState.loading && !summary ? (
+        <StateLoadingCard message="Memuat ringkasan analitik..." minHeight={108} />
       ) : summaryState.error ? (
         <StateErrorCard message={summaryState.error} onRetry={summaryState.reload} />
-      ) : summaryState.data ? (
-        <section className="glass-card card-pad auth-stagger-1" aria-label="Perbandingan bulan sebelumnya">
-          <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-muted)', marginBottom: 10 }}>
-            Perbandingan terhadap Bulan Sebelumnya
-          </div>
-          <div className="metric-grid" style={{ marginTop: 0 }}>
-            <div className="metric-box">
-              <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Pengeluaran</div>
-              <div
-                className="tabular"
-                style={{ fontSize: 17, fontWeight: 700, color: 'var(--expense)', marginTop: 4 }}
-              >
-                <AnimatedNumber value={summaryState.data.totalExpense} />
+      ) : summary ? (
+        <section className="analytics-kpi-row auth-stagger-1" aria-label="Ringkasan analitik bulanan">
+          <article className="glass-card kpi-solid-card is-hero">
+            <div className="kpi-solid-label">Pemasukan</div>
+            <div>
+              <div className="display-font tabular kpi-solid-val">
+                <AnimatedNumber value={summary.totalIncome} />
               </div>
-              <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>
-                {formatDeltaLabel(summaryState.data.expenseChangePercent)}
-              </div>
-            </div>
-            <div className="metric-box">
-              <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Pemasukan</div>
-              <div
-                className="tabular"
-                style={{ fontSize: 17, fontWeight: 700, color: 'var(--income)', marginTop: 4 }}
-              >
-                <AnimatedNumber value={summaryState.data.totalIncome} />
-              </div>
-              <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>
-                {formatDeltaLabel(summaryState.data.incomeChangePercent)}
+              <div className="kpi-solid-foot">
+                <span
+                  className={`dash-delta-pill ${
+                    summary.incomeChangePercent !== null && summary.incomeChangePercent < 0
+                      ? 'tone-down'
+                      : 'tone-up'
+                  }`}
+                >
+                  {formatCompactDelta(summary.incomeChangePercent, prevShort)}
+                </span>
               </div>
             </div>
-          </div>
+          </article>
+
+          <article className="glass-card kpi-solid-card">
+            <div className="kpi-solid-label">Pengeluaran</div>
+            <div>
+              <div className="display-font tabular kpi-solid-val" style={{ color: 'var(--expense)' }}>
+                <AnimatedNumber value={summary.totalExpense} />
+              </div>
+              <div className="kpi-solid-foot">
+                <span
+                  className={`dash-delta-pill ${
+                    summary.expenseChangePercent !== null && summary.expenseChangePercent < 0
+                      ? 'tone-up'
+                      : 'tone-down'
+                  }`}
+                >
+                  {formatCompactDelta(summary.expenseChangePercent, prevShort)}
+                </span>
+              </div>
+            </div>
+          </article>
+
+          <article className="glass-card kpi-solid-card">
+            <div className="kpi-solid-label">{netPositive ? 'Surplus Bersih' : 'Defisit'}</div>
+            <div>
+              <div
+                className="display-font tabular kpi-solid-val"
+                style={{ color: netPositive ? 'var(--income)' : 'var(--expense)' }}
+              >
+                <AnimatedNumber
+                  value={summary.netCashflow}
+                  format={(n) => formatCurrency(n, { showPlusSign: n > 0 })}
+                />
+              </div>
+              <div className="kpi-solid-foot">
+                <span className={`dash-delta-pill ${netPositive ? 'tone-up' : 'tone-down'}`}>
+                  {summary.totalIncome === 0 && summary.totalExpense === 0
+                    ? 'Belum ada mutasi'
+                    : netPositive
+                      ? 'Arus kas positif'
+                      : 'Pengeluaran melebihi masuk'}
+                </span>
+              </div>
+            </div>
+          </article>
+
+          <article className="glass-card kpi-solid-card">
+            <div className="kpi-solid-label">Rasio Tabungan</div>
+            <div>
+              <div
+                className="display-font tabular kpi-solid-val"
+                style={{
+                  color:
+                    savingsRate === null
+                      ? 'var(--text-primary)'
+                      : savingsRate >= 0
+                        ? 'var(--brand)'
+                        : 'var(--expense)',
+                }}
+              >
+                {savingsRate !== null ? `${savingsRate.toFixed(1).replace('.', ',')}%` : '0%'}
+              </div>
+              <div className="kpi-solid-foot">
+                <span className={`dash-delta-pill ${hasIncome ? 'tone-up' : 'tone-warn'}`}>
+                  {hasIncome ? 'Dari total pemasukan' : 'Belum ada pemasukan'}
+                </span>
+              </div>
+            </div>
+          </article>
         </section>
       ) : null}
 
-      <div className="analytics-grid">
-        {/* 6-Month Cashflow Trend */}
-        <section className="glass-card card-pad analytics-card auth-stagger-2" aria-label="Grafik tren 6 bulan">
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, marginBottom: 12 }}>
-            <strong style={{ fontSize: 15.5 }}>Tren Arus Kas 6 Bulan</strong>
-            <span className="pill-badge">
-              {formatShortPeriodLabel(period)} {period.year}
-            </span>
+      <div className="analytics-bento-main auth-stagger-2">
+        <section
+          className="glass-card card-pad analytics-panel"
+          aria-label="Diagram perbandingan pengeluaran per kategori"
+        >
+          <div className="expense-cmp-head">
+            <div>
+              <h2 className="dash-section-h">Perbandingan Pengeluaran per Kategori</h2>
+              <p className="expense-cmp-sub">
+                {comparisonState.data
+                  ? `${formatShortPeriodLabel(comparisonState.data.period)} ${comparisonState.data.period.year} dibanding ${formatShortPeriodLabel(comparisonState.data.previousPeriod)} ${comparisonState.data.previousPeriod.year}`
+                  : 'Membandingkan pengeluaran bulan ini dengan bulan lalu'}
+              </p>
+            </div>
+            {comparisonState.data && comparisonState.data.items.length > 0 && (
+              <span
+                className={`dash-delta-pill tabular ${
+                  comparisonState.data.deltaAmount > 0 ? 'tone-down' : 'tone-up'
+                }`}
+              >
+                {comparisonState.data.deltaAmount === 0
+                  ? 'Sama dengan bulan lalu'
+                  : `${comparisonState.data.deltaAmount > 0 ? '+' : ''}${formatCurrency(comparisonState.data.deltaAmount)}`}
+              </span>
+            )}
           </div>
 
-          {trendState.loading && !trendState.data ? (
-            <StateLoadingCard message="Memuat grafik tren 6 bulan..." minHeight={240} />
-          ) : trendState.error ? (
-            <StateErrorCard message={trendState.error} onRetry={trendState.reload} />
-          ) : trendState.data ? (
-            <CashflowTrendChart points={trendState.data} />
-          ) : null}
+          {comparisonState.loading && !comparisonState.data ? (
+            <StateLoadingCard message="Memuat perbandingan pengeluaran..." minHeight={170} />
+          ) : comparisonState.error ? (
+            <StateErrorCard message={comparisonState.error} onRetry={comparisonState.reload} />
+          ) : !comparisonState.data || comparisonState.data.items.length === 0 ? (
+            <div className="analytics-empty-inline">
+              <div className="analytics-empty-icon" aria-hidden="true">
+                <Inbox size={18} />
+              </div>
+              <div className="analytics-empty-title">Belum ada data pembanding pengeluaran</div>
+              <p className="analytics-empty-desc">
+                Catat transaksi pengeluaran bulan ini atau bulan lalu untuk melihat perbandingan per
+                kategori.
+              </p>
+            </div>
+          ) : (
+            <ExpenseCategoryComparisonChart
+              comparison={comparisonState.data}
+              onSelectCategory={(item) => {
+                setBreakdownType('expense')
+                setSelectedCategory({
+                  categoryId: item.categoryId,
+                  categoryName: item.categoryName,
+                  iconName: item.iconName,
+                  colorHex: item.colorHex,
+                  totalAmount: item.currentAmount,
+                  transactionCount: item.currentCount,
+                  percentage: 0,
+                })
+              }}
+            />
+          )}
         </section>
 
-        {/* Category Breakdown */}
-        <section className="glass-card card-pad analytics-card auth-stagger-3" aria-label="Proporsi kategori">
-          <div
-            style={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              marginBottom: 12,
-              gap: 10,
-            }}
-          >
-            <strong style={{ fontSize: 15.5 }}>
-              Proporsi {breakdownType === 'expense' ? 'Pengeluaran' : 'Pemasukan'} (
-              {formatShortPeriodLabel(period)} {period.year})
-            </strong>
-          </div>
+        <section className="glass-card card-pad analytics-panel" aria-label="Proporsi kategori">
+          <div className="analytics-prop-head">
+            <div>
+              <h2 className="dash-section-h">
+                Proporsi {breakdownType === 'expense' ? 'Pengeluaran' : 'Pemasukan'}
+              </h2>
+              <p className="expense-cmp-sub">
+                {formatPeriodLabel(period)} · klik kategori untuk rincian
+              </p>
+            </div>
 
-          <div className="segmented" style={{ marginBottom: 14 }}>
-            <button
-              type="button"
-              className={`segmented-btn ${breakdownType === 'expense' ? 'active' : ''}`}
-              onClick={() => {
-                setBreakdownType('expense')
-                setSelectedCategory(null)
-              }}
-            >
-              Pengeluaran
-            </button>
-            <button
-              type="button"
-              className={`segmented-btn ${breakdownType === 'income' ? 'active' : ''}`}
-              onClick={() => {
-                setBreakdownType('income')
-                setSelectedCategory(null)
-              }}
-            >
-              Pemasukan
-            </button>
+            <div className="dash-mint-pills" role="group" aria-label="Filter tipe proporsi">
+              <button
+                type="button"
+                className={`dash-mint-pill${breakdownType === 'expense' ? ' active' : ''}`}
+                aria-pressed={breakdownType === 'expense'}
+                onClick={() => {
+                  setBreakdownType('expense')
+                  setSelectedCategory(null)
+                }}
+              >
+                Pengeluaran
+              </button>
+              <button
+                type="button"
+                className={`dash-mint-pill${breakdownType === 'income' ? ' active' : ''}`}
+                aria-pressed={breakdownType === 'income'}
+                onClick={() => {
+                  setBreakdownType('income')
+                  setSelectedCategory(null)
+                }}
+              >
+                Pemasukan
+              </button>
+            </div>
           </div>
 
           {breakdownState.loading && !breakdownState.data ? (
-            <StateLoadingCard message="Memuat proporsi kategori..." minHeight={220} />
+            <StateLoadingCard message="Memuat proporsi kategori..." minHeight={200} />
           ) : breakdownState.error ? (
             <StateErrorCard message={breakdownState.error} onRetry={breakdownState.reload} />
           ) : !breakdownState.data || breakdownState.data.length === 0 ? (
-            <StateEmptyCard
-              title="Belum ada data kategori"
-              description={`Belum ada transaksi ${breakdownType === 'expense' ? 'pengeluaran' : 'pemasukan'} pada periode ini.`}
-            />
+            <div className="analytics-empty-inline">
+              <div className="analytics-empty-icon" aria-hidden="true">
+                <Inbox size={18} />
+              </div>
+              <div className="analytics-empty-title">Belum ada data kategori</div>
+              <p className="analytics-empty-desc">
+                Belum ada transaksi {breakdownType === 'expense' ? 'pengeluaran' : 'pemasukan'} pada
+                periode ini.
+              </p>
+            </div>
           ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+            <div className="analytics-donut-layout">
               <CategoryDonutChart
                 items={breakdownState.data}
                 selectedCategoryId={selectedCategory?.categoryId}
                 onSelectCategory={(item) => setSelectedCategory(item)}
               />
 
-              <div key={breakdownType} className="analytics-breakdown-list cascade-list">
+              <div key={breakdownType} className="analytics-cat-list">
                 {breakdownState.data.map((item) => {
                   const color = sanitizeHexColor(item.colorHex)
+                  const isSelected = selectedCategory?.categoryId === item.categoryId
                   return (
                     <button
                       key={item.categoryId}
                       type="button"
-                      className="metric-box"
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 12,
-                        textAlign: 'left',
-                        cursor: 'pointer',
-                      }}
+                      className={`analytics-cat-row${isSelected ? ' active' : ''}`}
                       onClick={() => setSelectedCategory(item)}
                     >
-                      <div
-                        className="tx-icon"
-                        style={{
-                          width: 36,
-                          height: 36,
-                          background: `${color}22`,
-                          color,
-                        }}
-                      >
-                        <IconGlyph name={item.iconName} size={16} />
-                      </div>
-
-                      <div style={{ flex: 1, minWidth: 0 }}>
-                        <div style={{ fontSize: 13.5, fontWeight: 600 }}>{item.categoryName}</div>
-                        <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-                          {item.transactionCount} transaksi · {item.percentage.toFixed(1).replace('.', ',')}%
+                      <div className="analytics-cat-left">
+                        <span
+                          className="analytics-cat-dot"
+                          style={{ background: color }}
+                          aria-hidden="true"
+                        />
+                        <div style={{ minWidth: 0 }}>
+                          <div className="analytics-cat-name">{item.categoryName}</div>
+                          <div className="analytics-cat-meta">
+                            {item.transactionCount} transaksi ·{' '}
+                            {item.percentage.toFixed(1).replace('.', ',')}%
+                          </div>
                         </div>
                       </div>
-
-                      <strong className="tabular" style={{ fontSize: 13.5 }}>
+                      <strong className="tabular analytics-cat-amt">
                         {formatCurrency(item.totalAmount)}
                       </strong>
                     </button>
@@ -226,7 +350,6 @@ export function AnalyticsPage() {
         </section>
       </div>
 
-      {/* Category Transactions Drill-down Modal */}
       {selectedCategory && (
         <div
           className="modal-backdrop"
@@ -235,13 +358,21 @@ export function AnalyticsPage() {
           aria-labelledby="cat-drill-title"
           onClick={() => setSelectedCategory(null)}
         >
-          <div className="modal-panel" onClick={(e) => e.stopPropagation()}>
+          <div
+            ref={drillPanelRef}
+            tabIndex={-1}
+            className="modal-panel"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="modal-header">
               <div>
                 <h3 id="cat-drill-title" className="modal-title">
                   {selectedCategory.categoryName}
                 </h3>
-                <div className="tabular" style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 2 }}>
+                <div
+                  className="tabular"
+                  style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 2 }}
+                >
                   Total {formatCurrency(selectedCategory.totalAmount)} ·{' '}
                   {selectedCategory.transactionCount} transaksi
                 </div>
@@ -261,34 +392,26 @@ export function AnalyticsPage() {
                 Tidak ada transaksi untuk kategori ini pada periode terpilih.
               </div>
             ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <div className="analytics-cat-list">
                 {categoryTransactions.map((tx) => (
                   <button
                     key={tx.id}
                     type="button"
-                    className="metric-box"
-                    style={{
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      gap: 10,
-                      textAlign: 'left',
-                      cursor: 'pointer',
-                    }}
+                    className="analytics-cat-row"
                     onClick={() => {
                       setSelectedCategory(null)
                       openEditTransaction(tx)
                     }}
                   >
                     <div style={{ minWidth: 0 }}>
-                      <div style={{ fontSize: 13.5, fontWeight: 600 }}>
+                      <div className="analytics-cat-name">
                         {tx.note || tx.walletName || selectedCategory.categoryName}
                       </div>
-                      <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                      <div className="analytics-cat-meta">
                         {tx.walletName ?? 'Dompet'} · {formatShortDate(tx.transactionDate)}
                       </div>
                     </div>
-                    <strong className="tabular" style={{ fontSize: 13.5 }}>
+                    <strong className="tabular analytics-cat-amt">
                       {formatCurrency(tx.amount)}
                     </strong>
                   </button>
@@ -298,6 +421,6 @@ export function AnalyticsPage() {
           </div>
         </div>
       )}
-    </>
+    </div>
   )
 }

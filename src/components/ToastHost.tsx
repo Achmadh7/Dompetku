@@ -125,6 +125,7 @@ export function ToastHost() {
     if (toasts.length === 0) return
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return
+      if (document.querySelector('[role="dialog"]')) return
       const front = toasts.find((t) => !t.exiting)
       if (front) dismissToast(front.id)
     }
@@ -214,13 +215,18 @@ export function ToastHost() {
     const shouldDismiss = Math.abs(drag.dx) >= 64 || velocity > 0.11
     const card = cardRefs.current[item.id]
     dragRef.current = null
-    if (card) {
+    if (shouldDismiss) {
+      if (card) {
+        const direction = drag.dx < 0 ? -1 : 1
+        card.style.transition = 'transform 180ms var(--ease-out), opacity 160ms ease'
+        card.style.transform = `translate3d(${direction * Math.max(160, Math.abs(drag.dx) + 80)}px, 0, 0)`
+        card.style.opacity = '0'
+      }
+      dismissToast(item.id)
+    } else if (card) {
       card.style.transition = ''
       card.style.transform = ''
       card.style.opacity = ''
-    }
-    if (shouldDismiss) {
-      dismissToast(item.id)
     }
     resumeToasts()
   }
@@ -272,6 +278,7 @@ export function ToastHost() {
               onPointerMove={(e) => handlePointerMove(item, e)}
               onPointerUp={() => handlePointerFinish(item)}
               onPointerCancel={() => handlePointerFinish(item)}
+              onLostPointerCapture={() => handlePointerFinish(item)}
             >
               <div className="toast-icon" aria-hidden="true">
                 <Icon size={17} />

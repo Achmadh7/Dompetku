@@ -15,26 +15,19 @@ import {
   parseCurrencyInput,
 } from '../lib/formatters'
 import { sanitizeHexColor } from '../lib/iconMap'
-import { formatPeriodKey, getActiveUserTimezone, getDatePartsInTimezone } from '../lib/timezone'
+import {
+  formatDateKeyInTimezone,
+  formatPeriodKey,
+  getActiveUserTimezone,
+  getDatePartsInTimezone,
+  parseDateInputMiddayInTimezone,
+} from '../lib/timezone'
 import { createBill, deleteBill, fetchBills, payBill, updateBill } from '../services/billService'
 import { fetchCategories } from '../services/categoryService'
-import { fetchInstallments } from '../services/installmentService'
-import { syncDeviceReminderNotifications } from '../services/reminderService'
+import { syncRemindersFromServer } from '../services/reminderService'
 import { showToast } from '../services/toastService'
 import { fetchWallets } from '../services/walletService'
 import { DompetkuError, type BillItem, type Category, type Wallet } from '../types/dompetku'
-
-function toDateInputValue(date: Date): string {
-  const pad = (n: number) => String(n).padStart(2, '0')
-  const parts = getDatePartsInTimezone(date, getActiveUserTimezone())
-  return `${parts.year}-${pad(parts.month)}-${pad(parts.day)}`
-}
-
-function parseDateInputMidday(raw: string): Date | null {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(raw)) return null
-  const parsed = new Date(`${raw}T12:00:00`)
-  return Number.isNaN(parsed.getTime()) ? null : parsed
-}
 
 function getBillBadgeMeta(
   item: BillItem,
@@ -74,15 +67,6 @@ function pickDefaultCategory(categories: Category[]): string {
   return (bill ?? categories[0])?.id ?? ''
 }
 
-function refreshDeviceRemindersBestEffort(): void {
-  void Promise.all([
-    fetchBills().catch(() => []),
-    fetchInstallments().catch(() => []),
-  ])
-    .then(([bills, installments]) => syncDeviceReminderNotifications({ bills, installments }))
-    .catch(() => undefined)
-}
-
 export function BillsSection() {
   const { refreshNonce, triggerRefresh } = useDompetku()
   const isOnline = useOnlineStatus()
@@ -107,7 +91,7 @@ export function BillsSection() {
   const [payAmountText, setPayAmountText] = useState('')
   const [payWalletId, setPayWalletId] = useState('')
   const [payCategoryId, setPayCategoryId] = useState('')
-  const [payDateText, setPayDateText] = useState(() => toDateInputValue(new Date()))
+  const [payDateText, setPayDateText] = useState(() => formatDateKeyInTimezone(new Date()))
   const [payNote, setPayNote] = useState('')
 
   const state = useAsyncData(
@@ -196,7 +180,7 @@ export function BillsSection() {
     setPayCategoryId(
       categoryById.has(item.categoryId) ? item.categoryId : pickDefaultCategory(expenseCategories),
     )
-    setPayDateText(toDateInputValue(new Date()))
+    setPayDateText(formatDateKeyInTimezone(new Date()))
     setPayNote(`Tagihan ${item.title}`.slice(0, 200))
     setModalError(null)
   }
@@ -260,7 +244,7 @@ export function BillsSection() {
       }
       setFormOpen(false)
       triggerRefresh()
-      refreshDeviceRemindersBestEffort()
+      void syncRemindersFromServer().catch(() => undefined)
       showToast({
         tone: 'success',
         title: editingBill ? 'Tagihan diperbarui' : 'Tagihan ditambahkan',
@@ -284,7 +268,7 @@ export function BillsSection() {
     }
 
     const amount = parseCurrencyInput(payAmountText)
-    const payDate = parseDateInputMidday(payDateText)
+    const payDate = parseDateInputMiddayInTimezone(payDateText)
 
     if (!amount || amount <= 0) {
       setModalError('Nominal pembayaran harus lebih dari 0.')
@@ -316,7 +300,7 @@ export function BillsSection() {
       })
       setPayTarget(null)
       triggerRefresh()
-      refreshDeviceRemindersBestEffort()
+      void syncRemindersFromServer().catch(() => undefined)
       showToast({
         tone: 'success',
         title: `Tagihan ${updated.title} dibayar`,
@@ -348,11 +332,11 @@ export function BillsSection() {
       const removedTitle = deleteTarget.title
       setDeleteTarget(null)
       triggerRefresh()
-      refreshDeviceRemindersBestEffort()
+      void syncRemindersFromServer().catch(() => undefined)
       showToast({
         tone: 'info',
         title: `Tagihan ${removedTitle} dihapus`,
-        description: 'Riwayat pembayaran yang sudah tercatat tetap aman di beranda.',
+        description: 'Riwayat pembayaran yang sudah tercatat tetap aman di Dashboard.',
       })
     } catch (err) {
       const msg = err instanceof DompetkuError ? err.message : 'Gagal menghapus tagihan.'
@@ -860,7 +844,7 @@ export function BillsSection() {
               Hapus tagihan?
             </h3>
             <p style={{ margin: 0, fontSize: 14, color: 'var(--text-muted)', lineHeight: 1.5 }}>
-              Daftar tagihan &ldquo;{deleteTarget.title}&rdquo; dan pengingat H-1 miliknya akan
+              Daftar tagihan &ldquo;{deleteTarget.title}&rdquo; dan pengingat jatuh temponya akan
               dihapus. Transaksi pembayaran yang sudah tercatat tetap aman di riwayat.
             </p>
             <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
@@ -874,7 +858,7 @@ export function BillsSection() {
               </button>
               <button
                 type="button"
-                className="btn btn-primary"
+                className="btn btn-danger"
                 disabled={submitting}
                 onClick={() => void handleConfirmDelete()}
               >

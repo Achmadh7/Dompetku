@@ -13,8 +13,12 @@ import {
   parseCurrencyInput,
 } from '../lib/formatters'
 import { sanitizeHexColor } from '../lib/iconMap'
-import { getActiveUserTimezone, getDatePartsInTimezone } from '../lib/timezone'
-import { fetchBills } from '../services/billService'
+import {
+  formatDateKeyInTimezone,
+  getActiveUserTimezone,
+  getDatePartsInTimezone,
+  parseDateInputMiddayInTimezone,
+} from '../lib/timezone'
 import { fetchCategories } from '../services/categoryService'
 import {
   createInstallment,
@@ -22,7 +26,7 @@ import {
   fetchInstallments,
   payInstallment,
 } from '../services/installmentService'
-import { syncDeviceReminderNotifications } from '../services/reminderService'
+import { syncRemindersFromServer } from '../services/reminderService'
 import { showToast } from '../services/toastService'
 import { fetchWallets } from '../services/walletService'
 import {
@@ -32,18 +36,6 @@ import {
   type InstallmentItem,
   type Wallet,
 } from '../types/dompetku'
-
-function toDateInputValue(date: Date): string {
-  const pad = (n: number) => String(n).padStart(2, '0')
-  const parts = getDatePartsInTimezone(date, getActiveUserTimezone())
-  return `${parts.year}-${pad(parts.month)}-${pad(parts.day)}`
-}
-
-function parseDateInputMidday(raw: string): Date | null {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(raw)) return null
-  const parsed = new Date(`${raw}T12:00:00`)
-  return Number.isNaN(parsed.getTime()) ? null : parsed
-}
 
 function getDueBadgeMeta(item: InstallmentItem): {
   label: string
@@ -76,15 +68,6 @@ function pickDefaultCategory(categories: Category[]): string {
   return (match ?? categories[0])?.id ?? ''
 }
 
-function refreshDeviceRemindersBestEffort(): void {
-  void Promise.all([
-    fetchBills().catch(() => []),
-    fetchInstallments().catch(() => []),
-  ])
-    .then(([bills, installments]) => syncDeviceReminderNotifications({ bills, installments }))
-    .catch(() => undefined)
-}
-
 export function InstallmentsSection() {
   const { refreshNonce, triggerRefresh } = useDompetku()
   const isOnline = useOnlineStatus()
@@ -101,7 +84,7 @@ export function InstallmentsSection() {
   const [totalTenorText, setTotalTenorText] = useState('12')
   const [paidCountText, setPaidCountText] = useState('0')
   const [frequency, setFrequency] = useState<InstallmentFrequency>('monthly')
-  const [nextDueDateText, setNextDueDateText] = useState(() => toDateInputValue(new Date()))
+  const [nextDueDateText, setNextDueDateText] = useState(() => formatDateKeyInTimezone(new Date()))
   const [walletId, setWalletId] = useState('')
   const [categoryId, setCategoryId] = useState('')
   const [note, setNote] = useState('')
@@ -109,7 +92,7 @@ export function InstallmentsSection() {
   const [payAmountText, setPayAmountText] = useState('')
   const [payWalletId, setPayWalletId] = useState('')
   const [payCategoryId, setPayCategoryId] = useState('')
-  const [payDateText, setPayDateText] = useState(() => toDateInputValue(new Date()))
+  const [payDateText, setPayDateText] = useState(() => formatDateKeyInTimezone(new Date()))
   const [payNote, setPayNote] = useState('')
 
   const state = useAsyncData(
@@ -158,7 +141,7 @@ export function InstallmentsSection() {
     setTotalTenorText('12')
     setPaidCountText('0')
     setFrequency('monthly')
-    setNextDueDateText(toDateInputValue(new Date()))
+    setNextDueDateText(formatDateKeyInTimezone(new Date()))
     setWalletId(wallets[0]?.id ?? '')
     setCategoryId(pickDefaultCategory(expenseCategories))
     setNote('')
@@ -175,7 +158,7 @@ export function InstallmentsSection() {
         ? item.categoryId
         : pickDefaultCategory(expenseCategories),
     )
-    setPayDateText(toDateInputValue(new Date()))
+    setPayDateText(formatDateKeyInTimezone(new Date()))
     setPayNote(`Cicilan ${item.paidCount + 1}/${item.totalTenor} - ${item.title}`.slice(0, 200))
     setModalError(null)
   }
@@ -191,7 +174,7 @@ export function InstallmentsSection() {
     const amount = parseCurrencyInput(amountText)
     const totalTenor = Number.parseInt(totalTenorText, 10)
     const paidCount = Number.parseInt(paidCountText || '0', 10)
-    const nextDueDate = parseDateInputMidday(nextDueDateText)
+    const nextDueDate = parseDateInputMiddayInTimezone(nextDueDateText)
 
     if (!trimmedTitle) {
       setModalError('Nama cicilan wajib diisi.')
@@ -238,7 +221,7 @@ export function InstallmentsSection() {
       })
       setCreateOpen(false)
       triggerRefresh()
-      refreshDeviceRemindersBestEffort()
+      void syncRemindersFromServer().catch(() => undefined)
       showToast({
         tone: 'success',
         title: 'Cicilan ditambahkan',
@@ -262,7 +245,7 @@ export function InstallmentsSection() {
     }
 
     const amount = parseCurrencyInput(payAmountText)
-    const payDate = parseDateInputMidday(payDateText)
+    const payDate = parseDateInputMiddayInTimezone(payDateText)
 
     if (!amount || amount <= 0) {
       setModalError('Nominal pembayaran harus lebih dari 0.')
@@ -294,7 +277,7 @@ export function InstallmentsSection() {
       })
       setPayTarget(null)
       triggerRefresh()
-      refreshDeviceRemindersBestEffort()
+      void syncRemindersFromServer().catch(() => undefined)
       showToast({
         tone: 'success',
         title: updated.status === 'completed' ? 'Cicilan lunas!' : 'Pembayaran cicilan tercatat',
@@ -329,7 +312,7 @@ export function InstallmentsSection() {
       const removedTitle = deleteTarget.title
       setDeleteTarget(null)
       triggerRefresh()
-      refreshDeviceRemindersBestEffort()
+      void syncRemindersFromServer().catch(() => undefined)
       showToast({
         tone: 'info',
         title: `Cicilan ${removedTitle} dihapus`,
@@ -883,7 +866,7 @@ export function InstallmentsSection() {
               </button>
               <button
                 type="button"
-                className="btn btn-primary"
+                className="btn btn-danger"
                 disabled={submitting}
                 onClick={() => void handleConfirmDelete()}
               >

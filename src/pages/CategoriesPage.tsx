@@ -13,7 +13,11 @@ import { useOnlineStatus } from '../hooks/useOnlineStatus'
 import { sanitizeHexColor } from '../lib/iconMap'
 import { fetchCategories, setCategoryArchived } from '../services/categoryService'
 import { showToast } from '../services/toastService'
-import { DompetkuError, type Category, type CategoryType } from '../types/dompetku'
+import {
+  DompetkuError,
+  type Category,
+  type CategoryType,
+} from '../types/dompetku'
 
 export function CategoriesPage() {
   const { refreshNonce, triggerRefresh } = useDompetku()
@@ -31,9 +35,7 @@ export function CategoriesPage() {
     [includeArchived, refreshNonce],
   )
 
-  const filteredCategories = (categoriesState.data ?? []).filter(
-    (c) => c.type === activeType,
-  )
+  const filteredCategories = (categoriesState.data ?? []).filter((c) => c.type === activeType)
 
   const applyArchiveToggle = async (
     cat: Category,
@@ -150,8 +152,7 @@ export function CategoriesPage() {
             return (
               <div
                 key={cat.id}
-                className="glass-card category-card"
-                style={{ opacity: cat.isArchived ? 0.65 : 1 }}
+                className={`glass-card category-card${cat.isArchived ? ' is-archived' : ''}`}
               >
                 <div
                   className="tx-icon"
@@ -164,8 +165,8 @@ export function CategoriesPage() {
                 </div>
 
                 <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <strong style={{ fontSize: 14 }}>{cat.name}</strong>
+                  <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
+                    <strong style={{ fontSize: 14, overflowWrap: 'anywhere' }}>{cat.name}</strong>
                     {cat.isDefault && <span className="pill-badge">Default</span>}
                     {cat.isArchived && <span className="pill-badge">Diarsipkan</span>}
                   </div>

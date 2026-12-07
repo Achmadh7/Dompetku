@@ -16,9 +16,9 @@ import { fetchInstallments } from '../services/installmentService'
 import { listOutboxEntries, subscribeOutbox } from '../services/outboxService'
 import {
   computeUpcomingReminders,
-  dispatchLocalNotificationIfPermitted,
   getReminderPreferences,
   syncDeviceReminderNotifications,
+  triggerPwaBackgroundReminderCheck,
 } from '../services/reminderService'
 import { showToast } from '../services/toastService'
 import { syncPendingOutboxTransactions } from '../services/transactionService'
@@ -56,7 +56,6 @@ export function DompetkuProvider({ children }: { children: ReactNode }) {
   const checkedRemindersRef = useRef(false)
 
   const triggerRefresh = useCallback(() => {
-    clearStoreCache()
     setRefreshNonce((n) => n + 1)
   }, [])
 
@@ -109,11 +108,15 @@ export function DompetkuProvider({ children }: { children: ReactNode }) {
             })
           }
           if (res.flushed > 0 || forceRevalidate) {
+            if (forceRevalidate) {
+              clearStoreCache()
+            }
             triggerRefresh()
           }
         })
         .catch(() => {
           if (active && forceRevalidate) {
+            clearStoreCache()
             triggerRefresh()
           }
         })
@@ -129,6 +132,7 @@ export function DompetkuProvider({ children }: { children: ReactNode }) {
           lastHiddenAt !== null && Date.now() - lastHiddenAt >= REVALIDATE_AFTER_MS
         lastHiddenAt = null
         flushAndRevalidate(shouldRevalidate)
+        void triggerPwaBackgroundReminderCheck()
       }
     }
 
@@ -141,9 +145,10 @@ export function DompetkuProvider({ children }: { children: ReactNode }) {
     document.addEventListener('resume', handleNativeResume)
     flushAndRevalidate(false)
 
-    // Check upcoming H-1 monthly bill & installment reminders in background
+    // Sync bill & installment reminders to native or PWA Service Worker background check
     if (typeof navigator === 'undefined' || navigator.onLine !== false) {
-      if (!checkedRemindersRef.current && getReminderPreferences().dueDebtAlertEnabled) {
+      const prefs = getReminderPreferences()
+      if (!checkedRemindersRef.current && (prefs.dueDebtAlertEnabled || prefs.dailyCheckinEnabled)) {
         checkedRemindersRef.current = true
         void Promise.all([
           fetchBills().catch(() => []),
@@ -151,13 +156,14 @@ export function DompetkuProvider({ children }: { children: ReactNode }) {
         ])
           .then(([bills, installments]) => {
             if (!active) return
-            void syncDeviceReminderNotifications({ bills, installments })
+            void syncDeviceReminderNotifications({ bills, installments, prefs })
+            if (!prefs.dueDebtAlertEnabled) return
             const alerts = computeUpcomingReminders({ bills, installments })
             if (alerts.length === 0) return
             const first = alerts[0]
             const isBillAlert = first.id.startsWith('bill_')
             showToast({
-              id: 'due-reminder-h1',
+              id: 'due-reminder-alert',
               tone: 'warning',
               title: first.title,
               description:
@@ -170,14 +176,18 @@ export function DompetkuProvider({ children }: { children: ReactNode }) {
                 to: isBillAlert ? '/dompet?tab=tagihan' : '/dompet?tab=cicilan',
               },
             })
-            void dispatchLocalNotificationIfPermitted(first.title, first.detail)
           })
           .catch(() => undefined)
       }
     }
 
+    const pwaReminderTimer = window.setInterval(() => {
+      void triggerPwaBackgroundReminderCheck()
+    }, 15 * 60 * 1000)
+
     return () => {
       active = false
+      window.clearInterval(pwaReminderTimer)
       unsubOutbox()
       window.removeEventListener('online', handleNativeResume)
       document.removeEventListener('visibilitychange', handleVisibility)

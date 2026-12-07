@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   computeCashflowTrend,
   computeCategoryBreakdown,
+  computeExpenseCategoryComparison,
   computeMonthlySummary,
 } from '../services/analyticsService'
 import type { Category, TransactionItem, Wallet } from '../types/dompetku'
@@ -194,5 +195,63 @@ describe('Analytics Aggregations', () => {
     expect(breakdown[0].percentage).toBeCloseTo(75)
     expect(breakdown[1].categoryName).toBe('Transportasi')
     expect(breakdown[1].percentage).toBeCloseTo(25)
+  })
+
+  it('compares expense categories against previous month with delta amount and percent', () => {
+    const cmp = computeExpenseCategoryComparison({
+      period: { year: 2026, month: 12 },
+      categories,
+      transactions,
+    })
+
+    expect(cmp.currentTotal).toBe(400_000)
+    expect(cmp.previousTotal).toBe(500_000)
+    expect(cmp.deltaAmount).toBe(-100_000)
+    expect(cmp.deltaPercent).toBeCloseTo(-20)
+    expect(cmp.items).toHaveLength(2)
+
+    expect(cmp.items[0]).toMatchObject({
+      categoryId: 'c1',
+      currentAmount: 300_000,
+      previousAmount: 500_000,
+      deltaAmount: -200_000,
+      currentCount: 1,
+    })
+    expect(cmp.items[0].deltaPercent).toBeCloseTo(-40)
+
+    expect(cmp.items[1]).toMatchObject({
+      categoryId: 'c2',
+      currentAmount: 100_000,
+      previousAmount: 0,
+      deltaAmount: 100_000,
+      deltaPercent: null,
+      currentCount: 1,
+    })
+  })
+
+  it('supports aggregate previousCategoryTotals fast path including categories spent only last month', () => {
+    const cmp = computeExpenseCategoryComparison({
+      period: { year: 2026, month: 12 },
+      categories,
+      transactions: transactions.filter((t) => t.id === 't2'),
+      previousCategoryTotals: { c1: 200_000, c2: 450_000 },
+    })
+
+    expect(cmp.currentTotal).toBe(300_000)
+    expect(cmp.previousTotal).toBe(650_000)
+    expect(cmp.items[0]).toMatchObject({
+      categoryId: 'c2',
+      currentAmount: 0,
+      previousAmount: 450_000,
+      deltaAmount: -450_000,
+      currentCount: 0,
+    })
+    expect(cmp.items[1]).toMatchObject({
+      categoryId: 'c1',
+      currentAmount: 300_000,
+      previousAmount: 200_000,
+      deltaAmount: 100_000,
+    })
+    expect(cmp.items[1].deltaPercent).toBeCloseTo(50)
   })
 })

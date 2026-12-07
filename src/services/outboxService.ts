@@ -137,6 +137,7 @@ export async function updateOutboxEntryError(
   userId: string,
   clientRequestId: string,
   errorMessage: string,
+  attemptsOverride?: number,
 ): Promise<void> {
   const entries = await listOutboxEntries(userId)
   const target = entries.find((e) => e.clientRequestId === clientRequestId)
@@ -144,7 +145,7 @@ export async function updateOutboxEntryError(
 
   const updated: OutboxTransactionEntry = {
     ...target,
-    attempts: target.attempts + 1,
+    attempts: attemptsOverride ?? target.attempts + 1,
     lastError: errorMessage,
   }
 
@@ -225,31 +226,61 @@ export interface OutboxFlushResult {
   remaining: number
 }
 
+const MAX_AUTO_RETRY_ATTEMPTS = 5
+const inFlightFlushes = new Map<string, Promise<OutboxFlushResult>>()
+
+function isTransientSyncError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return true
+  const msg = err instanceof Error ? err.message.toLowerCase() : ''
+  return (
+    msg.includes('jaringan') ||
+    msg.includes('offline') ||
+    msg.includes('timeout') ||
+    msg.includes('waktu habis') ||
+    msg.includes('unavailable') ||
+    msg.includes('network')
+  )
+}
+
 export async function flushOutboxEntries(
   userId: string,
   executor: (input: TransactionInput) => Promise<unknown>,
 ): Promise<OutboxFlushResult> {
-  const entries = await listOutboxEntries(userId)
-  let flushed = 0
-  let failed = 0
+  const existing = inFlightFlushes.get(userId)
+  if (existing) return existing
 
-  for (const entry of entries) {
-    try {
-      const { transactionDateIso, ...rest } = entry.input
-      await executor({
-        ...rest,
-        clientRequestId: entry.clientRequestId,
-        transactionDate: new Date(transactionDateIso),
-      })
-      await removeOutboxEntry(userId, entry.clientRequestId)
-      flushed += 1
-    } catch (err) {
-      failed += 1
-      const msg = err instanceof Error ? err.message : 'Gagal sinkronisasi transaksi.'
-      await updateOutboxEntryError(userId, entry.clientRequestId, msg)
+  const task = (async (): Promise<OutboxFlushResult> => {
+    const entries = await listOutboxEntries(userId)
+    let flushed = 0
+    let failed = 0
+
+    for (const entry of entries) {
+      if (entry.attempts >= MAX_AUTO_RETRY_ATTEMPTS) {
+        continue
+      }
+      try {
+        const { transactionDateIso, ...rest } = entry.input
+        await executor({
+          ...rest,
+          clientRequestId: entry.clientRequestId,
+          transactionDate: new Date(transactionDateIso),
+        })
+        await removeOutboxEntry(userId, entry.clientRequestId)
+        flushed += 1
+      } catch (err) {
+        failed += 1
+        const msg = err instanceof Error ? err.message : 'Gagal sinkronisasi transaksi.'
+        const attemptsOverride = isTransientSyncError(err) ? undefined : MAX_AUTO_RETRY_ATTEMPTS
+        await updateOutboxEntryError(userId, entry.clientRequestId, msg, attemptsOverride)
+      }
     }
-  }
 
-  const remaining = (await listOutboxEntries(userId)).length
-  return { flushed, failed, remaining }
+    const remaining = (await listOutboxEntries(userId)).length
+    return { flushed, failed, remaining }
+  })().finally(() => {
+    inFlightFlushes.delete(userId)
+  })
+
+  inFlightFlushes.set(userId, task)
+  return task
 }

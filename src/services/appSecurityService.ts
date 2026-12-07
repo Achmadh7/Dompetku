@@ -54,48 +54,39 @@ function bytesToHex(bytes: Uint8Array): string {
 }
 
 function generateSaltHex(): string {
-  const bytes = new Uint8Array(16)
-  if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
-    crypto.getRandomValues(bytes)
-  } else {
-    for (let i = 0; i < bytes.length; i++) {
-      bytes[i] = Math.floor(Math.random() * 256)
-    }
+  if (typeof crypto === 'undefined' || !crypto.getRandomValues) {
+    throw new DompetkuError('Perangkat ini tidak mendukung generator acak aman untuk Kunci PIN.')
   }
+  const bytes = new Uint8Array(16)
+  crypto.getRandomValues(bytes)
   return bytesToHex(bytes)
 }
 
 export async function hashPinWithSalt(pin: string, saltHex: string): Promise<string> {
-  const material = `${saltHex}:dompetku-pin:${pin}`
-  if (typeof crypto !== 'undefined' && crypto.subtle && typeof TextEncoder !== 'undefined') {
-    const encoder = new TextEncoder()
-    const keyMaterial = await crypto.subtle.importKey(
-      'raw',
-      encoder.encode(pin),
-      { name: 'PBKDF2' },
-      false,
-      ['deriveBits'],
+  if (typeof crypto === 'undefined' || !crypto.subtle || typeof TextEncoder === 'undefined') {
+    throw new DompetkuError(
+      'Kunci PIN memerlukan koneksi aman (HTTPS) dengan dukungan WebCrypto.',
     )
-    const bits = await crypto.subtle.deriveBits(
-      {
-        name: 'PBKDF2',
-        salt: encoder.encode(saltHex),
-        iterations: 100_000,
-        hash: 'SHA-256',
-      },
-      keyMaterial,
-      256,
-    )
-    return bytesToHex(new Uint8Array(bits))
   }
-
-  // Fallback for environments without crypto.subtle (e.g. non-secure localhost)
-  let h = 2166136261
-  for (let i = 0; i < material.length; i++) {
-    h ^= material.charCodeAt(i)
-    h = Math.imul(h, 16777619)
-  }
-  return `fb_${(h >>> 0).toString(16).padStart(8, '0')}`
+  const encoder = new TextEncoder()
+  const keyMaterial = await crypto.subtle.importKey(
+    'raw',
+    encoder.encode(pin),
+    { name: 'PBKDF2' },
+    false,
+    ['deriveBits'],
+  )
+  const bits = await crypto.subtle.deriveBits(
+    {
+      name: 'PBKDF2',
+      salt: encoder.encode(saltHex),
+      iterations: 100_000,
+      hash: 'SHA-256',
+    },
+    keyMaterial,
+    256,
+  )
+  return bytesToHex(new Uint8Array(bits))
 }
 
 export function getAppLockConfig(): StoredPinConfig | null {
@@ -130,7 +121,7 @@ export function isAppLockEnabled(): boolean {
 export async function enableAppPinLock(pin: string, lockAfterSeconds = 30): Promise<void> {
   const normalized = pin.trim()
   if (!/^\d{4,8}$/.test(normalized)) {
-    throw new DompetkuError('PIN aplikasi harus berupa 4–8 digit angka.')
+    throw new DompetkuError('PIN aplikasi harus berupa 4 sampai 8 digit angka.')
   }
   const saltHex = generateSaltHex()
   const hashHex = await hashPinWithSalt(normalized, saltHex)

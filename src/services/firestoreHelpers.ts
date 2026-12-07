@@ -14,7 +14,6 @@ import {
   type BillItem,
   type BudgetRule,
   type Category,
-  type CategoryKeywordRule,
   type CategoryType,
   type GoalStatus,
   type InstallmentFrequency,
@@ -256,22 +255,6 @@ export function mapGoalDoc(snap: DocumentSnapshot<DocumentData>, userId: string)
   }
 }
 
-export function mapCategoryRuleDoc(
-  snap: DocumentSnapshot<DocumentData>,
-  userId: string,
-): CategoryKeywordRule {
-  const data = snap.data() ?? {}
-  const type: CategoryType = data.type === 'income' ? 'income' : 'expense'
-  return {
-    id: snap.id,
-    userId: typeof data.user_id === 'string' ? data.user_id : userId,
-    keyword: typeof data.keyword === 'string' ? data.keyword : '',
-    type,
-    categoryId: String(data.category_id ?? ''),
-    priority: Number(data.priority ?? 0),
-  }
-}
-
 export function withTimeout<T>(promise: Promise<T>, ms = REQUEST_TIMEOUT_MS): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const timer = globalThis.setTimeout(() => {
@@ -291,7 +274,10 @@ export function withTimeout<T>(promise: Promise<T>, ms = REQUEST_TIMEOUT_MS): Pr
   })
 }
 
-export function mapFirebaseError(error: unknown): DompetkuError {
+export function mapFirebaseError(
+  error: unknown,
+  isProd = Boolean(import.meta.env?.PROD),
+): DompetkuError {
   if (error instanceof DompetkuError) return error
 
   if (error instanceof FirebaseError) {
@@ -345,12 +331,18 @@ export function mapFirebaseError(error: unknown): DompetkuError {
       case 'not-found':
         return new DompetkuError('Data tidak ditemukan di Firestore.')
       default:
-        return new DompetkuError(error.message || 'Terjadi kesalahan pada Firebase.')
+        return new DompetkuError(
+          isProd
+            ? 'Terjadi kesalahan pada layanan. Silakan coba lagi.'
+            : error.message || 'Terjadi kesalahan pada Firebase.',
+        )
     }
   }
 
   if (error instanceof Error && error.message) {
-    return new DompetkuError(error.message)
+    return new DompetkuError(
+      isProd ? 'Terjadi kesalahan tak terduga. Silakan coba lagi.' : error.message,
+    )
   }
 
   return new DompetkuError('Tidak dapat terhubung ke Firebase. Periksa koneksi internet Anda.')

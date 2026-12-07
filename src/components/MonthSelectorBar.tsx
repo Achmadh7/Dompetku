@@ -2,6 +2,7 @@ import { Calendar, ChevronLeft, ChevronRight } from 'lucide-react'
 import { useDompetku } from '../hooks/useDompetkuData'
 import {
   formatPeriodLabel,
+  formatShortPeriodLabel,
   getCurrentMonthPeriod,
   getNextMonthPeriod,
   getPreviousMonthPeriod,
@@ -12,6 +13,8 @@ export function MonthSelectorBar({ compact = false }: { compact?: boolean }) {
   const { period, setPeriod } = useDompetku()
   const current = getCurrentMonthPeriod()
   const isCurrent = isSamePeriod(period, current)
+  const fullLabel = formatPeriodLabel(period)
+  const shortLabel = `${formatShortPeriodLabel(period)} ${period.year}`
 
   if (compact) {
     return (
@@ -28,12 +31,15 @@ export function MonthSelectorBar({ compact = false }: { compact?: boolean }) {
 
         <div className="month-compact-label">
           <Calendar size={14} style={{ color: 'var(--transfer)', flexShrink: 0 }} aria-hidden="true" />
-          <span>{formatPeriodLabel(period)}</span>
+          <span className="month-label-full">{fullLabel}</span>
+          <span className="month-label-short" aria-hidden="true">
+            {shortLabel}
+          </span>
           {!isCurrent && (
             <button
               type="button"
-              className="chip-btn"
-              style={{ minHeight: 24, padding: '0 8px', fontSize: 11 }}
+              className="chip-btn month-reset-chip"
+              title="Kembali ke bulan ini"
               onClick={() => setPeriod(current)}
             >
               Bulan ini
@@ -77,7 +83,7 @@ export function MonthSelectorBar({ compact = false }: { compact?: boolean }) {
 
       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
         <Calendar size={15} style={{ color: 'var(--transfer)' }} aria-hidden="true" />
-        <strong style={{ fontSize: 14.5 }}>{formatPeriodLabel(period)}</strong>
+        <strong style={{ fontSize: 14.5 }}>{fullLabel}</strong>
         {!isCurrent && (
           <button
             type="button"

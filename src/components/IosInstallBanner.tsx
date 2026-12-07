@@ -1,5 +1,6 @@
 import { Share, Smartphone, X } from 'lucide-react'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
+import { useDialogFocusTrap } from '../hooks/useDialogFocusTrap'
 import { detectIosPwaStatus } from '../lib/iosPwa'
 
 const DISMISS_KEY = 'dompetku.iosBannerDismissed'
@@ -67,6 +68,9 @@ export function IosInstallGuideModal({
   open: boolean
   onClose: () => void
 }) {
+  const panelRef = useRef<HTMLDivElement | null>(null)
+  useDialogFocusTrap({ open, containerRef: panelRef, onClose })
+
   if (!open) return null
 
   return (
@@ -77,7 +81,12 @@ export function IosInstallGuideModal({
       aria-labelledby="ios-guide-title"
       onClick={onClose}
     >
-      <div className="modal-panel" onClick={(e) => e.stopPropagation()}>
+      <div
+        ref={panelRef}
+        tabIndex={-1}
+        className="modal-panel"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="modal-header">
           <h3 id="ios-guide-title" className="modal-title">
             Pasang Dompetku di iPhone

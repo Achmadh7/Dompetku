@@ -14,12 +14,8 @@ import {
   flushOutboxEntries,
   listOutboxEntries,
 } from '../services/outboxService'
-import { computeExpectedWalletBalances } from '../services/reconciliationService'
-import {
-  findPotentialDuplicateTransaction,
-  validateSplitTransactionInput,
-} from '../services/transactionService'
-import { DompetkuError, type TransactionItem, type Wallet } from '../types/dompetku'
+import { findPotentialDuplicateTransaction } from '../services/transactionService'
+import type { TransactionItem } from '../types/dompetku'
 
 describe('Unified Data Cache Store (Phase 2)', () => {
   beforeEach(() => {
@@ -115,9 +111,46 @@ describe('Offline-First Idempotent Outbox Queue (Phase 2)', () => {
     const secondFlush = await flushOutboxEntries('u1', executor)
     expect(secondFlush).toEqual({ flushed: 1, failed: 0, remaining: 0 })
   })
+
+  it('deduplicates concurrent flushes per user and stops retrying permanent errors', async () => {
+    await enqueueOfflineTransaction('u1', {
+      walletId: 'w1',
+      destinationWalletId: null,
+      categoryId: 'c1',
+      type: 'expense',
+      amount: 20_000,
+      transactionDate: new Date('2026-12-05T10:00:00.000Z'),
+      note: 'Permanent fail',
+      clientRequestId: 'req-perm',
+    })
+
+    let calls = 0
+    const executor = vi.fn().mockImplementation(async () => {
+      calls += 1
+      await new Promise((r) => setTimeout(r, 15))
+      throw new Error('Tidak dapat mencatat transaksi ke dompet yang sudah diarsipkan.')
+    })
+
+    const [r1, r2] = await Promise.all([
+      flushOutboxEntries('u1', executor),
+      flushOutboxEntries('u1', executor),
+    ])
+
+    expect(calls).toBe(1)
+    expect(r1).toEqual(r2)
+    expect(r1.failed).toBe(1)
+
+    const entries = await listOutboxEntries('u1')
+    expect(entries[0].attempts).toBeGreaterThanOrEqual(5)
+
+    // Subsequent automatic flush skips permanently failed entry
+    const r3 = await flushOutboxEntries('u1', executor)
+    expect(calls).toBe(1)
+    expect(r3).toEqual({ flushed: 0, failed: 0, remaining: 1 })
+  })
 })
 
-describe('Monthly Aggregates, Wallet Reconciliation & Guards (Phase 2)', () => {
+describe('Monthly Aggregates & Duplicate Guards (Phase 2)', () => {
   it('updates monthly aggregate payloads atomically and computes buckets accurately', () => {
     const payload = buildNextMonthlyAggregatePayload({
       userId: 'u1',
@@ -167,51 +200,7 @@ describe('Monthly Aggregates, Wallet Reconciliation & Guards (Phase 2)', () => {
     expect(buckets.get('2026-12')?.totalIncome).toBe(3_000_000)
   })
 
-  it('reconciles expected wallet balances from initialBalance + transaction history', () => {
-    const wallets: Wallet[] = [
-      {
-        id: 'w1',
-        userId: 'u1',
-        name: 'BCA',
-        type: 'bank',
-        initialBalance: 1_000_000,
-        currentBalance: 1_200_000, // drifted by -50k (expected is 1_250_000)
-        colorHex: '#0F766E',
-        iconName: 'account_balance',
-        sortOrder: 0,
-        isArchived: false,
-        createdAt: null,
-        updatedAt: null,
-      },
-      {
-        id: 'w2',
-        userId: 'u1',
-        name: 'GoPay',
-        type: 'ewallet',
-        initialBalance: 100_000,
-        currentBalance: 300_000,
-        colorHex: '#0284C7',
-        iconName: 'wallet',
-        sortOrder: 1,
-        isArchived: false,
-        createdAt: null,
-        updatedAt: null,
-      },
-    ]
-
-    const report = computeExpectedWalletBalances(wallets, [
-      { walletId: 'w1', destinationWalletId: null, type: 'income', amount: 500_000 },
-      { walletId: 'w1', destinationWalletId: null, type: 'expense', amount: 50_000 },
-      { walletId: 'w1', destinationWalletId: 'w2', type: 'transfer', amount: 200_000 },
-    ])
-
-    expect(report[0].expectedBalance).toBe(1_250_000)
-    expect(report[0].discrepancy).toBe(-50_000)
-    expect(report[1].expectedBalance).toBe(300_000)
-    expect(report[1].discrepancy).toBe(0)
-  })
-
-  it('detects duplicate transactions within ±2 minutes and validates split totals', () => {
+  it('detects duplicate transactions within ±2 minutes', () => {
     const baseDate = new Date('2026-12-05T12:00:00.000Z')
     const existing: TransactionItem[] = [
       {
@@ -261,49 +250,5 @@ describe('Monthly Aggregates, Wallet Reconciliation & Guards (Phase 2)', () => {
         existing,
       ),
     ).toBeNull()
-
-    // Split validation
-    expect(() =>
-      validateSplitTransactionInput({
-        walletId: 'w1',
-        type: 'expense',
-        totalAmount: 100_000,
-        transactionDate: baseDate,
-        note: 'Struk supermarket',
-        allocations: [
-          { categoryId: 'c1', amount: 60_000 },
-          { categoryId: 'c2', amount: 30_000 }, // sums to 90k != 100k
-        ],
-      }),
-    ).toThrow(DompetkuError)
-
-    expect(() =>
-      validateSplitTransactionInput({
-        walletId: 'w1',
-        type: 'expense',
-        totalAmount: 100_000,
-        transactionDate: baseDate,
-        note: 'Struk supermarket',
-        allocations: [
-          { categoryId: 'c1', amount: 60_000 },
-          { categoryId: 'c2', amount: 40_000 },
-        ],
-      }),
-    ).not.toThrow()
-
-    // Cap allocations at 15 so Firestore security rules lookup budget (20) is never exceeded
-    expect(() =>
-      validateSplitTransactionInput({
-        walletId: 'w1',
-        type: 'expense',
-        totalAmount: 160_000,
-        transactionDate: baseDate,
-        note: 'Too many splits',
-        allocations: Array.from({ length: 16 }, (_, idx) => ({
-          categoryId: `c${idx}`,
-          amount: 10_000,
-        })),
-      }),
-    ).toThrow(DompetkuError)
   })
 })

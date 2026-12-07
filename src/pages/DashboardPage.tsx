@@ -2,19 +2,19 @@ import {
   ArrowDownLeft,
   ArrowLeftRight,
   ArrowUpRight,
-  CalendarClock,
   Eye,
   EyeOff,
   Pencil,
   Search,
+  Target,
   Wallet as WalletIcon,
   X,
 } from 'lucide-react'
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { AnimatedNumber, CurtainMask } from '../components/AnimatedNumber'
+import { CompactCashflowBars } from '../components/Charts'
 import { IconGlyph } from '../components/IconGlyph'
-import { MonthSelectorBar } from '../components/MonthSelectorBar'
 import {
   StateEmptyCard,
   StateErrorCard,
@@ -22,12 +22,14 @@ import {
 } from '../components/StateViews'
 import { WalletFormModal } from '../components/WalletFormModal'
 import { useAsyncData } from '../hooks/useAsyncData'
+import { useAuth } from '../hooks/useAuth'
 import { useDebounce } from '../hooks/useDebounce'
 import { useDompetku } from '../hooks/useDompetkuData'
 import { useOnlineStatus } from '../hooks/useOnlineStatus'
 import {
   formatCurrency,
   formatDateGroupHeader,
+  formatPeriodLabel,
   formatRupiahInput,
   formatShortDate,
   formatShortPeriodLabel,
@@ -35,13 +37,23 @@ import {
   getCurrentMonthPeriod,
   parseCurrencyInput,
 } from '../lib/formatters'
-import { formatPeriodKey, getActiveUserTimezone, getDatePartsInTimezone } from '../lib/timezone'
-import { fetchMonthlySummary } from '../services/analyticsService'
+import {
+  formatDateKeyInTimezone,
+  formatPeriodKey,
+  getActiveUserTimezone,
+  getDatePartsInTimezone,
+  parseDateInputMiddayInTimezone,
+} from '../lib/timezone'
+import { fetchCashflowTrend, fetchMonthlySummary } from '../services/analyticsService'
 import { fetchBills, payBill } from '../services/billService'
-import { fetchBudgetOverview, getBudgetHealthStatus } from '../services/budgetService'
+import {
+  computeDailySpendSummary,
+  fetchBudgetOverview,
+  getBudgetHealthStatus,
+} from '../services/budgetService'
 import { fetchCategories } from '../services/categoryService'
 import { fetchInstallments, payInstallment } from '../services/installmentService'
-import { syncDeviceReminderNotifications } from '../services/reminderService'
+import { syncRemindersFromServer } from '../services/reminderService'
 import { showToast } from '../services/toastService'
 import { fetchMonthlyTransactions } from '../services/transactionService'
 import { fetchWallets } from '../services/walletService'
@@ -81,18 +93,6 @@ interface DashboardObligationItem {
   defaultNote: string
 }
 
-function toDateInputValue(date: Date): string {
-  const pad = (n: number) => String(n).padStart(2, '0')
-  const parts = getDatePartsInTimezone(date, getActiveUserTimezone())
-  return `${parts.year}-${pad(parts.month)}-${pad(parts.day)}`
-}
-
-function parseDateInputMidday(raw: string): Date | null {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(raw)) return null
-  const parsed = new Date(`${raw}T12:00:00`)
-  return Number.isNaN(parsed.getTime()) ? null : parsed
-}
-
 function getDueDayStatus(
   dueDate: Date,
   fallbackLabel: string,
@@ -111,7 +111,24 @@ function getDueDayStatus(
   return { label: fallbackLabel, tone: 'safe' }
 }
 
+function getTimeGreeting(timeZone = getActiveUserTimezone()): string {
+  const hour = getDatePartsInTimezone(new Date(), timeZone).hour
+  if (hour >= 4 && hour < 11) return 'Selamat pagi'
+  if (hour >= 11 && hour < 15) return 'Selamat siang'
+  if (hour >= 15 && hour < 19) return 'Selamat sore'
+  return 'Selamat malam'
+}
+
+function formatDeltaBadge(pct: number | null | undefined, fallback: string): string {
+  if (pct === null || pct === undefined || !Number.isFinite(pct)) return fallback
+  const rounded = Math.abs(pct).toFixed(0)
+  if (pct > 0) return `↑ ${rounded}%`
+  if (pct < 0) return `↓ ${rounded}%`
+  return '0%'
+}
+
 export function DashboardPage() {
+  const { user } = useAuth()
   const { period, refreshNonce, triggerRefresh, openCreateTransaction, openEditTransaction } =
     useDompetku()
   const isOnline = useOnlineStatus()
@@ -123,7 +140,7 @@ export function DashboardPage() {
   const [hideBalance, setHideBalance] = useState(false)
   const [payingTarget, setPayingTarget] = useState<QuickPayTarget | null>(null)
   const [payAmountText, setPayAmountText] = useState('')
-  const [payDateText, setPayDateText] = useState(() => toDateInputValue(new Date()))
+  const [payDateText, setPayDateText] = useState(() => formatDateKeyInTimezone(new Date()))
   const [payWalletId, setPayWalletId] = useState('')
   const [payCategoryId, setPayCategoryId] = useState('')
   const [payNote, setPayNote] = useState('')
@@ -132,6 +149,11 @@ export function DashboardPage() {
 
   const summaryState = useAsyncData(
     () => fetchMonthlySummary(period),
+    [period.year, period.month, refreshNonce],
+  )
+  const trendState = useAsyncData(
+    () =>
+      typeof fetchCashflowTrend === 'function' ? fetchCashflowTrend(period, 6) : Promise.resolve([]),
     [period.year, period.month, refreshNonce],
   )
   const walletsState = useAsyncData(() => fetchWallets(false), [refreshNonce])
@@ -199,8 +221,18 @@ export function DashboardPage() {
   const expenseCategories = obligationsState.data?.expenseCategories ?? []
   const primaryWallet = activeWallets[0] ?? null
   const displayedWallets = activeWallets.slice(0, 2)
-  const totalTxCount = txState.data?.length ?? 0
   const hasActiveFilters = typeFilter !== 'all' || searchInput.trim().length > 0
+
+  const txCounts = useMemo(() => {
+    const list = txState.data ?? []
+    let income = 0
+    let expense = 0
+    for (const tx of list) {
+      if (tx.type === 'income') income += 1
+      else if (tx.type === 'expense') expense += 1
+    }
+    return { total: list.length, income, expense }
+  }, [txState.data])
 
   const currentPeriod = getCurrentMonthPeriod()
   const currentPeriodKey = formatPeriodKey(currentPeriod)
@@ -280,7 +312,7 @@ export function DashboardPage() {
       defaultNote: item.defaultNote,
     })
     setPayAmountText(formatCurrency(item.amount, { withPrefix: false }))
-    setPayDateText(toDateInputValue(new Date()))
+    setPayDateText(formatDateKeyInTimezone(new Date()))
     setPayWalletId(walletById.has(item.walletId) ? item.walletId : (activeWallets[0]?.id ?? ''))
     setPayCategoryId(
       expenseCategories.some((c) => c.id === item.categoryId)
@@ -299,7 +331,7 @@ export function DashboardPage() {
       return
     }
     const amount = parseCurrencyInput(payAmountText)
-    const payDate = parseDateInputMidday(payDateText)
+    const payDate = parseDateInputMiddayInTimezone(payDateText)
     if (!amount || amount <= 0) {
       setPayError('Nominal pembayaran harus lebih dari Rp 0.')
       return
@@ -342,12 +374,7 @@ export function DashboardPage() {
       const paidTitle = payingTarget.title
       setPayingTarget(null)
       triggerRefresh()
-      void Promise.all([
-        fetchBills().catch(() => []),
-        fetchInstallments().catch(() => []),
-      ])
-        .then(([bills, installments]) => syncDeviceReminderNotifications({ bills, installments }))
-        .catch(() => undefined)
+      void syncRemindersFromServer().catch(() => undefined)
       showToast({
         tone: 'success',
         title: `${paidTitle} dicatat lunas`,
@@ -362,157 +389,298 @@ export function DashboardPage() {
     }
   }
 
-  const renderBalanceCard = () => {
-    if (summaryState.loading && !summaryState.data) {
-      return <StateLoadingCard message="Memuat saldo dompet..." minHeight={184} />
+  const firstName = (user?.displayName ?? 'Pengguna').trim().split(/\s+/)[0]
+  const summary = summaryState.data
+  const dailySpend = useMemo(
+    () =>
+      computeDailySpendSummary({
+        period,
+        totalExpense: summary?.totalExpense ?? 0,
+        budgetOverview: budgetState.data ?? null,
+      }),
+    [period, summary?.totalExpense, budgetState.data],
+  )
+
+  const savingsRatioPct =
+    summary && summary.totalIncome > 0
+      ? Math.round((summary.netCashflow / summary.totalIncome) * 100)
+      : null
+
+  const renderBalanceColumn = () => {
+    if (summaryState.loading && !summary) {
+      return <StateLoadingCard message="Memuat saldo dompet..." minHeight={230} />
     }
     if (summaryState.error) {
       return <StateErrorCard message={summaryState.error} onRetry={summaryState.reload} />
     }
-    const s = summaryState.data
-    if (!s) return null
+    if (!summary) return null
 
+    const netIsPositive = summary.netCashflow >= 0
     return (
-      <section className="glass-card card-pad" aria-label="Total saldo dompet">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-          <span style={{ fontSize: 12.5, color: 'var(--text-muted)', fontWeight: 500 }}>
-            Total Saldo Semua Dompet
-          </span>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            {primaryWallet && (
+      <section className="glass-card card-pad dash-balance-card" aria-label="Total saldo dompet">
+        <div>
+          <div className="dash-card-top-row">
+            <span className="dash-muted-label">Total Saldo Semua Dompet</span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              {primaryWallet && (
+                <button
+                  type="button"
+                  className="icon-btn"
+                  title={`Ubah saldo awal ${primaryWallet.name}`}
+                  aria-label={`Ubah saldo awal ${primaryWallet.name}`}
+                  onClick={() => setEditingWallet(primaryWallet)}
+                >
+                  <Pencil size={14} />
+                </button>
+              )}
               <button
                 type="button"
-                className="icon-btn"
-                title={`Ubah saldo awal ${primaryWallet.name}`}
-                aria-label={`Ubah saldo awal ${primaryWallet.name}`}
-                onClick={() => setEditingWallet(primaryWallet)}
+                className={`icon-btn eye-toggle-btn${hideBalance ? ' is-masked' : ''}`}
+                aria-pressed={hideBalance}
+                title={hideBalance ? 'Tampilkan saldo' : 'Sembunyikan saldo'}
+                aria-label={hideBalance ? 'Tampilkan saldo' : 'Sembunyikan saldo'}
+                onClick={() => setHideBalance((prev) => !prev)}
               >
-                <Pencil size={15} />
+                {hideBalance ? <Eye size={15} /> : <EyeOff size={15} />}
               </button>
-            )}
-            <button
-              type="button"
-              className={`icon-btn eye-toggle-btn${hideBalance ? ' is-masked' : ''}`}
-              aria-pressed={hideBalance}
-              title={hideBalance ? 'Tampilkan saldo' : 'Sembunyikan saldo'}
-              aria-label={hideBalance ? 'Tampilkan saldo' : 'Sembunyikan saldo'}
-              onClick={() => setHideBalance((prev) => !prev)}
-            >
-              {hideBalance ? <Eye size={16} /> : <EyeOff size={16} />}
-            </button>
+            </div>
+          </div>
+
+          <div className="display-font tabular dash-balance-hero">
+            <AnimatedNumber value={summary.totalWalletBalance} masked={hideBalance} />
+          </div>
+
+          <div className="dash-surplus-line">
+            <span className={`dash-delta-pill ${netIsPositive ? 'tone-up' : 'tone-down'}`}>
+              {hideBalance ? (
+                'Rp ••••••'
+              ) : (
+                <AnimatedNumber
+                  value={summary.netCashflow}
+                  format={(n) => formatCurrency(n, { showPlusSign: n > 0 })}
+                />
+              )}
+            </span>
+            <span className="dash-sub-hint">
+              {netIsPositive ? 'surplus bulan ini' : 'defisit bulan ini'}
+            </span>
           </div>
         </div>
 
-        <div
-          className="tabular"
-          style={{ fontSize: 25, fontWeight: 700, marginTop: 2, letterSpacing: '-0.025em' }}
-        >
-          <AnimatedNumber value={s.totalWalletBalance} masked={hideBalance} />
+        <div className="dash-cta-pair" role="group" aria-label="Aksi cepat pencatatan">
+          <button
+            type="button"
+            className="dash-pill-btn btn-mint-in"
+            onClick={() => openCreateTransaction('income')}
+          >
+            + Pemasukan
+          </button>
+          <button
+            type="button"
+            className="dash-pill-btn btn-red-out"
+            onClick={() => openCreateTransaction('expense')}
+          >
+            - Pengeluaran
+          </button>
         </div>
 
         {displayedWallets.length > 0 && (
-          <div
-            className={`wallet-pair${displayedWallets.length === 1 ? ' single' : ''}`}
-            role="group"
-            aria-label="Ringkasan dompet utama"
-          >
-            {displayedWallets.map((wallet, idx) => (
-              <button
-                key={wallet.id}
-                type="button"
-                className={`w-tile ${idx === 0 ? 'teal' : 'slate'}`}
-                onClick={() => setEditingWallet(wallet)}
-                aria-label={`Dompet ${wallet.name}: ${formatCurrency(wallet.currentBalance)}`}
-              >
-                <div className="w-tile-head">
-                  <span className="w-tile-name">{wallet.name.toUpperCase()}</span>
-                  <span className="w-tile-tag">{idx === 0 ? 'Utama' : 'Aktif'}</span>
-                </div>
-                <div className="tabular w-tile-bal">
-                  <AnimatedNumber value={wallet.currentBalance} masked={hideBalance} />
-                </div>
-              </button>
-            ))}
+          <div>
+            <div className="dash-wallet-head">
+              <span className="dash-muted-label">
+                Dompet · {activeWallets.length} aktif
+              </span>
+              <Link to="/dompet" className="dash-inline-link">
+                Kelola
+              </Link>
+            </div>
+            <div
+              className={`dash-wallet-strip${displayedWallets.length === 1 ? ' single' : ''}`}
+              role="group"
+              aria-label="Ringkasan dompet utama"
+            >
+              {displayedWallets.map((wallet, idx) => (
+                <button
+                  key={wallet.id}
+                  type="button"
+                  className="dash-wallet-mini"
+                  onClick={() => setEditingWallet(wallet)}
+                  aria-label={`Dompet ${wallet.name}: ${formatCurrency(wallet.currentBalance)}`}
+                >
+                  <div className="dash-wallet-mini-top">
+                    <span className="dash-wallet-mini-name">{wallet.name}</span>
+                    <span className={`dash-wallet-mini-tag${idx === 0 ? ' is-main' : ''}`}>
+                      {idx === 0 ? 'Utama' : 'Aktif'}
+                    </span>
+                  </div>
+                  <div className="tabular dash-wallet-mini-bal">
+                    <AnimatedNumber value={wallet.currentBalance} masked={hideBalance} />
+                  </div>
+                </button>
+              ))}
+            </div>
           </div>
         )}
       </section>
     )
   }
 
-  const renderExpenseOverview = () => {
-    if (summaryState.loading && !summaryState.data) {
-      return <StateLoadingCard message="Memuat ringkasan pengeluaran..." minHeight={164} />
+  const renderKpiQuad = () => {
+    if (summaryState.loading && !summary) {
+      return <StateLoadingCard message="Memuat ringkasan..." minHeight={230} />
     }
-    if (summaryState.error) {
-      return <StateErrorCard message={summaryState.error} onRetry={summaryState.reload} />
-    }
-    const s = summaryState.data
-    if (!s) return null
+    if (!summary) return null
 
-    const netLabel =
-      s.netCashflow > 0 ? 'Surplus' : s.netCashflow < 0 ? 'Defisit' : 'Seimbang'
-    const netColor =
-      s.netCashflow > 0 ? 'var(--brand)' : s.netCashflow < 0 ? 'var(--expense)' : 'var(--text-primary)'
-
+    const netPositive = summary.netCashflow >= 0
     return (
-      <section className="dark-overview" aria-label="Ringkasan pengeluaran">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-          <strong style={{ fontSize: 15 }}>Ringkasan Pengeluaran</strong>
-          <span
-            className="tabular"
-            style={{ fontSize: 12, color: '#5EEAD4', fontWeight: 600 }}
-          >
-            <AnimatedNumber
-              value={s.totalIncome}
-              format={(n) => `Masuk ${formatCurrency(n)}`}
-              masked={hideBalance}
-              maskText="Masuk Rp ••••••"
-              align="end"
-            />
-          </span>
-        </div>
-
-        <div
-          className="tabular"
-          style={{ fontSize: 25, fontWeight: 700, letterSpacing: '-0.02em' }}
-        >
-          <AnimatedNumber value={s.totalExpense} masked={hideBalance} />
-        </div>
-
-        <div className="kpi-1card">
-          <div className="kpi-surplus-cell">
-            <span style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--text-muted)' }}>
-              {netLabel}
+      <div className="dash-kpi-quad" aria-label="Ringkasan metrik bulanan">
+        <section className="glass-card kpi-solid-card is-hero">
+          <div className="kpi-solid-head">
+            <span className="kpi-solid-label">Pemasukan</span>
+            <span className="kpi-solid-icon" aria-hidden="true">
+              <ArrowDownLeft size={14} />
             </span>
-            <span
-              className="tabular"
-              style={{ fontSize: 15.5, fontWeight: 700, color: netColor, whiteSpace: 'nowrap' }}
+          </div>
+          <div>
+            <div className="display-font tabular kpi-solid-val">
+              <AnimatedNumber value={summary.totalIncome} masked={hideBalance} />
+            </div>
+            <div className="kpi-solid-foot">
+              <span
+                className={`dash-delta-pill ${
+                  summary.incomeChangePercent !== null && summary.incomeChangePercent < 0
+                    ? 'tone-down'
+                    : 'tone-up'
+                }`}
+              >
+                {formatDeltaBadge(summary.incomeChangePercent, `${txCounts.income} transaksi`)}
+              </span>
+            </div>
+          </div>
+        </section>
+
+        <section className="glass-card kpi-solid-card">
+          <div className="kpi-solid-head">
+            <span className="kpi-solid-label">Pengeluaran</span>
+            <span className="kpi-solid-icon" aria-hidden="true">
+              <ArrowUpRight size={14} />
+            </span>
+          </div>
+          <div>
+            <div className="display-font tabular kpi-solid-val">
+              <AnimatedNumber value={summary.totalExpense} masked={hideBalance} />
+            </div>
+            <div className="kpi-solid-foot">
+              <span
+                className={`dash-delta-pill ${
+                  summary.expenseChangePercent !== null && summary.expenseChangePercent < 0
+                    ? 'tone-up'
+                    : 'tone-down'
+                }`}
+              >
+                {formatDeltaBadge(summary.expenseChangePercent, `${txCounts.expense} transaksi`)}
+              </span>
+            </div>
+          </div>
+        </section>
+
+        <section className="glass-card kpi-solid-card">
+          <div className="kpi-solid-head">
+            <span className="kpi-solid-label">{netPositive ? 'Surplus Bersih' : 'Defisit'}</span>
+            <span className="kpi-solid-icon" aria-hidden="true">
+              <WalletIcon size={14} />
+            </span>
+          </div>
+          <div>
+            <div
+              className="display-font tabular kpi-solid-val"
+              style={{ color: netPositive ? 'var(--income)' : 'var(--expense)' }}
+            >
+              <AnimatedNumber value={summary.netCashflow} masked={hideBalance} />
+            </div>
+            <div className="kpi-solid-foot">
+              <span className={`dash-delta-pill ${netPositive ? 'tone-up' : 'tone-down'}`}>
+                {savingsRatioPct !== null ? `${savingsRatioPct}% rasio` : `${txCounts.total} transaksi`}
+              </span>
+            </div>
+          </div>
+        </section>
+
+        <section className="glass-card kpi-solid-card">
+          <div className="kpi-solid-head">
+            <span className="kpi-solid-label">
+              {dailySpend.hasBudget ? 'Aman / Hari' : 'Rata-rata / Hari'}
+            </span>
+            <span className="kpi-solid-icon" aria-hidden="true">
+              <Target size={14} />
+            </span>
+          </div>
+          <div>
+            <div
+              className="display-font tabular kpi-solid-val"
+              style={{
+                color:
+                  dailySpend.hasBudget && dailySpend.remainingBudget <= 0
+                    ? 'var(--expense)'
+                    : 'var(--brand)',
+              }}
             >
               <AnimatedNumber
-                value={s.netCashflow}
-                format={(n) => formatCurrency(n, { showPlusSign: n > 0 })}
+                value={dailySpend.hasBudget ? dailySpend.dailySafeToSpend : dailySpend.dailyAverageSpent}
                 masked={hideBalance}
               />
-            </span>
-          </div>
-          <div className="kpi-sub-row">
-            <div className="kpi-sub-item">
-              <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>Transaksi</span>
-              <strong className="tabular" style={{ fontSize: 12.5 }}>
-                <AnimatedNumber value={totalTxCount} format={(n) => `${n} Kali`} />
-              </strong>
             </div>
-            <div className="kpi-sub-item">
-              <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>Dompet</span>
-              <strong className="tabular" style={{ fontSize: 12.5 }}>
-                <AnimatedNumber value={activeWallets.length} format={(n) => `${n} Aktif`} />
-              </strong>
+            <div className="kpi-solid-foot">
+              {dailySpend.hasBudget ? (
+                <span
+                  className={`dash-delta-pill ${dailySpend.remainingBudget <= 0 ? 'tone-down' : 'tone-warn'}`}
+                >
+                  {dailySpend.remainingDays} hr tersisa
+                </span>
+              ) : (
+                <Link to="/anggaran" className="dash-inline-link" style={{ fontSize: 11.5 }}>
+                  Atur anggaran
+                </Link>
+              )}
             </div>
           </div>
-        </div>
-      </section>
+        </section>
+      </div>
     )
   }
+
+  const renderTrendColumn = () => (
+    <section className="glass-card card-pad dash-trend-card" aria-label="Arus kas 6 bulan">
+      <div className="dash-trend-head">
+        <div>
+          <h2 className="dash-section-h">Arus Kas 6 Bulan</h2>
+          <div className="dash-sub-hint">Pemasukan vs Pengeluaran</div>
+        </div>
+        <div className="seg-legend" aria-hidden="true">
+          <span className="seg-legend-item">
+            <span className="seg-dot is-in" />
+            Masuk
+          </span>
+          <span className="seg-legend-item">
+            <span className="seg-dot is-out" />
+            Keluar
+          </span>
+        </div>
+      </div>
+
+      {trendState.loading && !trendState.data ? (
+        <StateLoadingCard message="Memuat grafik..." minHeight={160} />
+      ) : trendState.error ? (
+        <StateErrorCard message={trendState.error} onRetry={trendState.reload} />
+      ) : trendState.data && trendState.data.length > 0 ? (
+        <CompactCashflowBars points={trendState.data} masked={hideBalance} />
+      ) : (
+        <div className="dash-sub-hint" style={{ padding: '24px 0', textAlign: 'center' }}>
+          Belum ada data tren 6 bulan.
+        </div>
+      )}
+    </section>
+  )
 
   const renderBudgetOverview = () => {
     const b = budgetState.data
@@ -523,51 +691,48 @@ export function DashboardPage() {
 
     return (
       <section className="glass-card card-pad" aria-label="Ringkasan status anggaran">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-          <strong style={{ fontSize: 14.5 }}>Status Anggaran</strong>
-          <Link
-            to="/anggaran"
-            style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--brand)', textDecoration: 'none' }}
-          >
+        <div className="dash-card-top-row" style={{ marginBottom: 10 }}>
+          <h2 className="dash-section-h">Status Anggaran</h2>
+          <Link to="/anggaran" className="dash-inline-link">
             Lihat semua
           </Link>
         </div>
 
-        <div
-          className="tabular"
-          style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'baseline',
-            gap: 8,
-            marginTop: 8,
-            fontSize: 13,
-          }}
-        >
-          <strong>
-            <AnimatedNumber value={b.totalSpent} masked={hideBalance} />
-          </strong>
-          <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-            dari <AnimatedNumber value={b.totalLimit} masked={hideBalance} />
-          </span>
-        </div>
-
-        <div className="budget-bar-track" style={{ marginTop: 7 }} aria-hidden="true">
+        <div className="budget-bar-track" aria-hidden="true">
           <div
             className={`budget-bar-fill ${status}`}
             style={{ transform: `scaleX(${barRatio})` }}
           />
         </div>
 
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8, fontSize: 12 }}>
-          {b.exceededCount > 0 && (
-            <span className="budget-status-pill exceeded">{b.exceededCount} terlampaui</span>
-          )}
-          {b.warningCount > 0 && (
-            <span className="budget-status-pill warning">{b.warningCount} mendekati batas</span>
-          )}
-          {b.exceededCount === 0 && b.warningCount === 0 && (
-            <span className="budget-status-pill safe">{b.items.length} anggaran aman</span>
+        <div className="dash-budget-nums tabular">
+          <span>
+            <strong>
+              <AnimatedNumber value={b.totalSpent} masked={hideBalance} />
+            </strong>{' '}
+            <span className="dash-sub-hint">terpakai</span>
+          </span>
+          <span className="dash-sub-hint">
+            <AnimatedNumber value={b.totalLimit} masked={hideBalance} />
+          </span>
+        </div>
+
+        <div className="dash-budget-foot">
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+            {b.exceededCount > 0 && (
+              <span className="budget-status-pill exceeded">{b.exceededCount} terlampaui</span>
+            )}
+            {b.warningCount > 0 && (
+              <span className="budget-status-pill warning">{b.warningCount} mendekati batas</span>
+            )}
+            {b.exceededCount === 0 && b.warningCount === 0 && (
+              <span className="budget-status-pill safe">{b.items.length} anggaran aman</span>
+            )}
+          </div>
+          {dailySpend.hasBudget && (
+            <span className="tabular dash-safe-inline">
+              Aman {hideBalance ? 'Rp •••' : `${formatCurrency(dailySpend.dailySafeToSpend)}/hr`}
+            </span>
           )}
         </div>
       </section>
@@ -581,28 +746,29 @@ export function DashboardPage() {
 
     return (
       <section className="glass-card card-pad" aria-label="Tagihan dan jatuh tempo">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+        <div className="dash-card-top-row">
           <div>
-            <strong style={{ fontSize: 14.5 }}>Tagihan &amp; Jatuh Tempo</strong>
+            <h2 className="dash-section-h">Tagihan &amp; Jatuh Tempo</h2>
             {activeBillList.length > 0 && (
-              <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 2 }}>
+              <div className="dash-sub-hint" style={{ marginTop: 2 }}>
                 {paidBillsCount}/{activeBillList.length} tagihan lunas {currentMonthShort}
               </div>
             )}
           </div>
-          <Link
-            to="/dompet?tab=tagihan"
-            style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--brand)', textDecoration: 'none' }}
-          >
+          <Link to="/dompet?tab=tagihan" className="dash-inline-link">
             Kelola
           </Link>
         </div>
 
-        {previewItems.length === 0 ? (
+        {obligationsState.loading && !obligationsState.data ? (
+          <div style={{ padding: '16px 4px', textAlign: 'center', fontSize: 12.5, color: 'var(--text-muted)' }}>
+            Memuat tagihan &amp; cicilan...
+          </div>
+        ) : previewItems.length === 0 ? (
           <div style={{ padding: '14px 4px 4px', textAlign: 'center' }}>
             <div style={{ fontSize: 13, fontWeight: 600 }}>Belum ada tagihan terjadwal</div>
             <p style={{ margin: '4px 0 10px', fontSize: 12, color: 'var(--text-muted)', lineHeight: 1.45 }}>
-              Catat daftar tagihan bulanan atau cicilan untuk pantau jatuh tempo H-1 di sini.
+              Catat daftar tagihan bulanan atau cicilan untuk pantau jatuh tempo di sini.
             </p>
             <Link to="/dompet?tab=tagihan" className="btn btn-sm">
               Atur Tagihan
@@ -614,11 +780,7 @@ export function DashboardPage() {
               const walletName = walletById.get(item.walletId)?.name ?? 'Dompet'
               const amountFormatted = formatCurrency(item.amount)
               return (
-                <div
-                  key={item.key}
-                  className="dash-bill-row"
-                  style={{ opacity: item.isPaidCurrentMonth ? 0.72 : 1 }}
-                >
+                <div key={item.key} className="dash-bill-row">
                   <div style={{ minWidth: 0, flex: 1 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                       <strong
@@ -649,10 +811,10 @@ export function DashboardPage() {
                   </div>
                   <button
                     type="button"
-                    className="dash-bill-pay-btn"
+                    className={`dash-bill-pay-btn${item.isPaidCurrentMonth ? ' is-paid' : ''}`}
                     onClick={() => openQuickPay(item)}
                   >
-                    Bayar
+                    {item.isPaidCurrentMonth ? 'Catat lagi' : 'Bayar'}
                   </button>
                 </div>
               )
@@ -660,14 +822,8 @@ export function DashboardPage() {
             {upcomingObligations.length > 4 && (
               <Link
                 to="/dompet?tab=tagihan"
-                style={{
-                  fontSize: 12,
-                  fontWeight: 600,
-                  color: 'var(--brand)',
-                  textAlign: 'center',
-                  textDecoration: 'none',
-                  paddingTop: 2,
-                }}
+                className="dash-inline-link"
+                style={{ textAlign: 'center', paddingTop: 2 }}
               >
                 +{upcomingObligations.length - 4} jadwal lainnya
               </Link>
@@ -679,95 +835,56 @@ export function DashboardPage() {
   }
 
   return (
-    <>
-      <div className="dash-grid">
-        {/* Column 1: Total Balance + Wallet Tiles + 4 Quick Actions + Expense Overview */}
-        <div className="stack-col auth-stagger-2 dash-col-summary">
-          {renderBalanceCard()}
+    <div className="stack-col">
+      <div className="dash-greeting auth-stagger-1">
+        <h1 className="display-font dash-greeting-title">
+          {getTimeGreeting()}, {firstName}
+        </h1>
+        <p className="dash-greeting-sub">
+          Pantau saldo, batas anggaran harian, dan mutasi {formatPeriodLabel(period)} dalam satu pandangan.
+        </p>
+      </div>
 
-          <div className="qa4-grid" role="group" aria-label="Aksi cepat pencatatan">
-            <button
-              type="button"
-              className="qa4-tile"
-              onClick={() => openCreateTransaction('income')}
-            >
-              <span className="qa4-icon income" aria-hidden="true">
-                <ArrowDownLeft size={16} />
-              </span>
-              <span className="qa4-label">Masuk</span>
-            </button>
+      <div className="dash-bento-top auth-stagger-2">
+        {renderBalanceColumn()}
+        {renderKpiQuad()}
+        {renderTrendColumn()}
+      </div>
 
-            <button
-              type="button"
-              className="qa4-tile"
-              onClick={() => openCreateTransaction('expense')}
-            >
-              <span className="qa4-icon expense" aria-hidden="true">
-                <ArrowUpRight size={16} />
-              </span>
-              <span className="qa4-label">Keluar</span>
-            </button>
-
-            <Link to="/dompet?tab=tagihan" className="qa4-tile">
-              <span className="qa4-icon transfer" aria-hidden="true">
-                <CalendarClock size={16} />
-              </span>
-              <span className="qa4-label">Tagihan</span>
-            </Link>
-
-            <Link to="/dompet" className="qa4-tile">
-              <span className="qa4-icon wallet" aria-hidden="true">
-                <WalletIcon size={16} />
-              </span>
-              <span className="qa4-label">Dompet</span>
-            </Link>
-          </div>
-
-          {renderExpenseOverview()}
+      <div className="dash-bento-bottom auth-stagger-3">
+        <div className="stack-col">
+          {renderBudgetOverview()}
+          {renderObligationsOverview()}
         </div>
 
-        {/* Column 2: Wide Activity History */}
-        <div className="stack-col auth-stagger-3 dash-col-activity">
-          <section className="glass-card" style={{ overflow: 'hidden' }} aria-label="Riwayat transaksi">
-            <div className="tx-card-head">
-              <div className="tx-card-title-row">
-                <strong style={{ fontSize: 15 }}>Aktivitas Terkini</strong>
-                <div className="tx-card-meta-group">
-                  <MonthSelectorBar compact />
-                  <span className="pill-badge tabular">
-                    <AnimatedNumber
-                      value={filteredTransactions.length}
-                      format={(n) => `${n} transaksi`}
-                    />
-                  </span>
-                </div>
+        <section className="glass-card card-pad dash-activity-card" aria-label="Riwayat transaksi">
+          <div className="dash-activity-head">
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <h2 className="dash-section-h">Aktivitas Terkini</h2>
+              <span className="pill-badge tabular">
+                <AnimatedNumber
+                  value={filteredTransactions.length}
+                  format={(n) => `${n} transaksi`}
+                />
+              </span>
+            </div>
+
+            <div className="dash-activity-controls">
+              <div className="dash-pill-search">
+                <Search size={14} aria-hidden="true" className="dash-search-icon" />
+                <input
+                  id="dash-tx-search"
+                  name="dash-tx-search"
+                  type="search"
+                  aria-label="Cari catatan, kategori, atau dompet transaksi"
+                  className="input dash-search-input"
+                  placeholder="Cari catatan atau kategori..."
+                  value={searchInput}
+                  onChange={(e) => setSearchInput(e.target.value)}
+                />
               </div>
 
-              <div className="tx-filter-top">
-                <div style={{ position: 'relative', width: '100%' }}>
-                  <Search
-                    size={14}
-                    aria-hidden="true"
-                    style={{
-                      position: 'absolute',
-                      left: 11,
-                      top: '50%',
-                      transform: 'translateY(-50%)',
-                      color: 'var(--text-muted)',
-                    }}
-                  />
-                  <input
-                    type="search"
-                    className="input"
-                    style={{ paddingLeft: 32, minHeight: 36 }}
-                    placeholder="Cari catatan atau kategori..."
-                    value={searchInput}
-                    onChange={(e) => setSearchInput(e.target.value)}
-                  />
-                </div>
-              </div>
-
-              <div className="chip-row">
+              <div className="dash-mint-pills" role="group" aria-label="Filter jenis transaksi">
                 {(
                   [
                     ['all', 'Semua'],
@@ -778,7 +895,8 @@ export function DashboardPage() {
                   <button
                     key={key}
                     type="button"
-                    className={`chip-btn ${typeFilter === key ? 'active' : ''}`}
+                    className={`dash-mint-pill${typeFilter === key ? ' active' : ''}`}
+                    aria-pressed={typeFilter === key}
                     onClick={() => setTypeFilter(key)}
                   >
                     {label}
@@ -788,7 +906,7 @@ export function DashboardPage() {
                 {hasActiveFilters && (
                   <button
                     type="button"
-                    className="chip-btn"
+                    className="dash-mint-pill"
                     onClick={() => {
                       setTypeFilter('all')
                       setSearchInput('')
@@ -800,157 +918,144 @@ export function DashboardPage() {
                 )}
               </div>
             </div>
+          </div>
 
-            {txState.loading && !txState.data ? (
-              <div style={{ padding: 20 }}>
-                <StateLoadingCard message="Memuat riwayat transaksi..." minHeight={160} />
+          {txState.loading && !txState.data ? (
+            <StateLoadingCard message="Memuat riwayat transaksi..." minHeight={160} />
+          ) : txState.error ? (
+            <StateErrorCard message={txState.error} onRetry={txState.reload} />
+          ) : groupedTransactions.length === 0 ? (
+            <StateEmptyCard
+              title={
+                hasActiveFilters ? 'Tidak ada transaksi yang cocok' : 'Belum ada transaksi bulan ini'
+              }
+              description={
+                hasActiveFilters
+                  ? 'Ubah kata kunci pencarian atau reset filter untuk melihat semua transaksi.'
+                  : 'Pilih Pemasukan atau Pengeluaran di atas untuk mencatat transaksi pertamamu.'
+              }
+              action={
+                hasActiveFilters ? (
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => {
+                      setTypeFilter('all')
+                      setSearchInput('')
+                    }}
+                  >
+                    Reset Filter
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={() => openCreateTransaction('expense')}
+                  >
+                    Catat Pengeluaran
+                  </button>
+                )
+              }
+            />
+          ) : (
+            <div className="dash-ledger">
+              <div className="dash-ledger-head" aria-hidden="true">
+                <span>Kategori &amp; Catatan</span>
+                <span>Dompet</span>
+                <span>Waktu</span>
+                <span style={{ textAlign: 'right' }}>Nominal</span>
               </div>
-            ) : txState.error ? (
-              <div style={{ padding: 20 }}>
-                <StateErrorCard message={txState.error} onRetry={txState.reload} />
-              </div>
-            ) : groupedTransactions.length === 0 ? (
-              <div style={{ padding: 20 }}>
-                <StateEmptyCard
-                  title={
-                    hasActiveFilters ? 'Tidak ada transaksi yang cocok' : 'Belum ada transaksi bulan ini'
-                  }
-                  description={
-                    hasActiveFilters
-                      ? 'Ubah kata kunci pencarian atau reset filter untuk melihat semua transaksi.'
-                      : 'Pilih Masuk atau Keluar di atas untuk mencatat transaksi pertamamu.'
-                  }
-                  action={
-                    hasActiveFilters ? (
+
+              {groupedTransactions.map((group) => (
+                <div key={group.header}>
+                  <div className="tx-group-header">
+                    <span>{group.header}</span>
+                    <span className="tabular">{group.items.length}</span>
+                  </div>
+
+                  {group.items.map((item) => {
+                    const isTransfer = item.type === 'transfer'
+                    const isIncome = item.type === 'income'
+                    const badgeStyle = isTransfer
+                      ? { background: 'var(--transfer-bg)', color: 'var(--transfer)' }
+                      : isIncome
+                        ? { background: 'var(--income-bg)', color: 'var(--income)' }
+                        : { background: 'var(--expense-bg)', color: 'var(--expense)' }
+
+                    const amountColor = isTransfer
+                      ? 'var(--transfer)'
+                      : isIncome
+                        ? 'var(--income)'
+                        : 'var(--expense)'
+
+                    const signedAmount = isTransfer
+                      ? formatCurrency(item.amount)
+                      : formatCurrency(isIncome ? item.amount : -item.amount, {
+                          showPlusSign: isIncome,
+                        })
+
+                    const timeStr = formatTime(item.transactionDate)
+                    const walletLabel = isTransfer
+                      ? `${item.walletName ?? 'Dompet'} → ${item.destinationWalletName ?? 'Tujuan'}`
+                      : (item.walletName ?? 'Dompet')
+                    const noteLine = item.note?.trim() || walletLabel
+
+                    return (
                       <button
+                        key={item.id}
                         type="button"
-                        className="btn btn-sm"
-                        onClick={() => {
-                          setTypeFilter('all')
-                          setSearchInput('')
-                        }}
+                        className="dash-ledger-row"
+                        onClick={() => openEditTransaction(item)}
                       >
-                        Reset Filter
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        className="btn btn-primary btn-sm"
-                        onClick={() => openCreateTransaction('expense')}
-                      >
-                        Catat Pengeluaran
-                      </button>
-                    )
-                  }
-                />
-              </div>
-            ) : (
-              <div>
-                {groupedTransactions.map((group) => (
-                  <div key={group.header}>
-                    <div className="tx-group-header">
-                      <span>{group.header}</span>
-                      <span className="tabular">{group.items.length}</span>
-                    </div>
-
-                    {group.items.map((item) => {
-                      const isTransfer = item.type === 'transfer'
-                      const isIncome = item.type === 'income'
-                      const badgeStyle = isTransfer
-                        ? { background: 'var(--transfer-bg)', color: 'var(--transfer)' }
-                        : isIncome
-                          ? { background: 'var(--income-bg)', color: 'var(--income)' }
-                          : { background: 'var(--expense-bg)', color: 'var(--expense)' }
-
-                      const amountColor = isTransfer
-                        ? 'var(--transfer)'
-                        : isIncome
-                          ? 'var(--income)'
-                          : 'var(--expense)'
-
-                      const signedAmount = isTransfer
-                        ? formatCurrency(item.amount)
-                        : formatCurrency(isIncome ? item.amount : -item.amount, {
-                            showPlusSign: isIncome,
-                          })
-
-                      const subtitle = isTransfer
-                        ? `${item.note ? `${item.note} · ` : ''}${formatTime(item.transactionDate)}`
-                        : `${item.walletName ?? 'Dompet'}${item.note ? ` · ${item.note}` : ''} · ${formatTime(item.transactionDate)}`
-
-                      return (
-                        <button
-                          key={item.id}
-                          type="button"
-                          className="tx-row"
-                          onClick={() => openEditTransaction(item)}
-                        >
+                        <div className="dash-ledger-cat">
                           <div className="tx-icon" style={badgeStyle}>
                             {isTransfer ? (
-                              <ArrowLeftRight size={17} aria-hidden="true" />
+                              <ArrowLeftRight size={16} aria-hidden="true" />
                             ) : item.categoryIconName ? (
-                              <IconGlyph name={item.categoryIconName} size={17} />
+                              <IconGlyph name={item.categoryIconName} size={16} />
                             ) : isIncome ? (
-                              <ArrowDownLeft size={17} aria-hidden="true" />
+                              <ArrowDownLeft size={16} aria-hidden="true" />
                             ) : (
-                              <ArrowUpRight size={17} aria-hidden="true" />
+                              <ArrowUpRight size={16} aria-hidden="true" />
                             )}
                           </div>
 
-                          <div style={{ flex: 1, minWidth: 0 }}>
-                            <div
-                              style={{
-                                fontWeight: 600,
-                                fontSize: 14,
-                                whiteSpace: 'nowrap',
-                                overflow: 'hidden',
-                                textOverflow: 'ellipsis',
-                              }}
-                            >
+                          <div style={{ minWidth: 0 }}>
+                            <div className="dash-ledger-title">
                               {getTransactionDisplayTitle(item)}
                             </div>
-                            <div
-                              style={{
-                                fontSize: 12,
-                                color: 'var(--text-muted)',
-                                whiteSpace: 'nowrap',
-                                overflow: 'hidden',
-                                textOverflow: 'ellipsis',
-                                marginTop: 2,
-                              }}
-                            >
-                              {subtitle}
+                            <div className="dash-ledger-sub">
+                              <span className="dash-mobile-meta">{walletLabel} · </span>
+                              {noteLine}
+                              <span className="dash-mobile-meta"> · {timeStr}</span>
                             </div>
                           </div>
+                        </div>
 
-                          <div
-                            className="tabular"
-                            style={{ fontWeight: 700, fontSize: 14, color: amountColor, flexShrink: 0 }}
+                        <span className="dash-ledger-col-hide">{walletLabel}</span>
+                        <span className="dash-ledger-col-hide tabular">{timeStr}</span>
+
+                        <div
+                          className="tabular dash-ledger-amt"
+                          style={{ color: amountColor }}
+                        >
+                          <CurtainMask
+                            masked={hideBalance}
+                            maskText="Rp ••••••"
+                            srText={signedAmount}
+                            align="end"
                           >
-                            <CurtainMask
-                              masked={hideBalance}
-                              maskText="Rp ••••••"
-                              srText={signedAmount}
-                              align="end"
-                            >
-                              {signedAmount}
-                            </CurtainMask>
-                          </div>
-                        </button>
-                      )
-                    })}
-                  </div>
-                ))}
-              </div>
-            )}
-          </section>
-        </div>
-
-        {/* Column 3: Bills / Installments & Budget Health */}
-        <div className="stack-col auth-stagger-3 dash-col-obligations">
-          {renderObligationsOverview()}
-          {renderBudgetOverview()}
-        </div>
+                            {signedAmount}
+                          </CurtainMask>
+                        </div>
+                      </button>
+                    )
+                  })}
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
       </div>
 
       {payingTarget && (
@@ -1079,6 +1184,6 @@ export function DashboardPage() {
         onClose={() => setEditingWallet(null)}
         onSaved={triggerRefresh}
       />
-    </>
+    </div>
   )
 }

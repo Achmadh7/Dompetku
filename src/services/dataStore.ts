@@ -7,7 +7,6 @@ const DEFAULT_TTL_MS = 30_000
 
 const valueCache = new Map<string, CacheEntry<unknown>>()
 const inFlightRequests = new Map<string, Promise<unknown>>()
-const revalidationListeners = new Set<() => void>()
 
 function makeKey(userId: string, key: string): string {
   return `${userId}::${key}`
@@ -64,22 +63,4 @@ export function invalidateUserCache(userId: string): void {
 export function clearStoreCache(): void {
   valueCache.clear()
   inFlightRequests.clear()
-}
-
-export function subscribeStoreRevalidation(listener: () => void): () => void {
-  revalidationListeners.add(listener)
-  return () => {
-    revalidationListeners.delete(listener)
-  }
-}
-
-export function notifyStoreRevalidation(): void {
-  valueCache.clear()
-  for (const listener of revalidationListeners) {
-    try {
-      listener()
-    } catch {
-      // Isolate listener failures
-    }
-  }
 }

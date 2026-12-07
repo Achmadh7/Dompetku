@@ -13,7 +13,9 @@ import { useDompetku } from '../hooks/useDompetkuData'
 import { useOnlineStatus } from '../hooks/useOnlineStatus'
 import { formatCurrency, formatPeriodLabel } from '../lib/formatters'
 import { sanitizeHexColor } from '../lib/iconMap'
+import { formatPeriodKey, getActiveUserTimezone } from '../lib/timezone'
 import {
+  computeDailySpendSummary,
   deleteBudget,
   fetchBudgetOverview,
   getBudgetHealthStatus,
@@ -41,7 +43,6 @@ export function BudgetsPage() {
   const [deleteTarget, setDeleteTarget] = useState<BudgetStatusItem | null>(null)
   const [deleting, setDeleting] = useState(false)
   const [actionError, setActionError] = useState<string | null>(null)
-  const [barsReady, setBarsReady] = useState(false)
 
   const state = useAsyncData(
     async () => {
@@ -67,18 +68,15 @@ export function BudgetsPage() {
   }, [deleteTarget, deleting])
 
   const overview = state.data?.overview
+  const dailySummary = overview
+    ? computeDailySpendSummary({
+        period,
+        totalExpense: overview.totalSpent,
+        budgetOverview: overview,
+        timeZone: getActiveUserTimezone(),
+      })
+    : null
   const expenseCategories = state.data?.expenseCategories ?? []
-  const hasItems = Boolean(overview && overview.items.length > 0)
-
-  useEffect(() => {
-    if (!hasItems) {
-      setBarsReady(false)
-      return
-    }
-    setBarsReady(false)
-    const raf = requestAnimationFrame(() => setBarsReady(true))
-    return () => cancelAnimationFrame(raf)
-  }, [hasItems, period.year, period.month])
   const budgetedIds = new Set(overview?.items.map((item) => item.categoryId) ?? [])
   const availableCategories = expenseCategories.filter((cat) => !budgetedIds.has(cat.id))
 
@@ -94,7 +92,7 @@ export function BudgetsPage() {
     setDeleting(true)
     setActionError(null)
     try {
-      await deleteBudget(deleteTarget.categoryId)
+      await deleteBudget(deleteTarget.categoryId, { docId: deleteTarget.id })
       setDeleteTarget(null)
       showToast({
         tone: 'info',
@@ -183,7 +181,7 @@ export function BudgetsPage() {
               <div
                 className={`budget-bar-fill ${overallStatus}`}
                 style={{
-                  transform: `scaleX(${barsReady ? Math.min(1, Math.max(0, overview.overallPercent / 100)) : 0})`,
+                  transform: `scaleX(${Math.min(1, Math.max(0, overview.overallPercent / 100))})`,
                 }}
               />
             </div>
@@ -208,6 +206,35 @@ export function BudgetsPage() {
                   : `Sisa ${formatCurrency(overview.totalRemaining)}`}
               </span>
             </div>
+
+            {dailySummary && (
+              <div
+                className="tabular"
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: 8,
+                  fontSize: 12.5,
+                  paddingTop: 6,
+                  borderTop: '1px solid var(--border-subtle)',
+                }}
+              >
+                <span style={{ color: 'var(--text-muted)' }}>
+                  Batas aman harian ({dailySummary.remainingDays} hari tersisa)
+                </span>
+                <strong
+                  style={{
+                    color: overview.totalRemaining <= 0 ? 'var(--expense)' : 'var(--brand)',
+                  }}
+                >
+                  {overview.totalRemaining <= 0
+                    ? 'Anggaran terlampaui (Rp 0/hari)'
+                    : `${formatCurrency(dailySummary.dailySafeToSpend)}/hari`}
+                </strong>
+              </div>
+            )}
           </div>
         )}
       </section>
@@ -308,7 +335,7 @@ export function BudgetsPage() {
                   <div className="budget-bar-track" aria-hidden="true">
                     <div
                       className={`budget-bar-fill ${item.status}`}
-                      style={{ transform: `scaleX(${barsReady ? barRatio : 0})` }}
+                      style={{ transform: `scaleX(${barRatio})` }}
                     />
                   </div>
 
@@ -368,6 +395,7 @@ export function BudgetsPage() {
       <BudgetFormModal
         open={modalOpen}
         existing={editingBudget}
+        periodKey={editingBudget?.isMonthOverride ? formatPeriodKey(period) : null}
         availableCategories={availableCategories}
         onClose={() => {
           setModalOpen(false)

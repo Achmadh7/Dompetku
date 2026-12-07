@@ -166,3 +166,36 @@ export function formatDateKeyInTimezone(
 export function getDaysInMonth(period: MonthPeriod): number {
   return new Date(Date.UTC(period.year, period.month, 0)).getUTCDate()
 }
+
+export function parseDateTimeLocalInTimezone(
+  raw: string,
+  timeZone = getActiveUserTimezone(),
+): Date | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/.exec(raw.trim())
+  if (!m) return null
+  const year = Number(m[1])
+  const month = Number(m[2])
+  const day = Number(m[3])
+  const hour = Number(m[4])
+  const minute = Number(m[5])
+  const second = m[6] ? Number(m[6]) : 0
+  if (month < 1 || month > 12 || day < 1 || day > 31 || hour > 23 || minute > 59 || second > 59) {
+    return null
+  }
+  const midnight = zonedMidnightToUtcDate(year, month, day, timeZone)
+  return new Date(midnight.getTime() + ((hour * 60 + minute) * 60 + second) * 1000)
+}
+
+export function parseDateInputMiddayInTimezone(
+  raw: string,
+  timeZone = getActiveUserTimezone(),
+): Date | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(raw.trim())
+  if (!m) return null
+  const year = Number(m[1])
+  const month = Number(m[2])
+  const day = Number(m[3])
+  if (month < 1 || month > 12 || day < 1 || day > 31) return null
+  const midnight = zonedMidnightToUtcDate(year, month, day, timeZone)
+  return new Date(midnight.getTime() + 12 * 60 * 60 * 1000)
+}

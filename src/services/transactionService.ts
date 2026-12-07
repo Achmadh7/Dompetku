@@ -1,26 +1,22 @@
 import {
   doc,
   getDocs,
-  limit,
   orderBy,
   query,
   runTransaction,
   serverTimestamp,
-  startAfter,
   Timestamp,
   where,
   type DocumentData,
   type DocumentSnapshot,
-  type QueryConstraint,
 } from 'firebase/firestore'
 import { db } from '../lib/firebase'
 import { getPeriodRange } from '../lib/formatters'
-import { formatPeriodKey, getPeriodFromDate, isDateInPeriod } from '../lib/timezone'
+import { formatPeriodKey, getPeriodFromDate } from '../lib/timezone'
 import {
   DompetkuError,
   type Category,
   type MonthPeriod,
-  type SplitTransactionInput,
   type TransactionInput,
   type TransactionItem,
   type TransactionType,
@@ -49,6 +45,7 @@ import {
   flushOutboxEntries,
   generateClientRequestId,
   listOutboxEntries,
+  removeOutboxEntry,
   type OutboxFlushResult,
 } from './outboxService'
 import { fetchAllWalletsRaw } from './walletService'
@@ -75,34 +72,6 @@ function validateTransactionInput(input: TransactionInput): void {
     }
   } else if (!input.categoryId) {
     throw new DompetkuError('Transaksi pemasukan atau pengeluaran wajib memilih kategori.')
-  }
-}
-
-export function validateSplitTransactionInput(input: SplitTransactionInput): void {
-  if (!Number.isFinite(input.totalAmount) || input.totalAmount <= 0 || input.totalAmount > MAX_MONETARY_AMOUNT) {
-    throw new DompetkuError('Total nominal split harus lebih dari Rp 0.')
-  }
-  if (!input.walletId) {
-    throw new DompetkuError('Dompet sumber wajib dipilih.')
-  }
-  if (!Array.isArray(input.allocations) || input.allocations.length < 2) {
-    throw new DompetkuError('Split transaksi memerlukan minimal 2 kategori alokasi.')
-  }
-  if (input.allocations.length > 15) {
-    throw new DompetkuError('Split transaksi maksimal 15 baris alokasi dalam satu transaksi.')
-  }
-  let sum = 0
-  for (const alloc of input.allocations) {
-    if (!alloc.categoryId) {
-      throw new DompetkuError('Setiap baris split harus memiliki kategori.')
-    }
-    if (!Number.isFinite(alloc.amount) || alloc.amount <= 0) {
-      throw new DompetkuError('Nominal setiap baris split harus lebih dari Rp 0.')
-    }
-    sum += alloc.amount
-  }
-  if (Math.abs(sum - input.totalAmount) > 0.01) {
-    throw new DompetkuError('Jumlah total alokasi split harus sama persis dengan total nominal.')
   }
 }
 
@@ -221,83 +190,110 @@ function invalidateTransactionCaches(userId: string): void {
   invalidateCachePrefix(userId, 'budgets')
 }
 
+async function loadTransactionsForRange(
+  userId: string,
+  start: Date,
+  endExclusive: Date,
+): Promise<TransactionItem[]> {
+  const startTs = Timestamp.fromDate(start)
+  const endTs = Timestamp.fromDate(endExclusive)
+
+  const txQuery = query(
+    transactionsColRef(userId),
+    where('transaction_date', '>=', startTs),
+    where('transaction_date', '<', endTs),
+    orderBy('transaction_date', 'desc'),
+  )
+
+  const [txSnap, wallets, categories] = await Promise.all([
+    withTimeout(getDocs(txQuery)),
+    fetchAllWalletsRaw(userId),
+    fetchAllCategoriesRaw(userId),
+  ])
+
+  const walletById = new Map(wallets.map((w) => [w.id, w]))
+  const categoryById = new Map(categories.map((c) => [c.id, c]))
+
+  const rows = txSnap.docs.map((docSnap) => ({
+    item: mapTransactionDoc(docSnap, userId, walletById, categoryById),
+    createdAt: parseFirestoreDate(docSnap.data().created_at)?.getTime() ?? 0,
+  }))
+
+  const startMs = start.getTime()
+  const endMs = endExclusive.getTime()
+  const outboxEntries = await listOutboxEntries(userId)
+  const existingIds = new Set(rows.map((r) => r.item.id))
+  for (const entry of outboxEntries) {
+    if (existingIds.has(entry.clientRequestId)) continue
+    const txDate = new Date(entry.input.transactionDateIso)
+    const txMs = txDate.getTime()
+    if (!Number.isFinite(txMs) || txMs < startMs || txMs >= endMs) continue
+    const w = walletById.get(entry.input.walletId)
+    const dw = entry.input.destinationWalletId
+      ? walletById.get(entry.input.destinationWalletId)
+      : undefined
+    const cat = entry.input.categoryId ? categoryById.get(entry.input.categoryId) : undefined
+    rows.push({
+      item: {
+        id: entry.clientRequestId,
+        userId,
+        walletId: entry.input.walletId,
+        destinationWalletId: entry.input.destinationWalletId,
+        categoryId: entry.input.categoryId,
+        type: entry.input.type,
+        amount: entry.input.amount,
+        transactionDate: txDate,
+        note: entry.input.note,
+        walletName: w?.name ?? null,
+        destinationWalletName: dw?.name ?? null,
+        categoryName: cat?.name ?? null,
+        categoryIconName: cat?.iconName ?? null,
+        categoryColorHex: cat?.colorHex ?? null,
+        feeAmount: entry.input.feeAmount ?? null,
+        clientRequestId: entry.clientRequestId,
+        pendingSync: true,
+      },
+      createdAt: new Date(entry.createdAtIso).getTime(),
+    })
+  }
+
+  rows.sort((a, b) => {
+    const dateCmp = b.item.transactionDate.getTime() - a.item.transactionDate.getTime()
+    if (dateCmp !== 0) return dateCmp
+    return b.createdAt - a.createdAt
+  })
+
+  return rows.map((entry) => entry.item)
+}
+
 export async function fetchMonthlyTransactions(period: MonthPeriod): Promise<TransactionItem[]> {
   try {
     const userId = requireUserId()
     const periodKey = formatPeriodKey(period)
 
-    const items = await getOrLoadCached(userId, `tx:${periodKey}`, async () => {
+    return await getOrLoadCached(userId, `tx:${periodKey}`, async () => {
       const { start, endExclusive } = getPeriodRange(period)
-      const startTs = Timestamp.fromDate(start)
-      const endTs = Timestamp.fromDate(endExclusive)
-
-      const txQuery = query(
-        transactionsColRef(userId),
-        where('transaction_date', '>=', startTs),
-        where('transaction_date', '<', endTs),
-        orderBy('transaction_date', 'desc'),
-      )
-
-      const [txSnap, wallets, categories] = await Promise.all([
-        withTimeout(getDocs(txQuery)),
-        fetchAllWalletsRaw(userId),
-        fetchAllCategoriesRaw(userId),
-      ])
-
-      const walletById = new Map(wallets.map((w) => [w.id, w]))
-      const categoryById = new Map(categories.map((c) => [c.id, c]))
-
-      const rows = txSnap.docs.map((docSnap) => ({
-        item: mapTransactionDoc(docSnap, userId, walletById, categoryById),
-        createdAt: parseFirestoreDate(docSnap.data().created_at)?.getTime() ?? 0,
-      }))
-
-      // Merge any pending offline outbox items for this period
-      const outboxEntries = await listOutboxEntries(userId)
-      const existingIds = new Set(rows.map((r) => r.item.id))
-      for (const entry of outboxEntries) {
-        if (existingIds.has(entry.clientRequestId)) continue
-        const txDate = new Date(entry.input.transactionDateIso)
-        if (!isDateInPeriod(txDate, period)) continue
-        const w = walletById.get(entry.input.walletId)
-        const dw = entry.input.destinationWalletId
-          ? walletById.get(entry.input.destinationWalletId)
-          : undefined
-        const cat = entry.input.categoryId ? categoryById.get(entry.input.categoryId) : undefined
-        rows.push({
-          item: {
-            id: entry.clientRequestId,
-            userId,
-            walletId: entry.input.walletId,
-            destinationWalletId: entry.input.destinationWalletId,
-            categoryId: entry.input.categoryId,
-            type: entry.input.type,
-            amount: entry.input.amount,
-            transactionDate: txDate,
-            note: entry.input.note,
-            walletName: w?.name ?? null,
-            destinationWalletName: dw?.name ?? null,
-            categoryName: cat?.name ?? null,
-            categoryIconName: cat?.iconName ?? null,
-            categoryColorHex: cat?.colorHex ?? null,
-            feeAmount: entry.input.feeAmount ?? null,
-            clientRequestId: entry.clientRequestId,
-            pendingSync: true,
-          },
-          createdAt: new Date(entry.createdAtIso).getTime(),
-        })
-      }
-
-      rows.sort((a, b) => {
-        const dateCmp = b.item.transactionDate.getTime() - a.item.transactionDate.getTime()
-        if (dateCmp !== 0) return dateCmp
-        return b.createdAt - a.createdAt
-      })
-
-      return rows.map((entry) => entry.item)
+      return loadTransactionsForRange(userId, start, endExclusive)
     })
+  } catch (error) {
+    throw mapFirebaseError(error)
+  }
+}
 
-    return items
+export async function fetchTransactionsInRange(
+  startDate: Date,
+  endDateExclusive: Date,
+): Promise<TransactionItem[]> {
+  try {
+    if (
+      !Number.isFinite(startDate.getTime()) ||
+      !Number.isFinite(endDateExclusive.getTime()) ||
+      endDateExclusive.getTime() <= startDate.getTime()
+    ) {
+      throw new DompetkuError('Rentang tanggal laporan tidak valid.')
+    }
+    const userId = requireUserId()
+    return await loadTransactionsForRange(userId, startDate, endDateExclusive)
   } catch (error) {
     throw mapFirebaseError(error)
   }
@@ -587,138 +583,6 @@ export async function createTransaction(input: TransactionInput): Promise<Transa
 
     invalidateTransactionCaches(userId)
     return created
-  } catch (error) {
-    throw mapFirebaseError(error)
-  }
-}
-
-export async function createSplitTransaction(
-  input: SplitTransactionInput,
-): Promise<TransactionItem[]> {
-  try {
-    validateSplitTransactionInput(input)
-    const userId = requireUserId()
-    const splitGroupId = generateClientRequestId()
-    const baseNote = input.note?.trim() ?? ''
-    const period = getPeriodFromDate(input.transactionDate)
-    const aggRef = doc(monthlyAggregatesColRef(userId), formatPeriodKey(period))
-    await ensureMonthlyAggregateSeededForPeriod(userId, period)
-
-    const items = await runTransaction(db, async (tx) => {
-      const walletRef = doc(walletsColRef(userId), input.walletId)
-      const walletSnap = await tx.get(walletRef)
-      const walletData = walletSnap.data()
-      if (!walletSnap.exists() || !walletData) {
-        throw new DompetkuError('Dompet sumber tidak ditemukan.')
-      }
-      if (walletData.is_archived) {
-        throw new DompetkuError('Tidak dapat mencatat transaksi ke dompet yang sudah diarsipkan.')
-      }
-
-      const uniqueCatIds = Array.from(new Set(input.allocations.map((a) => a.categoryId)))
-      const catSnaps = new Map<string, DocumentSnapshot<DocumentData>>()
-      for (const cId of uniqueCatIds) {
-        catSnaps.set(cId, await tx.get(doc(categoriesColRef(userId), cId)))
-      }
-      const aggSnap = await tx.get(aggRef)
-
-      for (const cId of uniqueCatIds) {
-        const snap = catSnaps.get(cId)
-        const data = snap?.data()
-        if (!snap?.exists() || !data) {
-          throw new DompetkuError('Salah satu kategori split tidak ditemukan.')
-        }
-        if (data.is_archived) {
-          throw new DompetkuError('Tidak dapat menggunakan kategori yang sudah diarsipkan.')
-        }
-        if (data.type !== input.type) {
-          throw new DompetkuError('Tipe kategori split tidak cocok dengan tipe transaksi.')
-        }
-      }
-
-      const deltas = new Map<string, number>()
-      accumulateBalanceDelta(deltas, {
-        walletId: input.walletId,
-        destinationWalletId: null,
-        type: input.type,
-        amount: input.totalAmount,
-        multiplier: 1,
-      })
-
-      const walletDelta = deltas.get(input.walletId) ?? 0
-      const currentBalance = Number(walletData.current_balance ?? 0)
-      tx.update(walletRef, {
-        current_balance: currentBalance + walletDelta,
-        updated_at: serverTimestamp(),
-      })
-
-      const createdItems: TransactionItem[] = []
-      const aggDeltas: AggregateDeltaItem[] = []
-
-      input.allocations.forEach((alloc, idx) => {
-        const legId = `${splitGroupId}_${idx + 1}`
-        const legRef = doc(transactionsColRef(userId), legId)
-        const allocNote = alloc.note?.trim() || baseNote || null
-        const catData = catSnaps.get(alloc.categoryId)?.data()
-
-        tx.set(legRef, {
-          user_id: userId,
-          wallet_id: input.walletId,
-          destination_wallet_id: null,
-          category_id: alloc.categoryId,
-          type: input.type,
-          amount: alloc.amount,
-          transaction_date: Timestamp.fromDate(input.transactionDate),
-          note: allocNote ? allocNote.slice(0, 280) : null,
-          split_group_id: splitGroupId,
-          client_request_id: legId,
-          created_at: serverTimestamp(),
-          updated_at: serverTimestamp(),
-        })
-
-        aggDeltas.push({
-          period,
-          type: input.type,
-          amount: alloc.amount,
-          categoryId: alloc.categoryId,
-          multiplier: 1,
-        })
-
-        createdItems.push({
-          id: legId,
-          userId,
-          walletId: input.walletId,
-          destinationWalletId: null,
-          categoryId: alloc.categoryId,
-          type: input.type,
-          amount: alloc.amount,
-          transactionDate: input.transactionDate,
-          note: allocNote,
-          walletName: (walletData.name as string) ?? null,
-          destinationWalletName: null,
-          categoryName: (catData?.name as string) ?? null,
-          categoryIconName: (catData?.icon_name as string) ?? null,
-          categoryColorHex: (catData?.color_hex as string) ?? null,
-          splitGroupId,
-          clientRequestId: legId,
-        })
-      })
-
-      tx.set(
-        aggRef,
-        buildNextMonthlyAggregatePayload({
-          userId,
-          period,
-          existingData: aggSnap.exists() ? aggSnap.data() : undefined,
-          deltas: aggDeltas,
-        }),
-      )
-
-      return createdItems
-    })
-
-    invalidateTransactionCaches(userId)
-    return items
   } catch (error) {
     throw mapFirebaseError(error)
   }
@@ -1036,6 +900,16 @@ export async function updateTransaction(
 export async function deleteTransaction(id: string): Promise<void> {
   try {
     const userId = requireUserId()
+    const outboxEntries = await listOutboxEntries(userId)
+    const isQueuedOffline = outboxEntries.some((entry) => entry.clientRequestId === id)
+    if (isQueuedOffline) {
+      await removeOutboxEntry(userId, id)
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        invalidateTransactionCaches(userId)
+        return
+      }
+    }
+
     const txRef = doc(transactionsColRef(userId), id)
 
     await runTransaction(db, async (tx) => {
@@ -1152,96 +1026,6 @@ export async function deleteTransaction(id: string): Promise<void> {
     })
 
     invalidateTransactionCaches(userId)
-  } catch (error) {
-    throw mapFirebaseError(error)
-  }
-}
-
-export interface TransactionSearchOptions {
-  startDate?: Date
-  endDate?: Date
-  type?: TransactionType | 'all'
-  walletId?: string
-  categoryId?: string
-  keyword?: string
-  pageSize?: number
-  cursor?: DocumentSnapshot<DocumentData> | null
-}
-
-export interface PaginatedTransactionsResult {
-  items: TransactionItem[]
-  nextCursor: DocumentSnapshot<DocumentData> | null
-  hasMore: boolean
-}
-
-export async function searchTransactionsPaginated(
-  options: TransactionSearchOptions = {},
-): Promise<PaginatedTransactionsResult> {
-  try {
-    const userId = requireUserId()
-    const pageSize = Math.min(100, Math.max(1, options.pageSize ?? 30))
-
-    const constraints: QueryConstraint[] = []
-    if (options.type && options.type !== 'all') {
-      constraints.push(where('type', '==', options.type))
-    } else if (options.walletId) {
-      constraints.push(where('wallet_id', '==', options.walletId))
-    } else if (options.categoryId) {
-      constraints.push(where('category_id', '==', options.categoryId))
-    }
-
-    if (options.startDate) {
-      constraints.push(where('transaction_date', '>=', Timestamp.fromDate(options.startDate)))
-    }
-    if (options.endDate) {
-      constraints.push(where('transaction_date', '<=', Timestamp.fromDate(options.endDate)))
-    }
-
-    constraints.push(orderBy('transaction_date', 'desc'))
-    if (options.cursor) {
-      constraints.push(startAfter(options.cursor))
-    }
-    constraints.push(limit(pageSize + 1))
-
-    const q = query(transactionsColRef(userId), ...constraints)
-    const [snap, wallets, categories] = await Promise.all([
-      withTimeout(getDocs(q)),
-      fetchAllWalletsRaw(userId),
-      fetchAllCategoriesRaw(userId),
-    ])
-
-    const walletById = new Map(wallets.map((w) => [w.id, w]))
-    const categoryById = new Map(categories.map((c) => [c.id, c]))
-
-    const hasMore = snap.docs.length > pageSize
-    const pageDocs = hasMore ? snap.docs.slice(0, pageSize) : snap.docs
-    const nextCursor = hasMore ? pageDocs[pageDocs.length - 1] ?? null : null
-
-    const kw = (options.keyword ?? '').trim().toLowerCase()
-    const items = pageDocs
-      .map((d) => mapTransactionDoc(d, userId, walletById, categoryById))
-      .filter((tx) => {
-        if (options.walletId && tx.walletId !== options.walletId && tx.destinationWalletId !== options.walletId) {
-          return false
-        }
-        if (options.categoryId && tx.categoryId !== options.categoryId) {
-          return false
-        }
-        if (kw) {
-          const haystack = [
-            tx.note ?? '',
-            tx.categoryName ?? '',
-            tx.walletName ?? '',
-            tx.destinationWalletName ?? '',
-          ]
-            .join(' ')
-            .toLowerCase()
-          if (!haystack.includes(kw)) return false
-        }
-        return true
-      })
-
-    return { items, nextCursor, hasMore }
   } catch (error) {
     throw mapFirebaseError(error)
   }

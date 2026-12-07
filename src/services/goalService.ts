@@ -15,6 +15,7 @@ import {
   type SavingsGoal,
   type SavingsGoalInput,
 } from '../types/dompetku'
+import { getOrLoadCached, invalidateCachePrefix } from './dataStore'
 import {
   MAX_MONETARY_AMOUNT,
   goalsColRef,
@@ -51,10 +52,12 @@ export function computeGoalProgress(
 export async function fetchGoals(): Promise<SavingsGoal[]> {
   try {
     const userId = requireUserId()
-    const snap = await withTimeout(getDocs(goalsColRef(userId)))
-    return snap.docs
-      .map((d) => mapGoalDoc(d, userId))
-      .sort((a, b) => a.name.localeCompare(b.name, 'id-ID'))
+    return await getOrLoadCached(userId, 'goals:all', async () => {
+      const snap = await withTimeout(getDocs(goalsColRef(userId)))
+      return snap.docs
+        .map((d) => mapGoalDoc(d, userId))
+        .sort((a, b) => a.name.localeCompare(b.name, 'id-ID'))
+    })
   } catch (error) {
     throw mapFirebaseError(error)
   }
@@ -65,7 +68,7 @@ export async function createGoal(input: SavingsGoalInput): Promise<SavingsGoal> 
     const userId = requireUserId()
     const name = input.name.trim()
     if (!name || name.length > 80) {
-      throw new DompetkuError('Nama target tabungan harus 1–80 karakter.')
+      throw new DompetkuError('Nama target tabungan harus 1 sampai 80 karakter.')
     }
     if (
       !Number.isFinite(input.targetAmount) ||
@@ -95,6 +98,7 @@ export async function createGoal(input: SavingsGoalInput): Promise<SavingsGoal> 
     )
 
     const saved = await withTimeout(getDoc(ref))
+    invalidateCachePrefix(userId, 'goals:')
     return mapGoalDoc(saved, userId)
   } catch (error) {
     throw mapFirebaseError(error)
@@ -109,7 +113,7 @@ export async function allocateToGoal(goalId: string, deltaAmount: number): Promi
     }
 
     const ref = doc(goalsColRef(userId), goalId)
-    return await runTransaction(db, async (tx) => {
+    const updated = await runTransaction(db, async (tx) => {
       const snap = await tx.get(ref)
       const data = snap.data()
       if (!snap.exists() || !data) {
@@ -135,6 +139,8 @@ export async function allocateToGoal(goalId: string, deltaAmount: number): Promi
         updatedAt: new Date(),
       }
     })
+    invalidateCachePrefix(userId, 'goals:')
+    return updated
   } catch (error) {
     throw mapFirebaseError(error)
   }
@@ -144,6 +150,7 @@ export async function deleteGoal(goalId: string): Promise<void> {
   try {
     const userId = requireUserId()
     await withTimeout(deleteDoc(doc(goalsColRef(userId), goalId)))
+    invalidateCachePrefix(userId, 'goals:')
   } catch (error) {
     throw mapFirebaseError(error)
   }

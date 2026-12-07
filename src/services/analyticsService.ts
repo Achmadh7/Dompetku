@@ -5,6 +5,8 @@ import type {
   Category,
   CategoryBreakdownItem,
   CategoryType,
+  ExpenseCategoryComparison,
+  ExpenseCategoryComparisonItem,
   MonthlyCashflowPoint,
   MonthlySummary,
   MonthPeriod,
@@ -262,6 +264,130 @@ export async function fetchCategoryBreakdown(
     ])
 
     return computeCategoryBreakdown({ period, type, categories, transactions })
+  } catch (error) {
+    throw mapFirebaseError(error)
+  }
+}
+
+export function computeExpenseCategoryComparison(params: {
+  period: MonthPeriod
+  categories: Category[]
+  transactions: TransactionItem[]
+  previousCategoryTotals?: Record<string, number>
+  timeZone?: string
+}): ExpenseCategoryComparison {
+  const { period, categories, transactions, previousCategoryTotals, timeZone } = params
+  const previousPeriod = getPreviousMonthPeriod(period)
+  const categoryById = new Map(categories.map((c) => [c.id, c]))
+
+  const currentMap = new Map<string, { amount: number; count: number; fallbackName: string | null }>()
+  const prevMap = new Map<string, { amount: number; fallbackName: string | null }>()
+
+  if (previousCategoryTotals) {
+    for (const [categoryId, amount] of Object.entries(previousCategoryTotals)) {
+      if (amount > 0) {
+        prevMap.set(categoryId, { amount, fallbackName: null })
+      }
+    }
+  }
+
+  for (const tx of transactions) {
+    if (tx.type !== 'expense' || !tx.categoryId) continue
+    if (isDateInPeriod(tx.transactionDate, period, timeZone)) {
+      const existing = currentMap.get(tx.categoryId)
+      currentMap.set(tx.categoryId, {
+        amount: (existing?.amount ?? 0) + tx.amount,
+        count: (existing?.count ?? 0) + 1,
+        fallbackName: existing?.fallbackName ?? tx.categoryName,
+      })
+    } else if (!previousCategoryTotals && isDateInPeriod(tx.transactionDate, previousPeriod, timeZone)) {
+      const existing = prevMap.get(tx.categoryId)
+      prevMap.set(tx.categoryId, {
+        amount: (existing?.amount ?? 0) + tx.amount,
+        fallbackName: existing?.fallbackName ?? tx.categoryName,
+      })
+    }
+  }
+
+  const allIds = new Set([...currentMap.keys(), ...prevMap.keys()])
+  const items: ExpenseCategoryComparisonItem[] = []
+  let currentTotal = 0
+  let previousTotal = 0
+
+  for (const categoryId of allIds) {
+    const cur = currentMap.get(categoryId)
+    const prev = prevMap.get(categoryId)
+    const currentAmount = cur?.amount ?? 0
+    const previousAmount = prev?.amount ?? 0
+    if (currentAmount <= 0 && previousAmount <= 0) continue
+
+    const cat = categoryById.get(categoryId)
+    const deltaAmount = currentAmount - previousAmount
+    const deltaPercent = previousAmount > 0 ? (deltaAmount / previousAmount) * 100 : null
+
+    currentTotal += currentAmount
+    previousTotal += previousAmount
+
+    items.push({
+      categoryId,
+      categoryName: cat?.name ?? cur?.fallbackName ?? prev?.fallbackName ?? 'Lainnya',
+      iconName: cat?.iconName ?? 'category',
+      colorHex: cat?.colorHex ?? '#475569',
+      currentAmount,
+      previousAmount,
+      deltaAmount,
+      deltaPercent,
+      currentCount: cur?.count ?? 0,
+    })
+  }
+
+  items.sort((a, b) => {
+    const peakCmp = Math.max(b.currentAmount, b.previousAmount) - Math.max(a.currentAmount, a.previousAmount)
+    if (peakCmp !== 0) return peakCmp
+    if (b.currentAmount !== a.currentAmount) return b.currentAmount - a.currentAmount
+    return a.categoryName.localeCompare(b.categoryName, 'id-ID')
+  })
+
+  const deltaAmount = currentTotal - previousTotal
+  return {
+    period,
+    previousPeriod,
+    currentTotal,
+    previousTotal,
+    deltaAmount,
+    deltaPercent: previousTotal > 0 ? (deltaAmount / previousTotal) * 100 : null,
+    items,
+  }
+}
+
+export async function fetchExpenseCategoryComparison(
+  period: MonthPeriod,
+): Promise<ExpenseCategoryComparison> {
+  try {
+    const userId = requireUserId()
+    const prev = getPreviousMonthPeriod(period)
+    const [categories, currentTx, aggMap] = await Promise.all([
+      fetchAllCategoriesRaw(userId),
+      fetchMonthlyTransactions(period),
+      fetchMonthlyAggregatesForPeriods(userId, [prev]),
+    ])
+
+    const prevAgg = aggMap.get(formatPeriodKey(prev))
+    if (prevAgg) {
+      return computeExpenseCategoryComparison({
+        period,
+        categories,
+        transactions: currentTx,
+        previousCategoryTotals: prevAgg.categoryExpenseTotals,
+      })
+    }
+
+    const prevTx = await fetchMonthlyTransactions(prev)
+    return computeExpenseCategoryComparison({
+      period,
+      categories,
+      transactions: [...currentTx, ...prevTx],
+    })
   } catch (error) {
     throw mapFirebaseError(error)
   }

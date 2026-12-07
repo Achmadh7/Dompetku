@@ -1,6 +1,8 @@
 import { Capacitor } from '@capacitor/core'
 import { LocalNotifications, type LocalNotificationSchema } from '@capacitor/local-notifications'
 import type { BillItem, InstallmentItem } from '../types/dompetku'
+import { fetchBills } from './billService'
+import { fetchInstallments } from './installmentService'
 
 const REMINDER_PREFS_KEY = 'dompetku.reminders.v1'
 const ANDROID_CHANNEL_ID = 'dompetku-reminders'
@@ -8,7 +10,14 @@ const DAILY_CHECKIN_NOTIFICATION_ID = 100
 const DUE_NOTIFICATION_ID_BASE = 1000
 const MAX_SCHEDULED_DUE_NOTIFICATIONS = 25
 
+const PWA_REMINDER_DB_NAME = 'dompetku-reminders-db'
+const PWA_REMINDER_STORE = 'state'
+const PWA_REMINDER_STATE_KEY = 'schedule'
+const PWA_PERIODIC_SYNC_TAG = 'dompetku-reminder-check'
+const PWA_PERIODIC_MIN_INTERVAL_MS = 60 * 60 * 1000
+
 export type ReminderPermissionStatus = 'granted' | 'denied' | 'prompt' | 'unsupported'
+export type PwaBackgroundSupport = 'native' | 'periodic-sync' | 'service-worker' | 'unsupported'
 
 export interface ReminderPreferences {
   dailyCheckinEnabled: boolean
@@ -22,6 +31,30 @@ export interface DueReminderAlert {
   detail: string
   dueDate: Date
   amount: number
+}
+
+export interface PwaReminderTargetPayload {
+  key: string
+  title: string
+  body: string
+  dueAtMs: number
+  url: string
+}
+
+export interface PwaReminderSchedulePayload {
+  prefs: ReminderPreferences
+  targets: PwaReminderTargetPayload[]
+  updatedAtMs: number
+}
+
+interface PeriodicSyncManagerLike {
+  register: (tag: string, options?: { minInterval?: number }) => Promise<void>
+  unregister?: (tag: string) => Promise<void>
+}
+
+interface ExtendedServiceWorkerRegistration extends ServiceWorkerRegistration {
+  periodicSync?: PeriodicSyncManagerLike
+  sync?: { register: (tag: string) => Promise<void> }
 }
 
 export function getReminderPreferences(): ReminderPreferences {
@@ -53,7 +86,7 @@ export function saveReminderPreferences(prefs: ReminderPreferences): void {
   try {
     localStorage.setItem(REMINDER_PREFS_KEY, JSON.stringify(prefs))
   } catch {
-    // ignore storage errors
+    // Ignore storage quota or private-mode errors.
   }
 }
 
@@ -64,6 +97,7 @@ interface ReminderSourceItem {
   nativeBody: string
   dueDate: Date
   amount: number
+  url: string
 }
 
 function collectActiveReminderTargets(params: {
@@ -81,6 +115,7 @@ function collectActiveReminderTargets(params: {
       nativeBody: `Jatuh tempo sebesar Rp ${item.amount.toLocaleString('id-ID')}.`,
       dueDate: item.nextDueDate,
       amount: item.amount,
+      url: '/dompet?tab=tagihan',
     })
   }
 
@@ -94,15 +129,38 @@ function collectActiveReminderTargets(params: {
       nativeBody: `Jatuh tempo sebesar Rp ${item.installmentAmount.toLocaleString('id-ID')}.`,
       dueDate: item.nextDueDate,
       amount: item.installmentAmount,
+      url: '/dompet?tab=cicilan',
     })
   }
 
   return targets.sort((a, b) => a.dueDate.getTime() - b.dueDate.getTime())
 }
 
-/**
- * Computes upcoming H-1 / overdue reminders for active monthly bills and installments.
- */
+export function buildPwaReminderSchedule(params: {
+  bills?: BillItem[]
+  installments?: InstallmentItem[]
+  prefs: ReminderPreferences
+  now?: Date
+}): PwaReminderSchedulePayload {
+  const targets = params.prefs.dueDebtAlertEnabled
+    ? collectActiveReminderTargets(params)
+        .slice(0, MAX_SCHEDULED_DUE_NOTIFICATIONS)
+        .map((item) => ({
+          key: item.key,
+          title: item.nativeTitle,
+          body: item.nativeBody,
+          dueAtMs: item.dueDate.getTime(),
+          url: item.url,
+        }))
+    : []
+
+  return {
+    prefs: params.prefs,
+    targets,
+    updatedAtMs: (params.now ?? new Date()).getTime(),
+  }
+}
+
 export function computeUpcomingReminders(params: {
   bills?: BillItem[]
   installments?: InstallmentItem[]
@@ -147,6 +205,87 @@ async function ensureNativeChannel(): Promise<void> {
     importance: 4,
     visibility: 0,
   }).catch(() => undefined)
+}
+
+async function writePwaReminderScheduleToIdb(payload: PwaReminderSchedulePayload): Promise<void> {
+  if (typeof indexedDB === 'undefined') return
+  try {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const req = indexedDB.open(PWA_REMINDER_DB_NAME, 1)
+      req.onupgradeneeded = () => {
+        if (!req.result.objectStoreNames.contains(PWA_REMINDER_STORE)) {
+          req.result.createObjectStore(PWA_REMINDER_STORE)
+        }
+      }
+      req.onsuccess = () => resolve(req.result)
+      req.onerror = () => reject(req.error)
+    })
+    await new Promise<void>((resolve) => {
+      const tx = db.transaction(PWA_REMINDER_STORE, 'readwrite')
+      tx.objectStore(PWA_REMINDER_STORE).put(payload, PWA_REMINDER_STATE_KEY)
+      tx.oncomplete = () => resolve()
+      tx.onerror = () => resolve()
+    })
+    db.close()
+  } catch {
+    // Ignore IndexedDB errors in restricted environments.
+  }
+}
+
+async function clearPwaReminderScheduleFromIdb(): Promise<void> {
+  if (typeof indexedDB === 'undefined') return
+  try {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const req = indexedDB.open(PWA_REMINDER_DB_NAME, 1)
+      req.onupgradeneeded = () => {
+        if (!req.result.objectStoreNames.contains(PWA_REMINDER_STORE)) {
+          req.result.createObjectStore(PWA_REMINDER_STORE)
+        }
+      }
+      req.onsuccess = () => resolve(req.result)
+      req.onerror = () => reject(req.error)
+    })
+    await new Promise<void>((resolve) => {
+      const tx = db.transaction(PWA_REMINDER_STORE, 'readwrite')
+      tx.objectStore(PWA_REMINDER_STORE).clear()
+      tx.oncomplete = () => resolve()
+      tx.onerror = () => resolve()
+    })
+    db.close()
+  } catch {
+    // Ignore cleanup errors.
+  }
+}
+
+async function getReadyServiceWorkerRegistration(): Promise<ExtendedServiceWorkerRegistration | null> {
+  if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return null
+  try {
+    const reg = await Promise.race([
+      navigator.serviceWorker.ready,
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 900)),
+    ])
+    return (reg as ExtendedServiceWorkerRegistration | null) ?? null
+  } catch {
+    return null
+  }
+}
+
+export async function getPwaBackgroundSupport(): Promise<PwaBackgroundSupport> {
+  if (Capacitor.isNativePlatform()) return 'native'
+  if (typeof window === 'undefined' || typeof Notification === 'undefined') return 'unsupported'
+  if (!('serviceWorker' in navigator)) return 'unsupported'
+  const reg = await getReadyServiceWorkerRegistration()
+  if (reg?.periodicSync && typeof reg.periodicSync.register === 'function') {
+    return 'periodic-sync'
+  }
+  return 'service-worker'
+}
+
+export async function triggerPwaBackgroundReminderCheck(): Promise<void> {
+  if (Capacitor.isNativePlatform()) return
+  const reg = await getReadyServiceWorkerRegistration()
+  const worker = reg?.active ?? navigator.serviceWorker?.controller ?? null
+  worker?.postMessage({ type: 'CHECK_REMINDERS_NOW' })
 }
 
 export async function getReminderPermissionStatus(): Promise<ReminderPermissionStatus> {
@@ -196,6 +335,7 @@ export async function requestReminderPermission(): Promise<ReminderPermissionSta
 export async function dispatchLocalNotificationIfPermitted(
   title: string,
   body: string,
+  url = '/beranda',
 ): Promise<boolean> {
   if (Capacitor.isNativePlatform()) {
     const perm = await getReminderPermissionStatus()
@@ -221,19 +361,15 @@ export async function dispatchLocalNotificationIfPermitted(
   if (Notification.permission !== 'granted') return false
 
   try {
-    if ('serviceWorker' in navigator) {
-      const reg = await Promise.race([
-        navigator.serviceWorker.ready,
-        new Promise<null>((resolve) => setTimeout(() => resolve(null), 800)),
-      ])
-      if (reg && typeof reg.showNotification === 'function') {
-        await reg.showNotification(title, {
-          body,
-          icon: '/icons/Icon-192.png',
-          badge: '/icons/Icon-192.png',
-        })
-        return true
-      }
+    const reg = await getReadyServiceWorkerRegistration()
+    if (reg && typeof reg.showNotification === 'function') {
+      await reg.showNotification(title, {
+        body,
+        icon: '/icons/Icon-192.png',
+        badge: '/icons/Icon-192.png',
+        data: { url },
+      })
+      return true
     }
     new Notification(title, { body, icon: '/icons/Icon-192.png' })
     return true
@@ -271,10 +407,10 @@ export function buildNativeReminderNotifications(params: {
     const upcoming = collectActiveReminderTargets(params)
 
     for (const item of upcoming.slice(0, MAX_SCHEDULED_DUE_NOTIFICATIONS)) {
-      const hMinus1Ms = item.dueDate.getTime() - 24 * 60 * 60 * 1000
+      const oneDayBeforeMs = item.dueDate.getTime() - 24 * 60 * 60 * 1000
       let fireAtMs: number
-      if (hMinus1Ms > now.getTime() + 60_000) {
-        fireAtMs = hMinus1Ms
+      if (oneDayBeforeMs > now.getTime() + 60_000) {
+        fireAtMs = oneDayBeforeMs
       } else if (item.dueDate.getTime() > now.getTime() + 60_000) {
         fireAtMs = Math.min(item.dueDate.getTime(), now.getTime() + 5 * 60_000)
       } else {
@@ -304,9 +440,42 @@ export async function syncDeviceReminderNotifications(params: {
   installments?: InstallmentItem[]
   prefs?: ReminderPreferences
 }): Promise<number> {
-  if (!Capacitor.isNativePlatform()) return 0
-
+  const prefs = params.prefs ?? getReminderPreferences()
   const perm = await getReminderPermissionStatus()
+
+  if (!Capacitor.isNativePlatform()) {
+    const schedule = buildPwaReminderSchedule({
+      bills: params.bills,
+      installments: params.installments,
+      prefs,
+    })
+    await writePwaReminderScheduleToIdb(schedule)
+
+    const reg = await getReadyServiceWorkerRegistration()
+    const worker = reg?.active ?? (typeof navigator !== 'undefined' ? navigator.serviceWorker?.controller : null)
+    const hasAnyEnabled = prefs.dueDebtAlertEnabled || prefs.dailyCheckinEnabled
+
+    if (worker) {
+      worker.postMessage({ type: 'SYNC_REMINDER_STATE', payload: schedule })
+    }
+
+    if (reg && perm === 'granted' && hasAnyEnabled) {
+      if (reg.periodicSync && typeof reg.periodicSync.register === 'function') {
+        await reg.periodicSync
+          .register(PWA_PERIODIC_SYNC_TAG, { minInterval: PWA_PERIODIC_MIN_INTERVAL_MS })
+          .catch(() => undefined)
+      }
+      if (reg.sync && typeof reg.sync.register === 'function') {
+        await reg.sync.register(PWA_PERIODIC_SYNC_TAG).catch(() => undefined)
+      }
+    } else if (reg?.periodicSync?.unregister && (!hasAnyEnabled || perm !== 'granted')) {
+      await reg.periodicSync.unregister(PWA_PERIODIC_SYNC_TAG).catch(() => undefined)
+    }
+
+    if (perm !== 'granted' || !hasAnyEnabled) return 0
+    return schedule.targets.length + (prefs.dailyCheckinEnabled ? 1 : 0)
+  }
+
   if (perm !== 'granted') return 0
 
   await ensureNativeChannel()
@@ -317,7 +486,6 @@ export async function syncDeviceReminderNotifications(params: {
     }).catch(() => undefined)
   }
 
-  const prefs = params.prefs ?? getReminderPreferences()
   const items = buildNativeReminderNotifications({
     bills: params.bills,
     installments: params.installments,
@@ -330,10 +498,27 @@ export async function syncDeviceReminderNotifications(params: {
 }
 
 export async function cancelAllScheduledReminders(): Promise<void> {
-  if (!Capacitor.isNativePlatform()) return
+  if (!Capacitor.isNativePlatform()) {
+    await clearPwaReminderScheduleFromIdb()
+    const reg = await getReadyServiceWorkerRegistration()
+    const worker = reg?.active ?? (typeof navigator !== 'undefined' ? navigator.serviceWorker?.controller : null)
+    worker?.postMessage({ type: 'CLEAR_REMINDER_STATE' })
+    if (reg?.periodicSync?.unregister) {
+      await reg.periodicSync.unregister(PWA_PERIODIC_SYNC_TAG).catch(() => undefined)
+    }
+    return
+  }
   try {
     await LocalNotifications.cancelAll()
   } catch {
-    // ignore cleanup failures on unsupported platforms
+    // Ignore cleanup failures on unsupported platforms.
   }
+}
+
+export async function syncRemindersFromServer(prefs?: ReminderPreferences): Promise<number> {
+  const [bills, installments] = await Promise.all([
+    fetchBills().catch(() => []),
+    fetchInstallments().catch(() => []),
+  ])
+  return syncDeviceReminderNotifications({ bills, installments, prefs })
 }

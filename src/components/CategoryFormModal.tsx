@@ -1,5 +1,6 @@
 import { X } from 'lucide-react'
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useDialogFocusTrap } from '../hooks/useDialogFocusTrap'
 import { useOnlineStatus } from '../hooks/useOnlineStatus'
 import { CATEGORY_ICON_OPTIONS, COLOR_HEX_PALETTE, sanitizeHexColor } from '../lib/iconMap'
 import { createCategory, updateCategory } from '../services/categoryService'
@@ -30,6 +31,14 @@ export function CategoryFormModal({
   const [colorHex, setColorHex] = useState<string>(COLOR_HEX_PALETTE[0])
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const panelRef = useRef<HTMLDivElement | null>(null)
+
+  useDialogFocusTrap({
+    open,
+    containerRef: panelRef,
+    onClose,
+    disabled: submitting,
+  })
 
   useEffect(() => {
     if (!open) return
@@ -39,15 +48,6 @@ export function CategoryFormModal({
     setColorHex(sanitizeHexColor(existing?.colorHex, COLOR_HEX_PALETTE[0]))
     setError(null)
   }, [open, existing, initialType])
-
-  useEffect(() => {
-    if (!open) return
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !submitting) onClose()
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [open, submitting, onClose])
 
   if (!open) return null
 
@@ -106,7 +106,12 @@ export function CategoryFormModal({
         if (!submitting) onClose()
       }}
     >
-      <div className="modal-panel" onClick={(e) => e.stopPropagation()}>
+      <div
+        ref={panelRef}
+        tabIndex={-1}
+        className="modal-panel"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="modal-header">
           <h2 id="category-modal-title" className="modal-title">
             {isEditing ? 'Ubah Kategori' : 'Tambah Kategori'}
@@ -126,7 +131,8 @@ export function CategoryFormModal({
           <div className="segmented" role="group" aria-label="Tipe kategori">
             <button
               type="button"
-              disabled={submitting}
+              disabled={submitting || isEditing}
+              aria-pressed={type === 'expense'}
               className={`segmented-btn ${type === 'expense' ? 'active' : ''}`}
               onClick={() => setType('expense')}
             >
@@ -134,7 +140,8 @@ export function CategoryFormModal({
             </button>
             <button
               type="button"
-              disabled={submitting}
+              disabled={submitting || isEditing}
+              aria-pressed={type === 'income'}
               className={`segmented-btn ${type === 'income' ? 'active' : ''}`}
               onClick={() => setType('income')}
             >

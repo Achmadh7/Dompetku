@@ -11,9 +11,14 @@ import {
 } from 'firebase/firestore'
 import { db } from '../lib/firebase'
 import { getNextMonthPeriod } from '../lib/formatters'
-import { formatPeriodKey, getPeriodFromDate } from '../lib/timezone'
+import {
+  formatPeriodKey,
+  getDaysInMonth,
+  getPeriodFromDate,
+  zonedMidnightToUtcDate,
+} from '../lib/timezone'
 import { DompetkuError, type BillInput, type BillItem } from '../types/dompetku'
-import { invalidateCachePrefix } from './dataStore'
+import { getOrLoadCached, invalidateCachePrefix } from './dataStore'
 import {
   MAX_MONETARY_AMOUNT,
   billsColRef,
@@ -32,13 +37,16 @@ import {
 } from './monthlyAggregateService'
 import { generateClientRequestId } from './outboxService'
 
-/**
- * Builds a monthly due timestamp anchored at 09:00 local time and clamps dueDay to month length.
- */
-export function buildMonthlyDueDate(year: number, month: number, dueDay: number): Date {
+export function buildMonthlyDueDate(
+  year: number,
+  month: number,
+  dueDay: number,
+  timeZone?: string,
+): Date {
   const safeDay = Math.max(1, Math.min(31, Math.round(dueDay)))
-  const lastDay = new Date(year, month, 0).getDate()
-  return new Date(year, month - 1, Math.min(safeDay, lastDay), 9, 0, 0)
+  const lastDay = getDaysInMonth({ year, month })
+  const midnight = zonedMidnightToUtcDate(year, month, Math.min(safeDay, lastDay), timeZone)
+  return new Date(midnight.getTime() + 9 * 60 * 60 * 1000)
 }
 
 export function computeInitialBillDueDate(
@@ -92,13 +100,15 @@ function validateBillInput(input: BillInput): {
 export async function fetchBills(): Promise<BillItem[]> {
   try {
     const userId = requireUserId()
-    const snap = await withTimeout(getDocs(billsColRef(userId)))
-    return snap.docs
-      .map((d) => mapBillDoc(d, userId))
-      .sort((a, b) => {
-        if (a.isActive !== b.isActive) return a.isActive ? -1 : 1
-        return a.dueDay - b.dueDay || a.title.localeCompare(b.title, 'id')
-      })
+    return await getOrLoadCached(userId, 'bills:all', async () => {
+      const snap = await withTimeout(getDocs(billsColRef(userId)))
+      return snap.docs
+        .map((d) => mapBillDoc(d, userId))
+        .sort((a, b) => {
+          if (a.isActive !== b.isActive) return a.isActive ? -1 : 1
+          return a.dueDay - b.dueDay || a.title.localeCompare(b.title, 'id')
+        })
+    })
   } catch (error) {
     throw mapFirebaseError(error)
   }
@@ -131,6 +141,7 @@ export async function createBill(input: BillInput): Promise<BillItem> {
       }),
     )
 
+    invalidateCachePrefix(userId, 'bills:')
     const saved = await withTimeout(getDoc(ref))
     return mapBillDoc(saved, userId)
   } catch (error) {
@@ -168,6 +179,7 @@ export async function updateBill(id: string, input: BillInput): Promise<BillItem
       }),
     )
 
+    invalidateCachePrefix(userId, 'bills:')
     const updated = await withTimeout(getDoc(ref))
     return mapBillDoc(updated, userId)
   } catch (error) {
@@ -222,7 +234,14 @@ export async function payBill(params: {
       }
 
       const mapped = mapBillDoc(billSnap, userId)
-      const nextDueDate = advanceBillDueDate(mapped.nextDueDate, mapped.dueDay)
+      const currentDuePeriod = getPeriodFromDate(mapped.nextDueDate)
+      const currentDueKey = formatPeriodKey(currentDuePeriod)
+      let nextDueDate = mapped.nextDueDate
+      if (mapped.lastPaidPeriod !== paidPeriod) {
+        const anchorPeriod = paidPeriod >= currentDueKey ? period : currentDuePeriod
+        const nextPeriod = getNextMonthPeriod(anchorPeriod)
+        nextDueDate = buildMonthlyDueDate(nextPeriod.year, nextPeriod.month, mapped.dueDay)
+      }
       const walletBalance = Number(walletData.current_balance ?? 0)
       const defaultNote = `Tagihan ${mapped.title} (${paidPeriod})`
 
@@ -280,6 +299,7 @@ export async function payBill(params: {
       }
     })
 
+    invalidateCachePrefix(userId, 'bills:')
     invalidateCachePrefix(userId, 'wallets')
     invalidateCachePrefix(userId, 'tx:')
     invalidateCachePrefix(userId, 'aggregates:')
@@ -294,6 +314,7 @@ export async function deleteBill(id: string): Promise<void> {
   try {
     const userId = requireUserId()
     await withTimeout(deleteDoc(doc(billsColRef(userId), id)))
+    invalidateCachePrefix(userId, 'bills:')
   } catch (error) {
     throw mapFirebaseError(error)
   }

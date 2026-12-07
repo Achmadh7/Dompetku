@@ -21,7 +21,8 @@
     "lucide-react": "^1.87.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
-    "react-router-dom": "^7.6.0"
+    "react-router-dom": "^7.6.0",
+    "write-excel-file": "^4.1.8"
   },
   "devDependencies": {
     "@capacitor/cli": "^9.1.0",

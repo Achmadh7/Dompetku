@@ -73,6 +73,7 @@ vi.mock('../services/analyticsService', () => ({
     totalWalletBalance: 5_000_000,
     categoryTotals: [],
   }),
+  fetchCashflowTrend: vi.fn().mockResolvedValue([]),
 }))
 
 vi.mock('../services/transactionService', () => ({
@@ -321,7 +322,7 @@ describe('Monthly Bills UI & Reminder Settings', () => {
     })
   })
 
-  it('saves reminder preferences from SettingsPage modal', async () => {
+  it('saves reminder preferences inline from SettingsPage notification tab', async () => {
     render(
       <DompetkuProvider>
         <MemoryRouter>
@@ -330,15 +331,13 @@ describe('Monthly Bills UI & Reminder Settings', () => {
       </DompetkuProvider>,
     )
 
-    fireEvent.click(screen.getByRole('button', { name: /Pengingat Jatuh Tempo & Notifikasi/i }))
-    expect(
-      screen.getByRole('dialog', { name: 'Pengingat Jatuh Tempo & Notifikasi' }),
-    ).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('tab', { name: /Pengingat & Notifikasi/i }))
+    expect(screen.getByText('Pengingat Jatuh Tempo & Notifikasi')).toBeInTheDocument()
+    expect(screen.queryByText(/H-1/i)).not.toBeInTheDocument()
 
-    const dailyCheckbox = screen.getByLabelText(/Pengingat catat transaksi harian/i)
-    fireEvent.click(dailyCheckbox)
+    const dailySwitch = screen.getByRole('switch', { name: /Pengingat catat transaksi harian/i })
+    fireEvent.click(dailySwitch)
     fireEvent.change(screen.getByLabelText('Jam pengingat harian'), { target: { value: '21' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Simpan & Terapkan' }))
 
     await waitFor(() => {
       expect(localStorage.getItem('dompetku.reminders.v1')).toContain('"dailyCheckinEnabled":true')

@@ -70,6 +70,7 @@ vi.mock('../services/transactionService', () => ({
   createTransaction: (...args: unknown[]) => mockCreateTransaction(...args),
   updateTransaction: vi.fn(),
   deleteTransaction: vi.fn(),
+  fetchMonthlyTransactions: vi.fn().mockResolvedValue([]),
 }))
 
 vi.mock('../services/budgetService', async () => {
@@ -224,5 +225,28 @@ describe('TransactionFormModal', () => {
     })
 
     expect(screen.getByRole('status')).toHaveTextContent(/akan mencapai 105%/i)
+  })
+
+  it('fills nominal via quick amount chips and applies quick note presets', async () => {
+    render(
+      <DompetkuProvider>
+        <ModalHarness />
+      </DompetkuProvider>,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Buka Modal' }))
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: '+25rb' })).toBeInTheDocument()
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: '+25rb' }))
+    fireEvent.click(screen.getByRole('button', { name: '+10rb' }))
+    expect(screen.getByPlaceholderText('Contoh: 150.000')).toHaveValue('35.000')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Reset' }))
+    expect(screen.getByPlaceholderText('Contoh: 150.000')).toHaveValue('')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Kopi' }))
+    expect(screen.getByPlaceholderText('Contoh: Makan siang kantor')).toHaveValue('Kopi')
   })
 })

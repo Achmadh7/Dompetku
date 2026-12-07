@@ -7,7 +7,6 @@ import {
   serverTimestamp,
   Timestamp,
   where,
-  writeBatch,
   type DocumentData,
 } from 'firebase/firestore'
 import { db } from '../lib/firebase'
@@ -21,11 +20,9 @@ import type {
 } from '../types/dompetku'
 import { getOrLoadCached, invalidateCachePrefix } from './dataStore'
 import {
-  mapFirebaseError,
   mapMonthlyAggregateDoc,
   monthlyAggregatesColRef,
   parseFirestoreDate,
-  requireUserId,
   transactionsColRef,
   withTimeout,
 } from './firestoreHelpers'
@@ -137,29 +134,34 @@ export async function backfillMissingMonthlyAggregates(params: {
   if (missing.length === 0) return
 
   const buckets = computeAggregatesFromTransactions(params.transactions)
-  const batch = writeBatch(db)
-  for (const period of missing) {
-    const periodKey = formatPeriodKey(period)
-    const agg = buckets.get(periodKey)
-    batch.set(doc(monthlyAggregatesColRef(params.userId), periodKey), {
-      user_id: params.userId,
-      period_key: periodKey,
-      year: period.year,
-      month: period.month,
-      total_income: agg?.totalIncome ?? 0,
-      total_expense: agg?.totalExpense ?? 0,
-      net_cashflow: agg?.netCashflow ?? 0,
-      tx_count: agg?.txCount ?? 0,
-      category_expense_totals: agg?.categoryExpenseTotals ?? {},
-      category_income_totals: agg?.categoryIncomeTotals ?? {},
-      updated_at: serverTimestamp(),
-    })
-  }
-  await withTimeout(batch.commit())
-  for (const period of missing) {
-    knownAggregatePeriods.add(`${params.userId}::${formatPeriodKey(period)}`)
-  }
-  invalidateCachePrefix(params.userId, 'aggregates')
+  await Promise.all(
+    missing.map(async (period) => {
+      const periodKey = formatPeriodKey(period)
+      const aggRef = doc(monthlyAggregatesColRef(params.userId), periodKey)
+      const agg = buckets.get(periodKey)
+      await withTimeout(
+        runTransaction(db, async (tx) => {
+          const freshSnap = await tx.get(aggRef)
+          if (freshSnap.exists()) return
+          tx.set(aggRef, {
+            user_id: params.userId,
+            period_key: periodKey,
+            year: period.year,
+            month: period.month,
+            total_income: agg?.totalIncome ?? 0,
+            total_expense: agg?.totalExpense ?? 0,
+            net_cashflow: agg?.netCashflow ?? 0,
+            tx_count: agg?.txCount ?? 0,
+            category_expense_totals: agg?.categoryExpenseTotals ?? {},
+            category_income_totals: agg?.categoryIncomeTotals ?? {},
+            updated_at: serverTimestamp(),
+          })
+        }),
+      )
+      knownAggregatePeriods.add(`${params.userId}::${periodKey}`)
+    }),
+  )
+  invalidateCachePrefix(params.userId, 'aggregates:')
 }
 
 export function buildNextMonthlyAggregatePayload(params: {
@@ -231,23 +233,30 @@ export async function fetchMonthlyAggregatesForPeriods(
   userId: string,
   periods: MonthPeriod[],
 ): Promise<Map<string, MonthlyAggregateDoc>> {
-  const keys = periods.map(formatPeriodKey)
-  const cacheKey = `aggregates:${keys.join(',')}`
+  const uniquePeriods = new Map<string, MonthPeriod>()
+  for (const p of periods) {
+    uniquePeriods.set(formatPeriodKey(p), p)
+  }
 
-  return getOrLoadCached(userId, cacheKey, async () => {
-    const snaps = await withTimeout(
-      Promise.all(periods.map((p) => getDoc(doc(monthlyAggregatesColRef(userId), formatPeriodKey(p))))),
-    )
+  const loaded = await Promise.all(
+    Array.from(uniquePeriods.entries()).map(async ([periodKey]) => {
+      const docItem = await getOrLoadCached<MonthlyAggregateDoc | null>(
+        userId,
+        `aggregates:${periodKey}`,
+        async () => {
+          const snap = await withTimeout(getDoc(doc(monthlyAggregatesColRef(userId), periodKey)))
+          return snap.exists() ? mapMonthlyAggregateDoc(snap) : null
+        },
+      )
+      return [periodKey, docItem] as const
+    }),
+  )
 
-    const result = new Map<string, MonthlyAggregateDoc>()
-    for (const snap of snaps) {
-      if (snap.exists()) {
-        const mapped = mapMonthlyAggregateDoc(snap)
-        result.set(mapped.periodKey, mapped)
-      }
-    }
-    return result
-  })
+  const result = new Map<string, MonthlyAggregateDoc>()
+  for (const [periodKey, item] of loaded) {
+    if (item) result.set(periodKey, item)
+  }
+  return result
 }
 
 export function computeAggregatesFromTransactions(
@@ -293,77 +302,4 @@ export function computeAggregatesFromTransactions(
   }
 
   return buckets
-}
-
-export async function rebuildMonthlyAggregates(): Promise<number> {
-  try {
-    const userId = requireUserId()
-    const [txSnap, existingAggSnap] = await Promise.all([
-      withTimeout(getDocs(transactionsColRef(userId))),
-      withTimeout(getDocs(monthlyAggregatesColRef(userId))),
-    ])
-
-    const transactions = txSnap.docs.map((d) => {
-      const data = d.data()
-      return {
-        type: (data.type === 'income' || data.type === 'transfer'
-          ? data.type
-          : 'expense') as TransactionType,
-        amount: Number(data.amount ?? 0),
-        categoryId: typeof data.category_id === 'string' ? data.category_id : null,
-        transactionDate: parseFirestoreDate(data.transaction_date) ?? new Date(),
-      }
-    })
-
-    const computed = computeAggregatesFromTransactions(transactions)
-    const allOps: Array<{ kind: 'delete' | 'set'; ref: ReturnType<typeof doc>; data?: Record<string, unknown> }> = []
-
-    // Remove stale aggregate docs whose transactions were all deleted
-    for (const oldDoc of existingAggSnap.docs) {
-      if (!computed.has(oldDoc.id)) {
-        allOps.push({ kind: 'delete', ref: oldDoc.ref })
-      }
-    }
-
-    for (const [periodKey, agg] of computed.entries()) {
-      allOps.push({
-        kind: 'set',
-        ref: doc(monthlyAggregatesColRef(userId), periodKey),
-        data: {
-          user_id: userId,
-          period_key: periodKey,
-          year: agg.year,
-          month: agg.month,
-          total_income: agg.totalIncome,
-          total_expense: agg.totalExpense,
-          net_cashflow: agg.netCashflow,
-          tx_count: agg.txCount,
-          category_expense_totals: agg.categoryExpenseTotals,
-          category_income_totals: agg.categoryIncomeTotals,
-          updated_at: serverTimestamp(),
-        },
-      })
-    }
-
-    for (let i = 0; i < allOps.length; i += 400) {
-      const batch = writeBatch(db)
-      for (const op of allOps.slice(i, i + 400)) {
-        if (op.kind === 'delete') {
-          batch.delete(op.ref)
-        } else if (op.data) {
-          batch.set(op.ref, op.data)
-        }
-      }
-      await withTimeout(batch.commit())
-    }
-
-    clearKnownAggregatePeriods()
-    for (const periodKey of computed.keys()) {
-      knownAggregatePeriods.add(`${userId}::${periodKey}`)
-    }
-    invalidateCachePrefix(userId, 'aggregates')
-    return computed.size
-  } catch (error) {
-    throw mapFirebaseError(error)
-  }
 }

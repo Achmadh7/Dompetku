@@ -65,6 +65,8 @@ describe('Security Hardening Verification (Phase 1)', () => {
     expect(rules).toContain('walletExists(')
     expect(rules).toContain('categoryMatchesType(')
     expect(rules).toContain('isUserResettingOrDeleting(')
+    expect(rules).toContain('hasValidAuditTimestamps(')
+    expect(rules).toContain('category_expense_totals is map')
     expect(rules).toContain('match /monthly_aggregates/{periodKey}')
     expect(rules).toContain('match /recurring_rules/{ruleId}')
     expect(rules).toContain('match /debts/{debtId}')
@@ -90,8 +92,16 @@ describe('Security Hardening Verification (Phase 1)', () => {
     expect(headerKeys).toContain('Permissions-Policy')
     expect(headerKeys).toContain('Strict-Transport-Security')
 
+    const cspHeader = wildcardHeaders.headers.find(
+      (h: { key: string; value: string }) => h.key === 'Content-Security-Policy',
+    )
+    expect(cspHeader.value).not.toContain('*.firebaseio.com')
+    expect(cspHeader.value).not.toContain('*.firebaseapp.com')
+    expect(cspHeader.value).toContain('dompetku-12ce8.firebaseapp.com')
+
     const indexes = JSON.parse(fs.readFileSync(path.join(ROOT, 'firestore.indexes.json'), 'utf8'))
-    expect(indexes.indexes.length).toBeGreaterThanOrEqual(5)
+    expect(Array.isArray(indexes.indexes)).toBe(true)
+    expect(indexes.indexes).toHaveLength(0)
   })
 
   it('hardens Android APK manifest, MainActivity, Gradle release signing, and WebView configs', () => {

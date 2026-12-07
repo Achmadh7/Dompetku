@@ -1,28 +1,27 @@
 import {
   BarChart3,
   CreditCard,
+  FileSpreadsheet,
   Home,
-  PanelLeftClose,
-  PanelLeftOpen,
   Settings,
   Tag,
   Target,
   Wallet as WalletIcon,
 } from 'lucide-react'
-import { useCallback, useLayoutEffect, useRef, useState } from 'react'
-import { NavLink, Outlet, useLocation } from 'react-router-dom'
+import { Fragment, Suspense, useEffect, useState } from 'react'
+import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 import { useAuth } from '../hooks/useAuth'
 import { useOnlineStatus } from '../hooks/useOnlineStatus'
 import { IosInstallBanner } from './IosInstallBanner'
 import { MonthSelectorBar } from './MonthSelectorBar'
-import { OfflineBanner } from './StateViews'
+import { OfflineBanner, StateLoadingCard } from './StateViews'
 import { TransactionFormModal } from './TransactionFormModal'
 
 const NAV_GROUPS = [
   {
     label: 'Utama',
     items: [
-      { to: '/beranda', label: 'Beranda', icon: Home, end: true },
+      { to: '/beranda', label: 'Dashboard', icon: Home, end: true },
       { to: '/analitik', label: 'Analitik', icon: BarChart3, end: true },
       { to: '/anggaran', label: 'Anggaran', icon: Target, end: true },
       { to: '/dompet', label: 'Dompet', icon: CreditCard, end: true },
@@ -31,6 +30,7 @@ const NAV_GROUPS = [
   {
     label: 'Sistem',
     items: [
+      { to: '/laporan', label: 'Ekspor Excel', icon: FileSpreadsheet, end: true },
       { to: '/pengaturan/kategori', label: 'Kategori', icon: Tag, end: true },
       { to: '/pengaturan', label: 'Pengaturan', icon: Settings, end: true },
     ],
@@ -38,7 +38,7 @@ const NAV_GROUPS = [
 ] as const
 
 const MOBILE_NAV_ITEMS = [
-  { to: '/beranda', label: 'Beranda', icon: Home },
+  { to: '/beranda', label: 'Dashboard', icon: Home },
   { to: '/analitik', label: 'Analitik', icon: BarChart3 },
   { to: '/anggaran', label: 'Anggaran', icon: Target },
   { to: '/dompet', label: 'Dompet', icon: CreditCard },
@@ -50,13 +50,13 @@ const PAGE_HEADERS: Record<
   { title: string; subtitle: string; icon: typeof Home }
 > = {
   '/beranda': {
-    title: 'Beranda',
+    title: 'Dashboard',
     subtitle: 'Ringkasan saldo & arus kas',
     icon: Home,
   },
   '/analitik': {
     title: 'Analitik',
-    subtitle: 'Tren 6 bulan & proporsi kategori',
+    subtitle: 'Perbandingan pengeluaran & proporsi kategori',
     icon: BarChart3,
   },
   '/anggaran': {
@@ -66,13 +66,18 @@ const PAGE_HEADERS: Record<
   },
   '/dompet': {
     title: 'Dompet',
-    subtitle: 'Kelola dompet & saldo aktif',
+    subtitle: 'Kelola dompet, tagihan, cicilan & target',
     icon: CreditCard,
   },
   '/pengaturan': {
     title: 'Pengaturan',
-    subtitle: 'Akun & preferensi aplikasi',
+    subtitle: 'Kelola akun, pengingat jatuh tempo, keamanan PIN, dan data keuangan.',
     icon: Settings,
+  },
+  '/laporan': {
+    title: 'Ekspor Excel',
+    subtitle: 'Unduh laporan keuangan multi-sheet (.xlsx)',
+    icon: FileSpreadsheet,
   },
   '/pengaturan/kategori': {
     title: 'Kelola Kategori',
@@ -81,72 +86,18 @@ const PAGE_HEADERS: Record<
   },
 }
 
-const SIDEBAR_COLLAPSED_KEY = 'dompetku.sidebarCollapsed'
-
 export function AppShell() {
   const location = useLocation()
   const { user, isSigningOut } = useAuth()
-  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(
-    () => localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === 'true',
-  )
-  const toggleSidebarCollapsed = () => {
-    setSidebarCollapsed((prev) => {
-      const next = !prev
-      localStorage.setItem(SIDEBAR_COLLAPSED_KEY, String(next))
-      return next
-    })
-  }
   const isOnline = useOnlineStatus()
+  const [avatarFailed, setAvatarFailed] = useState(false)
 
-  const [instantTooltip, setInstantTooltip] = useState(false)
-  const tooltipTimerRef = useRef<number | null>(null)
-  const navGroupsRef = useRef<HTMLElement | null>(null)
-  const [indicator, setIndicator] = useState<{ top: number; height: number; visible: boolean }>({
-    top: 0,
-    height: 0,
-    visible: false,
-  })
-  const [indicatorReady, setIndicatorReady] = useState(false)
+  useEffect(() => {
+    setAvatarFailed(false)
+  }, [user?.avatarUrl])
 
-  const measureNavIndicator = useCallback(() => {
-    const container = navGroupsRef.current
-    if (!container) return
-    const activeLink = container.querySelector<HTMLElement>('.nav-item.active')
-    if (!activeLink) {
-      setIndicator((prev) => (prev.visible ? { ...prev, visible: false } : prev))
-      return
-    }
-    const containerRect = container.getBoundingClientRect()
-    const linkRect = activeLink.getBoundingClientRect()
-    const nextTop = linkRect.top - containerRect.top
-    const nextHeight = linkRect.height
-    setIndicator((prev) =>
-      prev.visible && Math.abs(prev.top - nextTop) < 0.5 && Math.abs(prev.height - nextHeight) < 0.5
-        ? prev
-        : { top: nextTop, height: nextHeight, visible: true },
-    )
-    setIndicatorReady((ready) => {
-      if (!ready) {
-        requestAnimationFrame(() => setIndicatorReady(true))
-      }
-      return ready
-    })
-  }, [])
-
-  useLayoutEffect(() => {
-    measureNavIndicator()
-  }, [location.pathname, sidebarCollapsed, measureNavIndicator])
-
-  useLayoutEffect(() => {
-    const container = navGroupsRef.current
-    if (!container || typeof ResizeObserver === 'undefined') return
-    const observer = new ResizeObserver(() => measureNavIndicator())
-    observer.observe(container)
-    return () => observer.disconnect()
-  }, [measureNavIndicator])
-
-  const activeMobileIndex = MOBILE_NAV_ITEMS.findIndex((item) =>
-    location.pathname === item.to || location.pathname.startsWith(`${item.to}/`),
+  const activeMobileIndex = MOBILE_NAV_ITEMS.findIndex(
+    (item) => location.pathname === item.to || location.pathname.startsWith(`${item.to}/`),
   )
 
   const pageMeta = PAGE_HEADERS[location.pathname] ?? {
@@ -155,23 +106,12 @@ export function AppShell() {
     icon: WalletIcon,
   }
   const PageIcon = pageMeta.icon
-  const headerSubtitle =
-    location.pathname === '/pengaturan' && user?.email ? user.email : pageMeta.subtitle
-  const initials = (user?.displayName ?? 'D').slice(0, 1).toUpperCase()
-
-  const handleNavMouseEnter = () => {
-    if (tooltipTimerRef.current !== null) {
-      window.clearTimeout(tooltipTimerRef.current)
-    }
-    tooltipTimerRef.current = window.setTimeout(() => setInstantTooltip(true), 260)
-  }
-
-  const handleNavMouseLeave = () => {
-    if (tooltipTimerRef.current !== null) {
-      window.clearTimeout(tooltipTimerRef.current)
-    }
-    tooltipTimerRef.current = window.setTimeout(() => setInstantTooltip(false), 120)
-  }
+  const headerSubtitle = pageMeta.subtitle
+  const initials = (Array.from((user?.displayName ?? '').trim())[0] ?? 'D').toUpperCase()
+  const showPeriodBar =
+    location.pathname === '/beranda' ||
+    location.pathname === '/analitik' ||
+    location.pathname === '/anggaran'
 
   return (
     <div className={`app-stage${isSigningOut ? ' auth-exiting' : ''}`}>
@@ -179,149 +119,92 @@ export function AppShell() {
         Lewati ke konten utama
       </a>
 
-      <div className="shell">
-        <div className="sidebar-slot">
-          <aside
-            className={`floating-sidebar auth-stagger-1 ${sidebarCollapsed ? 'collapsed' : ''}`}
-            aria-label="Navigasi utama"
-          >
-            <div className="sidebar-top">
-              <div className="brand-cluster">
-                <div className="brand-mark">
-                  <WalletIcon size={18} aria-hidden="true" />
-                </div>
-                <span className="brand-text">Dompetku</span>
+      <div className="shell shell-topnav">
+        <header className="top-chrome auth-stagger-1">
+          <div className="top-chrome-inner">
+            <Link to="/beranda" className="brand-cluster top-brand-link">
+              <div className="brand-mark">
+                <WalletIcon size={18} aria-hidden="true" />
               </div>
+              <span className="brand-text">Dompetku</span>
+            </Link>
 
-              <button
-                type="button"
-                className="icon-btn"
-                onClick={toggleSidebarCollapsed}
-                aria-expanded={!sidebarCollapsed}
-                title={sidebarCollapsed ? 'Perluas sidebar' : 'Ciutkan sidebar'}
-                aria-label={sidebarCollapsed ? 'Perluas sidebar' : 'Ciutkan sidebar'}
-              >
-                {sidebarCollapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
-              </button>
-            </div>
-
-            <nav
-              ref={navGroupsRef}
-              className="nav-groups"
-              data-instant={instantTooltip ? 'true' : 'false'}
-              onPointerEnter={handleNavMouseEnter}
-              onPointerLeave={handleNavMouseLeave}
-              aria-label="Menu aplikasi"
-            >
-              <div
-                className={`nav-indicator${indicator.visible ? ' visible' : ''}${indicatorReady ? ' ready' : ''}`}
-                aria-hidden="true"
-                style={{
-                  height: indicator.height,
-                  transform: `translateY(${indicator.top}px)`,
-                }}
-              />
+            <nav className="apple-top-dock" aria-label="Navigasi utama">
               {NAV_GROUPS.map((group, groupIndex) => (
-                <div key={group.label} className="nav-group">
-                  {groupIndex > 0 && <div className="group-divider" aria-hidden="true" />}
-                  <div className="group-label">{group.label}</div>
-
+                <Fragment key={group.label}>
+                  {groupIndex > 0 && <span className="apple-dock-sep" aria-hidden="true" />}
                   {group.items.map(({ to, label, icon: Icon, end }) => (
                     <NavLink
                       key={to}
                       to={to}
                       end={end}
                       aria-label={label}
-                      className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
+                      className={({ isActive }) => `apple-dock-btn${isActive ? ' active' : ''}`}
                     >
                       <Icon size={18} aria-hidden="true" />
-                      <span className="nav-label">{label}</span>
-                      <span className="nav-tooltip" role="tooltip">
+                      <span className="apple-dock-tip" role="tooltip">
                         {label}
                       </span>
                     </NavLink>
                   ))}
-                </div>
+                </Fragment>
               ))}
             </nav>
 
-            <div className="sidebar-footer">
-              <div className="avatar-dot">
-                {user?.avatarUrl ? (
-                  <img src={user.avatarUrl} alt={user.displayName} referrerPolicy="no-referrer" />
+            <div className="top-chrome-right">
+              {showPeriodBar && <MonthSelectorBar compact />}
+              {location.pathname === '/pengaturan' && (
+                <span className="pill-badge top-sync-pill">
+                  <span
+                    className={`status-dot ${isOnline ? 'online' : 'offline'}`}
+                    aria-hidden="true"
+                  />
+                  {isOnline ? 'Sinkron Aktif' : 'Offline'}
+                </span>
+              )}
+              <Link
+                to="/pengaturan"
+                className="avatar-dot top-avatar-link"
+                title={user?.displayName ?? 'Pengaturan akun'}
+                aria-label="Pengaturan akun"
+              >
+                {user?.avatarUrl && !avatarFailed ? (
+                  <img
+                    src={user.avatarUrl}
+                    alt={user.displayName}
+                    referrerPolicy="no-referrer"
+                    onError={() => setAvatarFailed(true)}
+                  />
                 ) : (
                   initials
                 )}
-              </div>
-              <div className="footer-meta">
-                <div
-                  style={{
-                    fontSize: 13,
-                    fontWeight: 600,
-                    whiteSpace: 'nowrap',
-                    overflow: 'hidden',
-                    textOverflow: 'ellipsis',
-                  }}
-                >
-                  {user?.displayName ?? 'Pengguna Dompetku'}
-                </div>
-                {user?.email && (
-                  <div
-                    style={{
-                      fontSize: 12,
-                      color: 'var(--text-muted)',
-                      whiteSpace: 'nowrap',
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                    }}
-                  >
-                    {user.email}
-                  </div>
-                )}
-              </div>
+              </Link>
             </div>
-          </aside>
-        </div>
+          </div>
+        </header>
 
-        <div className="main-area">
-          <header className="floating-header auth-stagger-1">
-            <div className="header-left">
-              <div className="header-title-icon" aria-hidden="true">
-                <PageIcon size={16} />
-              </div>
-              <div style={{ minWidth: 0 }}>
-                <h1 className="page-title">{pageMeta.title}</h1>
-                <div className="page-subtitle">{headerSubtitle}</div>
-              </div>
-            </div>
-            {(location.pathname === '/analitik' ||
-              location.pathname === '/anggaran' ||
-              location.pathname === '/pengaturan') && (
-              <div className="header-actions">
-                {(location.pathname === '/analitik' || location.pathname === '/anggaran') && (
-                  <MonthSelectorBar compact />
-                )}
-                {location.pathname === '/pengaturan' && (
-                  <span className="pill-badge">
-                    <span
-                      className={`status-dot ${isOnline ? 'online' : 'offline'}`}
-                      aria-hidden="true"
-                    />
-                    {isOnline ? 'Sinkron Aktif' : 'Offline'}
-                  </span>
-                )}
+        <main id="mainWorkspace" className="scroll-content topnav-scroll">
+          <div className="content-container topnav-container">
+            {!isOnline && <OfflineBanner />}
+            <IosInstallBanner />
+            {location.pathname !== '/beranda' && location.pathname !== '/analitik' && (
+              <div className="page-intro-bar">
+                <div className="header-left">
+                  <div className="header-title-icon" aria-hidden="true">
+                    <PageIcon size={16} />
+                  </div>
+                  <div style={{ minWidth: 0 }}>
+                    <h1 className="page-title">{pageMeta.title}</h1>
+                    <div className="page-subtitle">{headerSubtitle}</div>
+                  </div>
+                </div>
               </div>
             )}
-          </header>
-
-          <main id="mainWorkspace" className="scroll-content">
-            <div className="content-container">
-              {!isOnline && <OfflineBanner />}
-              <IosInstallBanner />
+            <Suspense fallback={<StateLoadingCard message="Memuat halaman..." minHeight={260} />}>
               <Outlet />
-            </div>
-          </main>
-        </div>
+            </Suspense>
+          </div>
+        </main>
 
         <div className="mobile-dock-wrap auth-stagger-3">
           <nav className="mobile-floating-dock" aria-label="Navigasi bawah">

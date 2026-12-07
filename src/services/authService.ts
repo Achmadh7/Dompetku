@@ -367,22 +367,30 @@ export async function reauthenticateCurrentUser(password?: string): Promise<void
   }
 }
 
-function clearSensitiveLocalStorage(): void {
-  if (typeof localStorage === 'undefined') return
-  try {
-    const preserved = new Set(['dompetku.sidebarCollapsed'])
-    const toRemove: string[] = []
-    for (let i = 0; i < localStorage.length; i++) {
-      const k = localStorage.key(i)
-      if (k && k.startsWith('dompetku.') && !preserved.has(k)) {
-        toRemove.push(k)
+function clearSensitiveLocalStorage(userId?: string): void {
+  if (typeof localStorage !== 'undefined') {
+    try {
+      const preserved = new Set(['dompetku.sidebarCollapsed'])
+      const toRemove: string[] = []
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i)
+        if (k && k.startsWith('dompetku.') && !preserved.has(k)) {
+          toRemove.push(k)
+        }
       }
+      for (const k of toRemove) {
+        localStorage.removeItem(k)
+      }
+    } catch {
+      // ignore restricted storage
     }
-    for (const k of toRemove) {
-      localStorage.removeItem(k)
+  }
+  if (userId && typeof sessionStorage !== 'undefined') {
+    try {
+      sessionStorage.removeItem(`dompetku.tz.${userId}`)
+    } catch {
+      // ignore restricted storage
     }
-  } catch {
-    // ignore restricted storage
   }
 }
 
@@ -394,6 +402,9 @@ export async function signOutUser(): Promise<void> {
     clearKnownAggregatePeriods()
     resetActiveUserTimezone()
     clearToasts()
+    clearSensitiveLocalStorage(currentUid)
+    await clearOutboxForUser(currentUid).catch(() => undefined)
+    await cancelAllScheduledReminders().catch(() => undefined)
 
     if (Capacitor.isNativePlatform()) {
       await ensureNativeSocialLogin()
@@ -402,8 +413,6 @@ export async function signOutUser(): Promise<void> {
     }
 
     await firebaseSignOut(auth)
-    await clearOutboxForUser(currentUid).catch(() => undefined)
-    await cancelAllScheduledReminders().catch(() => undefined)
 
     const wipePersistence = getOptionalExport<typeof firebaseLib.wipeFirestoreLocalPersistence>(
       firebaseLib,
@@ -412,17 +421,12 @@ export async function signOutUser(): Promise<void> {
     if (typeof wipePersistence === 'function') {
       await wipePersistence()
     }
-    clearSensitiveLocalStorage()
     await clearDynamicCachesOnLogout()
   } catch (error) {
     throw mapFirebaseError(error)
   }
 }
 
-/**
- * Permanently deletes all Firestore data owned by the current user and deletes
- * the Firebase Auth account after enforcing recent re-authentication.
- */
 export async function deleteAccountPermanently(password?: string): Promise<void> {
   try {
     const user = auth.currentUser
@@ -439,9 +443,17 @@ export async function deleteAccountPermanently(password?: string): Promise<void>
     clearKnownAggregatePeriods()
     resetActiveUserTimezone()
     clearToasts()
+    clearSensitiveLocalStorage(user.uid)
+    await clearOutboxForUser(user.uid).catch(() => undefined)
+    await cancelAllScheduledReminders().catch(() => undefined)
+
+    if (Capacitor.isNativePlatform()) {
+      await ensureNativeSocialLogin()
+        .then(() => SocialLogin.logout({ provider: 'google' }))
+        .catch(() => undefined)
+    }
 
     await firebaseAuth.deleteUser(user)
-    await cancelAllScheduledReminders().catch(() => undefined)
 
     const wipePersistence = getOptionalExport<typeof firebaseLib.wipeFirestoreLocalPersistence>(
       firebaseLib,
@@ -450,7 +462,6 @@ export async function deleteAccountPermanently(password?: string): Promise<void>
     if (typeof wipePersistence === 'function') {
       await wipePersistence()
     }
-    clearSensitiveLocalStorage()
     await clearDynamicCachesOnLogout()
   } catch (error) {
     throw mapFirebaseError(error)

@@ -9,7 +9,14 @@ import {
   Timestamp,
 } from 'firebase/firestore'
 import { db } from '../lib/firebase'
-import { formatPeriodKey, getPeriodFromDate } from '../lib/timezone'
+import { getNextMonthPeriod } from '../lib/formatters'
+import {
+  formatPeriodKey,
+  getDatePartsInTimezone,
+  getDaysInMonth,
+  getPeriodFromDate,
+  zonedMidnightToUtcDate,
+} from '../lib/timezone'
 import {
   DompetkuError,
   type InstallmentFrequency,
@@ -17,7 +24,7 @@ import {
   type InstallmentItem,
   type InstallmentStatus,
 } from '../types/dompetku'
-import { invalidateCachePrefix } from './dataStore'
+import { getOrLoadCached, invalidateCachePrefix } from './dataStore'
 import {
   MAX_MONETARY_AMOUNT,
   categoriesColRef,
@@ -36,36 +43,40 @@ import {
 } from './monthlyAggregateService'
 import { generateClientRequestId } from './outboxService'
 
-/**
- * Advances due date while clamping short months (e.g. Jan 31 -> Feb 28).
- */
 export function advanceInstallmentDate(
   date: Date,
   frequency: InstallmentFrequency,
+  timeZone?: string,
 ): Date {
-  const next = new Date(date.getTime())
   if (frequency === 'weekly') {
-    next.setDate(next.getDate() + 7)
-    return next
+    return new Date(date.getTime() + 7 * 24 * 60 * 60 * 1000)
   }
-  const targetDay = next.getDate()
-  next.setDate(1)
-  next.setMonth(next.getMonth() + 1)
-  const lastDay = new Date(next.getFullYear(), next.getMonth() + 1, 0).getDate()
-  next.setDate(Math.min(targetDay, lastDay))
-  return next
+  const parts = getDatePartsInTimezone(date, timeZone)
+  const nextPeriod = getNextMonthPeriod({ year: parts.year, month: parts.month })
+  const lastDay = getDaysInMonth(nextPeriod)
+  const midnight = zonedMidnightToUtcDate(
+    nextPeriod.year,
+    nextPeriod.month,
+    Math.min(parts.day, lastDay),
+    timeZone,
+  )
+  return new Date(
+    midnight.getTime() + ((parts.hour * 60 + parts.minute) * 60 + parts.second) * 1000,
+  )
 }
 
 export async function fetchInstallments(): Promise<InstallmentItem[]> {
   try {
     const userId = requireUserId()
-    const snap = await withTimeout(getDocs(installmentsColRef(userId)))
-    return snap.docs
-      .map((d) => mapInstallmentDoc(d, userId))
-      .sort((a, b) => {
-        if (a.status !== b.status) return a.status === 'active' ? -1 : 1
-        return a.nextDueDate.getTime() - b.nextDueDate.getTime()
-      })
+    return await getOrLoadCached(userId, 'installments:all', async () => {
+      const snap = await withTimeout(getDocs(installmentsColRef(userId)))
+      return snap.docs
+        .map((d) => mapInstallmentDoc(d, userId))
+        .sort((a, b) => {
+          if (a.status !== b.status) return a.status === 'active' ? -1 : 1
+          return a.nextDueDate.getTime() - b.nextDueDate.getTime()
+        })
+    })
   } catch (error) {
     throw mapFirebaseError(error)
   }
@@ -108,6 +119,7 @@ export async function createInstallment(input: InstallmentInput): Promise<Instal
       }),
     )
 
+    invalidateCachePrefix(userId, 'installments:')
     const saved = await withTimeout(getDoc(ref))
     return mapInstallmentDoc(saved, userId)
   } catch (error) {
@@ -235,6 +247,7 @@ export async function payInstallment(params: {
       }
     })
 
+    invalidateCachePrefix(userId, 'installments:')
     invalidateCachePrefix(userId, 'wallets')
     invalidateCachePrefix(userId, 'tx:')
     invalidateCachePrefix(userId, 'aggregates:')
@@ -249,6 +262,7 @@ export async function deleteInstallment(id: string): Promise<void> {
   try {
     const userId = requireUserId()
     await withTimeout(deleteDoc(doc(installmentsColRef(userId), id)))
+    invalidateCachePrefix(userId, 'installments:')
   } catch (error) {
     throw mapFirebaseError(error)
   }

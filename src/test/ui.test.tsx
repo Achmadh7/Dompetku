@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AppShell } from '../components/AppShell'
-import { CashflowTrendChart } from '../components/Charts'
+import { CompactCashflowBars, ExpenseCategoryComparisonChart } from '../components/Charts'
 import { MonthSelectorBar } from '../components/MonthSelectorBar'
 import { DompetkuProvider } from '../hooks/useDompetkuData'
 import {
@@ -10,6 +10,7 @@ import {
   getCurrentMonthPeriod,
   getPreviousMonthPeriod,
 } from '../lib/formatters'
+import { AnalyticsPage } from '../pages/AnalyticsPage'
 import { BudgetsPage } from '../pages/BudgetsPage'
 import { DashboardPage } from '../pages/DashboardPage'
 import { LoginPage } from '../pages/LoginPage'
@@ -51,12 +52,52 @@ vi.mock('../hooks/useAuth', () => ({
 
 vi.mock('../services/analyticsService', () => ({
   fetchMonthlySummary: vi.fn().mockResolvedValue({
-    period: { year: 2026, month: 12 },
+    year: 2026,
+    month: 12,
     totalIncome: 6_500_000,
     totalExpense: 3_850_000,
     netCashflow: 2_650_000,
+    prevMonthIncome: 6_000_000,
+    prevMonthExpense: 3_500_000,
     totalWalletBalance: 14_320_000,
-    categoryTotals: [],
+    expenseChangePercent: 10,
+    incomeChangePercent: 8.3,
+  }),
+  fetchCashflowTrend: vi.fn().mockResolvedValue([
+    { year: 2026, month: 11, totalIncome: 6_000_000, totalExpense: 3_500_000, netCashflow: 2_500_000 },
+    { year: 2026, month: 12, totalIncome: 6_500_000, totalExpense: 3_850_000, netCashflow: 2_650_000 },
+  ]),
+  fetchCategoryBreakdown: vi.fn().mockResolvedValue([
+    {
+      categoryId: 'c1',
+      categoryName: 'Makan & Minum',
+      iconName: 'restaurant',
+      colorHex: '#EA580C',
+      totalAmount: 1_500_000,
+      transactionCount: 4,
+      percentage: 100,
+    },
+  ]),
+  fetchExpenseCategoryComparison: vi.fn().mockResolvedValue({
+    period: { year: 2026, month: 12 },
+    previousPeriod: { year: 2026, month: 11 },
+    currentTotal: 1_500_000,
+    previousTotal: 1_200_000,
+    deltaAmount: 300_000,
+    deltaPercent: 25,
+    items: [
+      {
+        categoryId: 'c1',
+        categoryName: 'Makan & Minum',
+        iconName: 'restaurant',
+        colorHex: '#EA580C',
+        currentAmount: 1_500_000,
+        previousAmount: 1_200_000,
+        deltaAmount: 300_000,
+        deltaPercent: 25,
+        currentCount: 4,
+      },
+    ],
   }),
 }))
 
@@ -188,8 +229,8 @@ describe('MonthSelectorBar', () => {
   })
 })
 
-describe('AppShell Compact Pill Dock', () => {
-  it('renders grouped navigation and toggles collapse state cleanly', () => {
+describe('AppShell Apple Top Dock', () => {
+  it('renders top dock navigation on desktop while keeping 5-tab mobile dock', () => {
     localStorage.clear()
 
     render(
@@ -204,28 +245,48 @@ describe('AppShell Compact Pill Dock', () => {
       </DompetkuProvider>,
     )
 
-    expect(screen.getByText('Utama')).toBeInTheDocument()
-    expect(screen.getByText('Sistem')).toBeInTheDocument()
-
-    // Desktop sidebar highlights only Kategori (not Pengaturan); mobile dock highlights parent Pengaturan
-    const sidebar = screen.getByRole('complementary', { name: 'Navigasi utama' })
-    expect(within(sidebar).getByRole('link', { name: 'Kategori' })).toHaveClass('active')
-    expect(within(sidebar).getByRole('link', { name: 'Pengaturan' })).not.toHaveClass('active')
+    const topDock = screen.getByRole('navigation', { name: 'Navigasi utama' })
+    expect(within(topDock).getAllByRole('link')).toHaveLength(7)
+    expect(within(topDock).getByRole('link', { name: 'Dashboard' })).toHaveAttribute(
+      'href',
+      '/beranda',
+    )
+    expect(within(topDock).queryByRole('link', { name: 'Beranda' })).not.toBeInTheDocument()
+    expect(within(topDock).getByRole('link', { name: 'Kategori' })).toHaveClass('active')
+    expect(within(topDock).getByRole('link', { name: 'Pengaturan' })).not.toHaveClass('active')
+    expect(within(topDock).getByRole('link', { name: 'Ekspor Excel' })).toHaveAttribute(
+      'href',
+      '/laporan',
+    )
 
     const mobileDock = screen.getByRole('navigation', { name: 'Navigasi bawah' })
+    expect(within(mobileDock).getAllByRole('link')).toHaveLength(5)
+    expect(within(mobileDock).getByRole('link', { name: 'Dashboard' })).toHaveAttribute(
+      'href',
+      '/beranda',
+    )
     expect(within(mobileDock).getByRole('link', { name: 'Anggaran' })).toHaveAttribute(
       'href',
       '/anggaran',
     )
     expect(within(mobileDock).getByRole('link', { name: 'Pengaturan' })).toHaveClass('active')
     expect(screen.queryByRole('button', { name: 'Catat transaksi' })).not.toBeInTheDocument()
+  })
 
-    const toggleBtn = screen.getByRole('button', { name: 'Ciutkan sidebar' })
-    expect(toggleBtn).toHaveAttribute('aria-expanded', 'true')
+  it('renders compact month selector inside top chrome on Beranda route', () => {
+    render(
+      <DompetkuProvider>
+        <MemoryRouter initialEntries={['/beranda']}>
+          <Routes>
+            <Route element={<AppShell />}>
+              <Route path="/beranda" element={<div>Konten Beranda</div>} />
+            </Route>
+          </Routes>
+        </MemoryRouter>
+      </DompetkuProvider>,
+    )
 
-    fireEvent.click(toggleBtn)
-    const expandBtn = screen.getByRole('button', { name: 'Perluas sidebar' })
-    expect(expandBtn).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.getByRole('button', { name: 'Bulan sebelumnya' })).toBeInTheDocument()
   })
 })
 
@@ -348,8 +409,8 @@ describe('LoginPage Liquid Glass & Email Auth', () => {
   })
 })
 
-describe('DashboardPage Pin Layout', () => {
-  it('renders balance card stack, 4 quick actions, and single compact overview card', async () => {
+describe('DashboardPage Konsep 1 Solid Layout', () => {
+  it('renders balance hero, 4 full-rupiah KPI cards, 6-month cashflow, and mint filter pills', async () => {
     render(
       <DompetkuProvider>
         <MemoryRouter>
@@ -359,24 +420,37 @@ describe('DashboardPage Pin Layout', () => {
     )
 
     await waitFor(() => {
-      expect(screen.getByText('Ringkasan Pengeluaran')).toBeInTheDocument()
+      expect(screen.getByText('Total Saldo Semua Dompet')).toBeInTheDocument()
     })
 
-    expect(screen.getByText('Total Saldo Semua Dompet')).toBeInTheDocument()
+    expect(screen.getByText('Arus Kas 6 Bulan')).toBeInTheDocument()
     expect(screen.getByText('Tagihan & Jatuh Tempo')).toBeInTheDocument()
-    expect(screen.getByText('1 Kali')).toBeInTheDocument()
-    expect(screen.getByText('2 Aktif')).toBeInTheDocument()
+    expect(screen.getByText('Aktivitas Terkini')).toBeInTheDocument()
+
+    const kpiQuad = screen.getByLabelText('Ringkasan metrik bulanan')
+    expect(within(kpiQuad).getByText('Pemasukan')).toBeInTheDocument()
+    expect(within(kpiQuad).getByText('Pengeluaran')).toBeInTheDocument()
+    expect(within(kpiQuad).getByText('Surplus Bersih')).toBeInTheDocument()
+    expect(within(kpiQuad).getByText('Rp 6.500.000')).toBeInTheDocument()
+    expect(within(kpiQuad).getByText('Rp 3.850.000')).toBeInTheDocument()
+    expect(within(kpiQuad).getByText('Rp 2.650.000')).toBeInTheDocument()
 
     const quickActions = screen.getByRole('group', { name: 'Aksi cepat pencatatan' })
-    expect(within(quickActions).getByRole('button', { name: 'Masuk' })).toBeInTheDocument()
-    expect(within(quickActions).getByRole('button', { name: 'Keluar' })).toBeInTheDocument()
-    expect(within(quickActions).getByRole('link', { name: 'Tagihan' })).toHaveAttribute(
-      'href',
-      '/dompet?tab=tagihan',
+    const incomeBtn = within(quickActions).getByRole('button', { name: '+ Pemasukan' })
+    const expenseBtn = within(quickActions).getByRole('button', { name: '- Pengeluaran' })
+    expect(incomeBtn).toHaveClass('btn-mint-in')
+    expect(expenseBtn).toHaveClass('btn-red-out')
+
+    const filterGroup = screen.getByRole('group', { name: 'Filter jenis transaksi' })
+    expect(within(filterGroup).getByRole('button', { name: 'Semua' })).toHaveClass(
+      'dash-mint-pill',
+      'active',
     )
-    expect(within(quickActions).getByRole('link', { name: 'Dompet' })).toHaveAttribute(
-      'href',
-      '/dompet',
+    expect(within(filterGroup).getByRole('button', { name: 'Pengeluaran' })).toHaveClass(
+      'dash-mint-pill',
+    )
+    expect(within(filterGroup).getByRole('button', { name: 'Pemasukan' })).toHaveClass(
+      'dash-mint-pill',
     )
 
     const eyeBtn = screen.getByRole('button', { name: 'Sembunyikan saldo' })
@@ -385,7 +459,6 @@ describe('DashboardPage Pin Layout', () => {
     const showBtn = screen.getByRole('button', { name: 'Tampilkan saldo' })
     expect(showBtn).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getAllByText('Rp ••••••').length).toBeGreaterThan(0)
-    expect(screen.getAllByText('Masuk Rp ••••••').length).toBeGreaterThan(0)
     fireEvent.click(showBtn)
     expect(screen.getByRole('button', { name: 'Sembunyikan saldo' })).toHaveAttribute(
       'aria-pressed',
@@ -397,16 +470,14 @@ describe('DashboardPage Pin Layout', () => {
       within(walletPair).getByRole('button', { name: /Dompet BCA Utama:/i }),
     ).toBeInTheDocument()
     expect(within(walletPair).getByRole('button', { name: /Dompet GoPay:/i })).toBeInTheDocument()
-
-    expect(screen.getByRole('button', { name: 'Bulan sebelumnya' })).toBeInTheDocument()
     expect(screen.queryByRole('combobox', { name: 'Filter dompet' })).not.toBeInTheDocument()
   })
 })
 
-describe('CashflowTrendChart Persistent Info', () => {
-  it('always displays the selected period summary without hover and switches on hover/click', () => {
+describe('CompactCashflowBars Persistent Info', () => {
+  it('always displays the selected period summary and switches on click', () => {
     render(
-      <CashflowTrendChart
+      <CompactCashflowBars
         points={[
           { year: 2026, month: 11, totalIncome: 1_000_000, totalExpense: 400_000, netCashflow: 600_000 },
           { year: 2026, month: 12, totalIncome: 5_000_000, totalExpense: 1_500_000, netCashflow: 3_500_000 },
@@ -415,19 +486,14 @@ describe('CashflowTrendChart Persistent Info', () => {
     )
 
     expect(screen.getByText('Des 2026')).toBeInTheDocument()
-    expect(screen.getByText('+Rp 5.000.000')).toBeInTheDocument()
-    expect(screen.getByText('-Rp 1.500.000')).toBeInTheDocument()
+    expect(screen.getByText('+Rp 5 jt')).toBeInTheDocument()
+    expect(screen.getByText('-Rp 1,5 jt')).toBeInTheDocument()
 
     const novBar = screen.getByRole('button', { name: /Nov 2026/i })
-    fireEvent.mouseEnter(novBar)
-    expect(screen.getByText('Nov 2026')).toBeInTheDocument()
-    expect(screen.getByText('+Rp 1.000.000')).toBeInTheDocument()
-
-    fireEvent.mouseLeave(novBar)
-    expect(screen.getByText('Des 2026')).toBeInTheDocument()
-
     fireEvent.click(novBar)
     expect(screen.getByText('Nov 2026')).toBeInTheDocument()
+    expect(screen.getByText('+Rp 1 jt')).toBeInTheDocument()
+    expect(screen.getByText('-Rp 400 rb')).toBeInTheDocument()
   })
 })
 
@@ -459,7 +525,7 @@ describe('SettingsPage SignOut Modal', () => {
     })
   })
 
-  it('opens confirmation dialog and resets all user data when confirmed', async () => {
+  it('renders Konsep 1 rail settings without H-1 or Atur detail, matches danger buttons, and resets user data', async () => {
     mockResetAllUserData.mockResolvedValueOnce(undefined)
 
     render(
@@ -470,7 +536,17 @@ describe('SettingsPage SignOut Modal', () => {
       </DompetkuProvider>,
     )
 
-    fireEvent.click(screen.getByRole('button', { name: /Hapus semua data/i }))
+    expect(screen.getByText('Pengingat jatuh tempo')).toBeInTheDocument()
+    expect(screen.queryByText(/H-1/i)).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Atur detail/i })).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('tab', { name: /Perangkat & Bahaya/i }))
+    const deleteDataBtn = screen.getByRole('button', { name: 'Hapus Data' })
+    const deleteAccountBtn = screen.getByRole('button', { name: 'Hapus Akun' })
+    expect(deleteDataBtn).toHaveClass('btn', 'btn-danger', 'btn-sm')
+    expect(deleteAccountBtn).toHaveClass('btn', 'btn-danger', 'btn-sm')
+
+    fireEvent.click(deleteDataBtn)
     const dialog = screen.getByRole('dialog', { name: 'Hapus Semua Data?' })
     fireEvent.click(within(dialog).getByRole('button', { name: 'Hapus Semua Data' }))
 
@@ -559,6 +635,8 @@ describe('BudgetsPage & Beranda Status Anggaran', () => {
         categoryId: 'c1',
         monthlyLimit: 1_500_000,
         alertThresholdPct: 80,
+        periodKey: null,
+        rolloverEnabled: false,
       })
     })
   })
@@ -603,5 +681,101 @@ describe('BudgetsPage & Beranda Status Anggaran', () => {
     })
     expect(screen.getByText('1 mendekati batas')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Lihat semua' })).toHaveAttribute('href', '/anggaran')
+  })
+})
+
+describe('ExpenseCategoryComparisonChart', () => {
+  it('renders current vs previous month category bars, delta badges, and triggers drill-down only for current-month items', () => {
+    const onSelect = vi.fn()
+    render(
+      <ExpenseCategoryComparisonChart
+        comparison={{
+          period: { year: 2026, month: 12 },
+          previousPeriod: { year: 2026, month: 11 },
+          currentTotal: 400_000,
+          previousTotal: 650_000,
+          deltaAmount: -250_000,
+          deltaPercent: -38.46,
+          items: [
+            {
+              categoryId: 'c1',
+              categoryName: 'Makan & Minum',
+              iconName: 'restaurant',
+              colorHex: '#EA580C',
+              currentAmount: 300_000,
+              previousAmount: 500_000,
+              deltaAmount: -200_000,
+              deltaPercent: -40,
+              currentCount: 2,
+            },
+            {
+              categoryId: 'c2',
+              categoryName: 'Transportasi',
+              iconName: 'directions_car',
+              colorHex: '#0284C7',
+              currentAmount: 100_000,
+              previousAmount: 0,
+              deltaAmount: 100_000,
+              deltaPercent: null,
+              currentCount: 1,
+            },
+            {
+              categoryId: 'c3',
+              categoryName: 'Hiburan',
+              iconName: 'movie',
+              colorHex: '#7C3AED',
+              currentAmount: 0,
+              previousAmount: 150_000,
+              deltaAmount: -150_000,
+              deltaPercent: -100,
+              currentCount: 0,
+            },
+          ],
+        }}
+        onSelectCategory={onSelect}
+      />,
+    )
+
+    expect(screen.getByText('Des 2026')).toBeInTheDocument()
+    expect(screen.getByText('Nov 2026')).toBeInTheDocument()
+    expect(screen.getByText('-40%')).toBeInTheDocument()
+    expect(screen.getByText('Baru')).toBeInTheDocument()
+    expect(screen.getByText('-100%')).toBeInTheDocument()
+
+    const makanBtn = screen.getByRole('button', { name: /Makan & Minum/i })
+    fireEvent.click(makanBtn)
+    expect(onSelect).toHaveBeenCalledTimes(1)
+    expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ categoryId: 'c1' }))
+
+    const hiburanBtn = screen.getByRole('button', { name: /Hiburan/i })
+    expect(hiburanBtn).toBeDisabled()
+  })
+})
+
+describe('AnalyticsPage Konsep 1 Layout', () => {
+  it('renders 4 KPI cards, category comparison, and category proportion without 6-month trend chart', async () => {
+    render(
+      <DompetkuProvider>
+        <MemoryRouter initialEntries={['/analitik']}>
+          <AnalyticsPage />
+        </MemoryRouter>
+      </DompetkuProvider>,
+    )
+
+    await waitFor(() => {
+      expect(screen.getByText('Perbandingan Pengeluaran per Kategori')).toBeInTheDocument()
+    })
+
+    const kpiRow = screen.getByLabelText('Ringkasan analitik bulanan')
+    expect(within(kpiRow).getByText('Pemasukan')).toBeInTheDocument()
+    expect(within(kpiRow).getByText('Pengeluaran')).toBeInTheDocument()
+    expect(within(kpiRow).getByText('Surplus Bersih')).toBeInTheDocument()
+    expect(within(kpiRow).getByText('Rasio Tabungan')).toBeInTheDocument()
+    expect(within(kpiRow).getByText('Rp 6.500.000')).toBeInTheDocument()
+    expect(within(kpiRow).getByText('Rp 3.850.000')).toBeInTheDocument()
+
+    expect(screen.getByText('Proporsi Pengeluaran')).toBeInTheDocument()
+    expect(screen.queryByText(/Tren Arus Kas 6 Bulan/i)).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /Ekspor Excel/i })).toHaveAttribute('href', '/laporan')
   })
 })

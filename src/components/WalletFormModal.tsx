@@ -1,5 +1,6 @@
 import { X } from 'lucide-react'
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useDialogFocusTrap } from '../hooks/useDialogFocusTrap'
 import { useOnlineStatus } from '../hooks/useOnlineStatus'
 import {
   formatCurrency,
@@ -38,6 +39,14 @@ export function WalletFormModal({ open, existing, onClose, onSaved }: WalletForm
   const [colorHex, setColorHex] = useState<string>(COLOR_HEX_PALETTE[0])
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const panelRef = useRef<HTMLDivElement | null>(null)
+
+  useDialogFocusTrap({
+    open,
+    containerRef: panelRef,
+    onClose,
+    disabled: submitting,
+  })
 
   useEffect(() => {
     if (!open) return
@@ -51,15 +60,6 @@ export function WalletFormModal({ open, existing, onClose, onSaved }: WalletForm
     setColorHex(sanitizeHexColor(existing?.colorHex, COLOR_HEX_PALETTE[0]))
     setError(null)
   }, [open, existing])
-
-  useEffect(() => {
-    if (!open) return
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !submitting) onClose()
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [open, submitting, onClose])
 
   if (!open) return null
 
@@ -122,7 +122,12 @@ export function WalletFormModal({ open, existing, onClose, onSaved }: WalletForm
         if (!submitting) onClose()
       }}
     >
-      <div className="modal-panel" onClick={(e) => e.stopPropagation()}>
+      <div
+        ref={panelRef}
+        tabIndex={-1}
+        className="modal-panel"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="modal-header">
           <h2 id="wallet-modal-title" className="modal-title">
             {isEditing ? 'Ubah Dompet' : 'Tambah Dompet'}

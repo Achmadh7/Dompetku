@@ -48,9 +48,10 @@ export function formatCurrency(
   amount: number,
   options: { withPrefix?: boolean; showPlusSign?: boolean } = {},
 ): string {
+  const safeAmount = Number.isFinite(amount) ? amount : 0
   const { withPrefix = true, showPlusSign = false } = options
-  const isNegative = amount < 0
-  const absVal = Math.abs(amount)
+  const isNegative = safeAmount < 0
+  const absVal = Math.abs(safeAmount)
   const isWhole = Math.abs(absVal - Math.trunc(absVal)) < 0.005
   const formatted = isWhole ? INT_FORMAT.format(Math.round(absVal)) : DEC_FORMAT.format(absVal)
   const prefix = withPrefix ? 'Rp ' : ''
@@ -61,8 +62,12 @@ export function formatCurrency(
 }
 
 export function formatCompactCurrency(amount: number): string {
-  const absVal = Math.abs(amount)
-  const sign = amount < 0 ? '-' : ''
+  const safeAmount = Number.isFinite(amount) ? amount : 0
+  const absVal = Math.abs(safeAmount)
+  const sign = safeAmount < 0 ? '-' : ''
+  if (absVal >= 1_000_000_000_000) {
+    return `${sign}Rp ${DEC_FORMAT.format(absVal / 1_000_000_000_000)} T`
+  }
   if (absVal >= 1_000_000_000) {
     return `${sign}Rp ${DEC_FORMAT.format(absVal / 1_000_000_000)} M`
   }
@@ -92,14 +97,14 @@ export function formatRupiahInput(
     const intRaw = commaIdx >= 0 ? withoutSign.slice(0, commaIdx) : withoutSign
     const fracRaw = commaIdx >= 0 ? withoutSign.slice(commaIdx + 1) : ''
 
-    const intDigits = intRaw.replace(/[^0-9]/g, '')
+    const intDigits = intRaw.replace(/[^0-9]/g, '').slice(0, 13)
     const fracDigits = fracRaw.replace(/[^0-9]/g, '').slice(0, 2)
 
     if (!intDigits && !fracDigits) {
       return hasLeadingMinus ? '-' : ''
     }
 
-    const intVal = intDigits ? Number.parseInt(intDigits, 10) : 0
+    const intVal = intDigits ? Math.min(1_000_000_000_000, Number.parseInt(intDigits, 10)) : 0
     if (!Number.isFinite(intVal)) return ''
     const formattedInt = formatCurrency(intVal, { withPrefix: false })
     const prefix = hasLeadingMinus ? '-' : ''
@@ -110,9 +115,9 @@ export function formatRupiahInput(
     return `${prefix}${formattedInt}`
   }
 
-  const digits = trimmed.replace(/[^0-9]/g, '')
+  const digits = trimmed.replace(/[^0-9]/g, '').slice(0, 13)
   if (!digits) return hasLeadingMinus ? '-' : ''
-  const parsed = Number.parseInt(digits, 10)
+  const parsed = Math.min(1_000_000_000_000, Number.parseInt(digits, 10))
   if (!Number.isFinite(parsed)) return ''
   const formatted = formatCurrency(parsed, { withPrefix: false })
   return hasLeadingMinus && parsed > 0 ? `-${formatted}` : hasLeadingMinus ? '-' : formatted

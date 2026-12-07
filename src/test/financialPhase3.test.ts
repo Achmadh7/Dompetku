@@ -1,10 +1,13 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { computeBudgetOverview } from '../services/budgetService'
 import { suggestCategoryForNote } from '../services/categoryRuleService'
 import { computeGoalProgress } from '../services/goalService'
 import {
   buildNativeReminderNotifications,
+  buildPwaReminderSchedule,
+  cancelAllScheduledReminders,
   computeUpcomingReminders,
+  syncDeviceReminderNotifications,
 } from '../services/reminderService'
 import type { BillItem, BudgetRule, Category, InstallmentItem } from '../types/dompetku'
 
@@ -286,5 +289,94 @@ describe('Phase 3 Due Reminders', () => {
     expect(nativeSchedules[0].id).toBe(100)
     expect(nativeSchedules[0].schedule?.on).toEqual({ hour: 20, minute: 0 })
     expect(nativeSchedules.every((item) => item.isExactNotification === false)).toBe(true)
+
+    const pwaPayload = buildPwaReminderSchedule({
+      bills,
+      installments,
+      prefs: {
+        dailyCheckinEnabled: true,
+        dailyHour: 20,
+        dueDebtAlertEnabled: true,
+      },
+      now,
+    })
+    expect(pwaPayload.targets).toHaveLength(2)
+    expect(pwaPayload.targets[0].url).toBe('/dompet?tab=cicilan')
+    expect(pwaPayload.targets[1].url).toBe('/dompet?tab=tagihan')
+  })
+
+  it('syncs and clears PWA background reminders via Service Worker and Periodic Background Sync', async () => {
+    const postMessage = vi.fn()
+    const periodicRegister = vi.fn().mockResolvedValue(undefined)
+    const periodicUnregister = vi.fn().mockResolvedValue(undefined)
+    const bgSyncRegister = vi.fn().mockResolvedValue(undefined)
+
+    const origNotification = globalThis.Notification
+    const origSw = Object.getOwnPropertyDescriptor(navigator, 'serviceWorker')
+    try {
+      Object.defineProperty(globalThis, 'Notification', {
+        value: { permission: 'granted' },
+        configurable: true,
+      })
+      Object.defineProperty(navigator, 'serviceWorker', {
+        value: {
+          ready: Promise.resolve({
+            active: { postMessage },
+            periodicSync: { register: periodicRegister, unregister: periodicUnregister },
+            sync: { register: bgSyncRegister },
+          }),
+        },
+        configurable: true,
+      })
+
+      const count = await syncDeviceReminderNotifications({
+        bills: [
+          {
+            id: 'b-pwa',
+            userId: 'u1',
+            title: 'WiFi',
+            amount: 255_000,
+            dueDay: 15,
+            walletId: 'w1',
+            categoryId: 'c1',
+            nextDueDate: new Date('2026-12-15T08:00:00.000Z'),
+            lastPaidAt: null,
+            lastPaidPeriod: null,
+            isActive: true,
+            note: null,
+            createdAt: null,
+            updatedAt: null,
+          },
+        ],
+        installments: [],
+        prefs: {
+          dailyCheckinEnabled: true,
+          dailyHour: 20,
+          dueDebtAlertEnabled: true,
+        },
+      })
+
+      expect(count).toBe(2)
+      expect(postMessage).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'SYNC_REMINDER_STATE' }),
+      )
+      expect(periodicRegister).toHaveBeenCalledWith(
+        'dompetku-reminder-check',
+        expect.objectContaining({ minInterval: 3_600_000 }),
+      )
+      expect(bgSyncRegister).toHaveBeenCalledWith('dompetku-reminder-check')
+
+      await cancelAllScheduledReminders()
+      expect(postMessage).toHaveBeenCalledWith({ type: 'CLEAR_REMINDER_STATE' })
+      expect(periodicUnregister).toHaveBeenCalledWith('dompetku-reminder-check')
+    } finally {
+      Object.defineProperty(globalThis, 'Notification', {
+        value: origNotification,
+        configurable: true,
+      })
+      if (origSw) {
+        Object.defineProperty(navigator, 'serviceWorker', origSw)
+      }
+    }
   })
 })

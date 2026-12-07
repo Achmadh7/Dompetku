@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { computeBudgetOverview, getBudgetHealthStatus } from '../services/budgetService'
+import {
+  computeBudgetOverview,
+  computeDailySpendSummary,
+  getBudgetHealthStatus,
+} from '../services/budgetService'
 import type { BudgetRule, Category, TransactionItem } from '../types/dompetku'
 
 const SAMPLE_CATEGORIES: Category[] = [
@@ -136,5 +140,40 @@ describe('budgetService calculations', () => {
     expect(getBudgetHealthStatus(799_999, 1_000_000, 80)).toBe('safe')
     expect(getBudgetHealthStatus(800_000, 1_000_000, 80)).toBe('warning')
     expect(getBudgetHealthStatus(1_000_000, 1_000_000, 80)).toBe('exceeded')
+  })
+
+  it('computes daily safe spend and elapsed average accurately in Asia/Jakarta', () => {
+    // 2026-12-06T20:00:00Z = 2026-12-07 03:00 WIB -> day 7, remainingDays = 25 (Dec 7..31)
+    const nowUtcNight = new Date('2026-12-06T20:00:00.000Z')
+    const overview = computeBudgetOverview({
+      period: { year: 2026, month: 12 },
+      budgets: [SAMPLE_BUDGETS[0]],
+      categories: SAMPLE_CATEGORIES,
+      transactions: SAMPLE_TX,
+      now: nowUtcNight,
+      timeZone: 'Asia/Jakarta',
+    })
+
+    const withBudget = computeDailySpendSummary({
+      period: { year: 2026, month: 12 },
+      totalExpense: 850_000,
+      budgetOverview: overview,
+      now: nowUtcNight,
+      timeZone: 'Asia/Jakarta',
+    })
+    expect(withBudget.hasBudget).toBe(true)
+    expect(withBudget.remainingDays).toBe(25)
+    expect(withBudget.dailySafeToSpend).toBe(Math.floor(150_000 / 25))
+
+    const withoutBudget = computeDailySpendSummary({
+      period: { year: 2026, month: 12 },
+      totalExpense: 700_000,
+      budgetOverview: null,
+      now: nowUtcNight,
+      timeZone: 'Asia/Jakarta',
+    })
+    expect(withoutBudget.hasBudget).toBe(false)
+    expect(withoutBudget.elapsedDays).toBe(7)
+    expect(withoutBudget.dailyAverageSpent).toBe(100_000)
   })
 })

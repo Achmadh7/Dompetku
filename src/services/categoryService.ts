@@ -77,7 +77,7 @@ export async function createCategory(input: CategoryInput): Promise<Category> {
     const userId = requireUserId()
     const name = input.name.trim()
     if (!name || name.length > 50) {
-      throw new DompetkuError('Nama kategori harus diisi (1–50 karakter).')
+      throw new DompetkuError('Nama kategori harus diisi (1 sampai 50 karakter).')
     }
 
     await ensureUniqueActiveName(userId, name, input.type)
@@ -141,7 +141,7 @@ export async function updateCategory(id: string, input: CategoryInput): Promise<
     const userId = requireUserId()
     const name = input.name.trim()
     if (!name || name.length > 50) {
-      throw new DompetkuError('Nama kategori harus diisi (1–50 karakter).')
+      throw new DompetkuError('Nama kategori harus diisi (1 sampai 50 karakter).')
     }
 
     const ref = doc(categoriesColRef(userId), id)
@@ -151,9 +151,10 @@ export async function updateCategory(id: string, input: CategoryInput): Promise<
       throw new DompetkuError('Kategori tidak ditemukan.')
     }
 
+    const existingType = (data.type as CategoryType) ?? input.type
     const isArchived = Boolean(data.is_archived ?? false)
     if (!isArchived) {
-      await ensureUniqueActiveName(userId, name, input.type, id)
+      await ensureUniqueActiveName(userId, name, existingType, id)
     }
 
     const safeColor = sanitizeHexColor(input.colorHex, '#475569')
@@ -161,7 +162,6 @@ export async function updateCategory(id: string, input: CategoryInput): Promise<
 
     await updateDoc(ref, {
       name,
-      type: input.type,
       icon_name: safeIcon,
       color_hex: safeColor,
       updated_at: serverTimestamp(),

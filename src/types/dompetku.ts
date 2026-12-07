@@ -99,21 +99,6 @@ export interface TransactionInput {
   goalId?: string | null
 }
 
-export interface SplitAllocationInput {
-  categoryId: string
-  amount: number
-  note?: string | null
-}
-
-export interface SplitTransactionInput {
-  walletId: string
-  type: 'expense' | 'income'
-  totalAmount: number
-  transactionDate: Date
-  note: string | null
-  allocations: SplitAllocationInput[]
-}
-
 export interface MonthlySummary {
   year: number
   month: number
@@ -156,6 +141,28 @@ export interface CategoryBreakdownItem {
   totalAmount: number
   transactionCount: number
   percentage: number
+}
+
+export interface ExpenseCategoryComparisonItem {
+  categoryId: string
+  categoryName: string
+  iconName: string
+  colorHex: string
+  currentAmount: number
+  previousAmount: number
+  deltaAmount: number
+  deltaPercent: number | null
+  currentCount: number
+}
+
+export interface ExpenseCategoryComparison {
+  period: MonthPeriod
+  previousPeriod: MonthPeriod
+  currentTotal: number
+  previousTotal: number
+  deltaAmount: number
+  deltaPercent: number | null
+  items: ExpenseCategoryComparisonItem[]
 }
 
 export interface MonthPeriod {
@@ -313,23 +320,6 @@ export interface CategoryKeywordRule {
   type: CategoryType
   categoryId: string
   priority: number
-}
-
-export interface NetWorthMetrics {
-  totalAssets: number
-  totalReceivables: number
-  totalLiabilities: number
-  netWorth: number
-  savingsRatePct: number | null
-}
-
-export interface WalletReconciliationItem {
-  walletId: string
-  walletName: string
-  initialBalance: number
-  recordedBalance: number
-  expectedBalance: number
-  discrepancy: number
 }
 
 export interface OutboxTransactionEntry {

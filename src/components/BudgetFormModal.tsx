@@ -1,5 +1,6 @@
 import { X } from 'lucide-react'
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useDialogFocusTrap } from '../hooks/useDialogFocusTrap'
 import { useOnlineStatus } from '../hooks/useOnlineStatus'
 import {
   formatCurrency,
@@ -17,6 +18,7 @@ import {
 interface BudgetFormModalProps {
   open: boolean
   existing?: BudgetStatusItem | null
+  periodKey?: string | null
   availableCategories: Category[]
   onClose: () => void
   onSaved: () => void
@@ -27,6 +29,7 @@ const THRESHOLD_OPTIONS = [75, 80, 90] as const
 export function BudgetFormModal({
   open,
   existing,
+  periodKey,
   availableCategories,
   onClose,
   onSaved,
@@ -39,6 +42,14 @@ export function BudgetFormModal({
   const [alertThresholdPct, setAlertThresholdPct] = useState<number>(80)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const panelRef = useRef<HTMLDivElement | null>(null)
+
+  useDialogFocusTrap({
+    open,
+    containerRef: panelRef,
+    onClose,
+    disabled: submitting,
+  })
 
   useEffect(() => {
     if (!open) return
@@ -51,15 +62,6 @@ export function BudgetFormModal({
     setAlertThresholdPct(existing?.alertThresholdPct ?? 80)
     setError(null)
   }, [open, existing, availableCategories])
-
-  useEffect(() => {
-    if (!open) return
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !submitting) onClose()
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [open, submitting, onClose])
 
   if (!open) return null
 
@@ -88,6 +90,8 @@ export function BudgetFormModal({
         categoryId,
         monthlyLimit,
         alertThresholdPct,
+        periodKey: periodKey ?? null,
+        rolloverEnabled: existing?.rolloverEnabled ?? false,
       })
       const categoryName =
         existing?.categoryName ??
@@ -122,7 +126,12 @@ export function BudgetFormModal({
         if (!submitting) onClose()
       }}
     >
-      <div className="modal-panel" onClick={(e) => e.stopPropagation()}>
+      <div
+        ref={panelRef}
+        tabIndex={-1}
+        className="modal-panel"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="modal-header">
           <h2 id="budget-modal-title" className="modal-title">
             {isEditing ? `Ubah Anggaran ${existing?.categoryName}` : 'Atur Anggaran Bulanan'}
