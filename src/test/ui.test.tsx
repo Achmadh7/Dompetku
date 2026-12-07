@@ -347,36 +347,64 @@ describe('LoginPage Liquid Glass & Email Auth', () => {
     expect(portal).not.toHaveClass('is-flipped')
   })
 
-  it('supports curved dome curtain toggle and validation shake parity on mobile', async () => {
-    const { container, unmount } = render(<LoginPage />)
-    const portal = container.querySelector('.liquid-card')
-    const domeCurtain = container.querySelector('.mob-dome-curtain')
-    const topPanel = container.querySelector('.mob-t-top') as HTMLElement
-    const bottomPanel = container.querySelector('.mob-t-bottom') as HTMLElement
+  it('supports Konsep 5 rising bottom sheet, auth flows, and validation shake parity on mobile', async () => {
+    const origMatchMedia = window.matchMedia
+    try {
+      window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+        matches: query.includes('639px'),
+        media: query,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      }))
 
-    expect(domeCurtain).not.toBeNull()
-    expect(topPanel).not.toBeNull()
-    expect(bottomPanel).not.toBeNull()
-    expect(portal).not.toHaveClass('is-flipped')
+      const { container, unmount } = render(<LoginPage />)
+      const page = container.querySelector('.k5-page') as HTMLElement
+      expect(page).not.toBeNull()
+      expect(page.dataset.view).toBe('welcome')
 
-    // Clicking Daftar inside top dome sweeps dome down (is-flipped)
-    fireEvent.click(within(topPanel).getByRole('button', { name: 'Daftar' }))
-    expect(portal).toHaveClass('is-flipped')
+      // Tap Masuk on Welcome sheet -> raises Login sheet
+      const welcomeSheet = screen.getByRole('region', { name: 'Selamat Datang' })
+      fireEvent.click(within(welcomeSheet).getByRole('button', { name: 'Masuk' }))
+      expect(page.dataset.view).toBe('login')
 
-    // Clicking Masuk inside bottom dome sweeps dome back up
-    fireEvent.click(within(bottomPanel).getByRole('button', { name: 'Masuk' }))
-    expect(portal).not.toHaveClass('is-flipped')
+      // Repeated invalid submit alternates shake-b / shake-a without clearing form
+      const loginSheet = screen.getByRole('region', { name: 'Masuk' })
+      fireEvent.click(within(loginSheet).getByRole('button', { name: /^Masuk$/i }))
+      const emailShell = within(loginSheet).getByLabelText('Email').closest('.k5-inp-shell')
+      expect(emailShell).toHaveClass('is-invalid')
+      expect(emailShell).toHaveClass('shake-b')
 
-    // Repeated invalid submit alternates shake-a / shake-b without clearing form
-    const loginPane = screen.getByRole('region', { name: 'Masuk' })
-    fireEvent.click(within(loginPane).getByRole('button', { name: /^Masuk$/i }))
-    const emailShell = within(loginPane).getByLabelText('Email').closest('.liquid-inp-shell')
-    expect(emailShell).toHaveClass('is-invalid')
-    expect(emailShell).toHaveClass('shake-b')
+      fireEvent.click(within(loginSheet).getByRole('button', { name: /^Masuk$/i }))
+      expect(emailShell).toHaveClass('shake-a')
 
-    fireEvent.click(within(loginPane).getByRole('button', { name: /^Masuk$/i }))
-    expect(emailShell).toHaveClass('shake-a')
-    unmount()
+      // Valid login submission works
+      fireEvent.change(within(loginSheet).getByLabelText('Email'), {
+        target: { value: 'sari@example.com' },
+      })
+      fireEvent.change(within(loginSheet).getByLabelText('Kata Sandi'), {
+        target: { value: 'rahasia123' },
+      })
+      fireEvent.click(within(loginSheet).getByRole('button', { name: /^Masuk$/i }))
+      await waitFor(() => {
+        expect(mockSignInWithEmail).toHaveBeenCalledWith('sari@example.com', 'rahasia123')
+      })
+
+      // Switch to Daftar Sekarang -> register sheet -> back button returns to welcome
+      fireEvent.click(within(loginSheet).getByRole('button', { name: 'Daftar Sekarang' }))
+      expect(page.dataset.view).toBe('register')
+
+      const registerSheet = screen.getByRole('region', { name: 'Buat Akun' })
+      fireEvent.click(within(registerSheet).getByRole('button', { name: 'Kembali' }))
+      expect(page.dataset.view).toBe('welcome')
+
+      unmount()
+    } finally {
+      window.matchMedia = origMatchMedia
+    }
   })
 
   it('opens mobile Google bottom sheet on web HP (<=639px) before falling back to OAuth page', () => {
@@ -394,7 +422,11 @@ describe('LoginPage Liquid Glass & Email Auth', () => {
       }))
 
       const { unmount } = render(<LoginPage />)
-      fireEvent.click(screen.getByRole('button', { name: /Lanjutkan dengan Google/i }))
+      const welcomeSheet = screen.getByRole('region', { name: 'Selamat Datang' })
+      fireEvent.click(within(welcomeSheet).getByRole('button', { name: 'Masuk' }))
+
+      const loginSheet = screen.getByRole('region', { name: 'Masuk' })
+      fireEvent.click(within(loginSheet).getByRole('button', { name: /Lanjutkan dengan Google/i }))
 
       expect(mockSignIn).not.toHaveBeenCalled()
       const dialog = screen.getByRole('dialog', { name: 'Masuk dengan Google' })
@@ -467,9 +499,9 @@ describe('DashboardPage Konsep 1 Solid Layout', () => {
 
     const walletPair = screen.getByRole('group', { name: 'Ringkasan dompet utama' })
     expect(
-      within(walletPair).getByRole('button', { name: /Dompet BCA Utama:/i }),
+      within(walletPair).getByRole('button', { name: /BCA Utama/i }),
     ).toBeInTheDocument()
-    expect(within(walletPair).getByRole('button', { name: /Dompet GoPay:/i })).toBeInTheDocument()
+    expect(within(walletPair).getByRole('button', { name: /GoPay/i })).toBeInTheDocument()
     expect(screen.queryByRole('combobox', { name: 'Filter dompet' })).not.toBeInTheDocument()
   })
 })

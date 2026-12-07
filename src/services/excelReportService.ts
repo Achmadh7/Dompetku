@@ -1,4 +1,4 @@
-import { Capacitor } from '@capacitor/core'
+import { Capacitor, registerPlugin } from '@capacitor/core'
 import writeXlsxFile, { type Row, type Sheet, type SheetOptions } from 'write-excel-file/universal-single-thread'
 import {
   formatCurrency,
@@ -7,6 +7,7 @@ import {
   formatTime,
   getPreviousMonthPeriod,
 } from '../lib/formatters'
+import { detectIosPwaStatus } from '../lib/iosPwa'
 
 type ReportSheet = Sheet<ArrayBuffer | Blob>
 type SheetColumns = NonNullable<SheetOptions<ArrayBuffer | Blob>['columns']>
@@ -20,6 +21,7 @@ import {
   zonedMidnightToUtcDate,
 } from '../lib/timezone'
 import {
+  DompetkuError,
   TRANSACTION_TYPE_LABELS,
   WALLET_TYPE_LABELS,
   type BillItem,
@@ -31,6 +33,24 @@ import {
   type TransactionType,
   type Wallet,
 } from '../types/dompetku'
+
+interface FileExportPluginApi {
+  saveBase64File(options: {
+    fileName: string
+    mimeType: string
+    base64Data: string
+  }): Promise<{ uri: string; fileName: string; savedPath: string }>
+  openOrShareFile(options: {
+    uri: string
+    mimeType: string
+    title?: string
+  }): Promise<void>
+}
+
+const FileExport = registerPlugin<FileExportPluginApi>('FileExport')
+export const XLSX_MIME_TYPE =
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+const OBJECT_URL_REVOKE_DELAY_MS = 60_000
 
 export type ReportPreset = 'this_month' | 'last_month' | 'last_3_months' | 'this_year' | 'custom'
 export type ReportTxTypeFilter = 'all' | TransactionType
@@ -838,10 +858,14 @@ export async function generateExcelReportBlob(input: ExcelReportInput): Promise<
   stats: ReportSummaryStats
 }> {
   const { sheets, stats } = buildExcelReportSheets(input)
-  const blob = await writeXlsxFile(sheets, {
+  const rawBlob = await writeXlsxFile(sheets, {
     fontFamily: 'Calibri',
     fontSize: 11,
   }).toBlob()
+  const blob =
+    rawBlob.type === XLSX_MIME_TYPE
+      ? rawBlob
+      : new Blob([rawBlob], { type: XLSX_MIME_TYPE })
   return {
     blob,
     fileName: buildExcelFileName(input.startDateKey, input.endDateKey),
@@ -849,17 +873,83 @@ export async function generateExcelReportBlob(input: ExcelReportInput): Promise<
   }
 }
 
+async function blobToBase64(blob: Blob): Promise<string> {
+  const buffer = await blob.arrayBuffer()
+  const bytes = new Uint8Array(buffer)
+  const chunkSize = 0x8000
+  let binary = ''
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    const chunk = bytes.subarray(i, i + chunkSize)
+    binary += String.fromCharCode(...chunk)
+  }
+  return btoa(binary)
+}
+
+export async function openExportedExcelFile(
+  contentUri: string,
+  title = 'Laporan Keuangan Dompetku',
+): Promise<void> {
+  if (!Capacitor.isNativePlatform() || !contentUri) return
+  await FileExport.openOrShareFile({
+    uri: contentUri,
+    mimeType: XLSX_MIME_TYPE,
+    title,
+  })
+}
+
 export async function saveExcelReport(input: ExcelReportInput): Promise<{
   fileName: string
   stats: ReportSummaryStats
-  method: 'share' | 'download'
+  method: 'native' | 'share' | 'download'
+  savedPath?: string
+  contentUri?: string
 }> {
   const { blob, fileName, stats } = await generateExcelReportBlob(input)
 
-  if (Capacitor.isNativePlatform() && typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
-    const file = new File([blob], fileName, {
-      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-    })
+  if (Capacitor.isNativePlatform()) {
+    try {
+      const base64Data = await blobToBase64(blob)
+      const saved = await FileExport.saveBase64File({
+        fileName,
+        mimeType: XLSX_MIME_TYPE,
+        base64Data,
+      })
+      return {
+        fileName: saved.fileName || fileName,
+        stats,
+        method: 'native',
+        savedPath: saved.savedPath,
+        contentUri: saved.uri,
+      }
+    } catch (nativeErr) {
+      if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+        const file = new File([blob], fileName, { type: XLSX_MIME_TYPE })
+        const canShareFiles =
+          typeof navigator.canShare === 'function' ? navigator.canShare({ files: [file] }) : false
+        if (canShareFiles) {
+          await navigator.share({
+            files: [file],
+            title: 'Laporan Keuangan Dompetku',
+          })
+          return { fileName, stats, method: 'share' }
+        }
+      }
+      throw new DompetkuError(
+        nativeErr instanceof Error && nativeErr.message
+          ? `Gagal menyimpan berkas Excel ke penyimpanan HP: ${nativeErr.message}`
+          : 'Gagal menyimpan berkas Excel ke penyimpanan HP.',
+      )
+    }
+  }
+
+  // iOS Safari / standalone PWA does not reliably save blob <a download> to Files.
+  const iosStatus = detectIosPwaStatus()
+  if (
+    iosStatus.isIosSafari &&
+    typeof navigator !== 'undefined' &&
+    typeof navigator.share === 'function'
+  ) {
+    const file = new File([blob], fileName, { type: XLSX_MIME_TYPE })
     const canShareFiles =
       typeof navigator.canShare === 'function' ? navigator.canShare({ files: [file] }) : false
     if (canShareFiles) {
@@ -875,11 +965,12 @@ export async function saveExcelReport(input: ExcelReportInput): Promise<{
   const anchor = document.createElement('a')
   anchor.href = url
   anchor.download = fileName
+  anchor.rel = 'noopener'
   anchor.style.display = 'none'
   document.body.appendChild(anchor)
   anchor.click()
   document.body.removeChild(anchor)
-  window.setTimeout(() => URL.revokeObjectURL(url), 1500)
+  window.setTimeout(() => URL.revokeObjectURL(url), OBJECT_URL_REVOKE_DELAY_MS)
 
   return { fileName, stats, method: 'download' }
 }

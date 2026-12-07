@@ -99,6 +99,16 @@ describe('Security Hardening Verification (Phase 1)', () => {
     expect(cspHeader.value).not.toContain('*.firebaseapp.com')
     expect(cspHeader.value).toContain('dompetku-12ce8.firebaseapp.com')
 
+    const cacheHeader = wildcardHeaders.headers.find(
+      (h: { key: string; value: string }) => h.key === 'Cache-Control',
+    )
+    expect(cacheHeader.value).not.toContain('no-store')
+    expect(cacheHeader.value).toContain('no-cache')
+
+    const robotsTxt = fs.readFileSync(path.join(ROOT, 'public/robots.txt'), 'utf8')
+    expect(robotsTxt).toContain('User-agent: *')
+    expect(robotsTxt).toContain('Allow: /')
+
     const indexes = JSON.parse(fs.readFileSync(path.join(ROOT, 'firestore.indexes.json'), 'utf8'))
     expect(Array.isArray(indexes.indexes)).toBe(true)
     expect(indexes.indexes).toHaveLength(0)
@@ -121,6 +131,14 @@ describe('Security Hardening Verification (Phase 1)', () => {
     expect(mainActivity).toContain('FLAG_SECURE')
     expect(mainActivity).toContain('setFilterTouchesWhenObscured(true)')
     expect(mainActivity).toContain('setWebContentsDebuggingEnabled(BuildConfig.DEBUG)')
+    expect(mainActivity).toContain('registerPlugin(FileExportPlugin.class)')
+
+    const fileExportPlugin = fs.readFileSync(
+      path.join(ROOT, 'android/app/src/main/java/id/dompetku/dompetku/FileExportPlugin.java'),
+      'utf8',
+    )
+    expect(fileExportPlugin).toContain('MediaStore.Downloads.EXTERNAL_CONTENT_URI')
+    expect(fileExportPlugin).toContain('sanitizeFileName(')
 
     const buildGradle = fs.readFileSync(path.join(ROOT, 'android/app/build.gradle'), 'utf8')
     expect(buildGradle).not.toContain(': signingConfigs.debug')

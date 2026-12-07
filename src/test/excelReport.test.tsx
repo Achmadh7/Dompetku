@@ -1,14 +1,41 @@
+import { Capacitor } from '@capacitor/core'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+const mockSaveBase64File = vi.hoisted(() => vi.fn())
+const mockOpenOrShareFile = vi.hoisted(() => vi.fn())
+
+vi.mock('@capacitor/core', async () => {
+  const actual = await vi.importActual<typeof import('@capacitor/core')>('@capacitor/core')
+  return {
+    ...actual,
+    Capacitor: {
+      ...actual.Capacitor,
+      isNativePlatform: vi.fn(() => false),
+    },
+    registerPlugin: vi.fn((name: string) => {
+      if (name === 'FileExport') {
+        return {
+          saveBase64File: mockSaveBase64File,
+          openOrShareFile: mockOpenOrShareFile,
+        }
+      }
+      return actual.registerPlugin(name)
+    }),
+  }
+})
+
 import { AppShell } from '../components/AppShell'
 import { DompetkuProvider } from '../hooks/useDompetkuData'
 import { ReportsPage } from '../pages/ReportsPage'
 import {
+  XLSX_MIME_TYPE,
   buildExcelReportSheets,
   generateExcelReportBlob,
   resolveReportRange,
   sanitizeExcelText,
+  saveExcelReport,
 } from '../services/excelReportService'
 import type {
   BillItem,
@@ -336,9 +363,69 @@ describe('excelReportService', () => {
     })
 
     expect(result.fileName).toBe('Dompetku_Laporan_2026-12-01_2026-12-31.xlsx')
+    expect(result.blob.type).toBe(XLSX_MIME_TYPE)
     expect(result.blob.size).toBeGreaterThan(1000)
     const headerBytes = new Uint8Array(await result.blob.slice(0, 2).arrayBuffer())
     expect(String.fromCharCode(headerBytes[0], headerBytes[1])).toBe('PK')
+  })
+
+  it('saves directly to Android device storage via native FileExport plugin on Capacitor', async () => {
+    vi.mocked(Capacitor.isNativePlatform).mockReturnValueOnce(true)
+    mockSaveBase64File.mockResolvedValueOnce({
+      uri: 'content://media/external/downloads/42',
+      fileName: 'Dompetku_Laporan_2026-12-01_2026-12-31.xlsx',
+      savedPath: 'Download/Dompetku/Dompetku_Laporan_2026-12-01_2026-12-31.xlsx',
+    })
+
+    const saved = await saveExcelReport({
+      periodLabel: 'Bulan Ini',
+      startDateKey: '2026-12-01',
+      endDateKey: '2026-12-31',
+      effectiveDays: 7,
+      timeZone: 'Asia/Jakarta',
+      walletFilterLabel: 'Semua Dompet',
+      walletId: 'all',
+      typeFilter: 'all',
+      transactions: sampleTransactions,
+      wallets: sampleWallets,
+      includeWalletsAndGoals: false,
+      includeBudgetsAndBills: false,
+    })
+
+    expect(mockSaveBase64File).toHaveBeenCalledTimes(1)
+    const payload = mockSaveBase64File.mock.calls[0][0] as {
+      fileName: string
+      mimeType: string
+      base64Data: string
+    }
+    expect(payload.fileName).toBe('Dompetku_Laporan_2026-12-01_2026-12-31.xlsx')
+    expect(payload.mimeType).toBe(XLSX_MIME_TYPE)
+    expect(payload.base64Data.startsWith('UEs')).toBe(true) // ZIP PK header
+    expect(saved.method).toBe('native')
+    expect(saved.savedPath).toBe('Download/Dompetku/Dompetku_Laporan_2026-12-01_2026-12-31.xlsx')
+    expect(saved.contentUri).toBe('content://media/external/downloads/42')
+  })
+
+  it('throws clear error instead of faking <a download> when native storage save fails', async () => {
+    vi.mocked(Capacitor.isNativePlatform).mockReturnValueOnce(true)
+    mockSaveBase64File.mockRejectedValueOnce(new Error('Storage penuh'))
+
+    await expect(
+      saveExcelReport({
+        periodLabel: 'Bulan Ini',
+        startDateKey: '2026-12-01',
+        endDateKey: '2026-12-31',
+        effectiveDays: 7,
+        timeZone: 'Asia/Jakarta',
+        walletFilterLabel: 'Semua Dompet',
+        walletId: 'all',
+        typeFilter: 'all',
+        transactions: sampleTransactions,
+        wallets: sampleWallets,
+        includeWalletsAndGoals: false,
+        includeBudgetsAndBills: false,
+      }),
+    ).rejects.toThrow(/Gagal menyimpan berkas Excel ke penyimpanan HP/i)
   })
 })
 

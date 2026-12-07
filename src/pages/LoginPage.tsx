@@ -1,5 +1,5 @@
 import { Capacitor } from '@capacitor/core'
-import { Eye, EyeOff, Lock, Mail, User, Wallet, X } from 'lucide-react'
+import { ChevronLeft, Eye, EyeOff, Lock, Mail, User, Wallet, X } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { IosInstallBanner } from '../components/IosInstallBanner'
 import { OfflineBanner } from '../components/StateViews'
@@ -93,6 +93,38 @@ function GoogleGlyph() {
   )
 }
 
+function GoogleColorGlyph() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+      <path
+        fill="#4285F4"
+        d="M23.745 12.27c0-.79-.07-1.54-.19-2.27h-11.3v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"
+      />
+      <path
+        fill="#34A853"
+        d="M12.255 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96h-3.98v3.09C3.515 21.3 7.615 24 12.255 24z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M5.525 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62h-3.98a11.86 11.86 0 0 0 0 10.76l3.98-3.09z"
+      />
+      <path
+        fill="#EA4335"
+        d="M12.255 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C18.205 1.19 15.495 0 12.255 0c-4.64 0-8.74 2.7-10.71 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"
+      />
+    </svg>
+  )
+}
+
+function getIsMobileAppViewport(): boolean {
+  if (Capacitor.isNativePlatform()) return true
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false
+  return window.matchMedia('(max-width: 639px)').matches
+}
+
+type MobileAuthView = 'welcome' | 'login' | 'register'
+type IntroPhase = 'blank' | 'logo' | 'wordmark' | 'glide' | 'ready'
+
 export function LoginPage() {
   const {
     signIn,
@@ -105,6 +137,10 @@ export function LoginPage() {
     clearAuthError,
   } = useAuth()
   const isOnline = useOnlineStatus()
+
+  const [isMobileApp, setIsMobileApp] = useState<boolean>(getIsMobileAppViewport)
+  const [mobileView, setMobileView] = useState<MobileAuthView>('welcome')
+  const [introPhase, setIntroPhase] = useState<IntroPhase>('blank')
 
   const [isRegister, setIsRegister] = useState(false)
   const [loginEmail, setLoginEmail] = useState('')
@@ -134,6 +170,63 @@ export function LoginPage() {
       document.body.classList.remove('login-screen-lock')
     }
   }, [])
+
+  useEffect(() => {
+    if (Capacitor.isNativePlatform()) {
+      setIsMobileApp(true)
+      return
+    }
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return
+    const mq = window.matchMedia('(max-width: 639px)')
+    const onChange = () => setIsMobileApp(mq.matches)
+    onChange()
+    if (typeof mq.addEventListener === 'function') {
+      mq.addEventListener('change', onChange)
+      return () => mq.removeEventListener('change', onChange)
+    }
+    mq.addListener(onChange)
+    return () => mq.removeListener(onChange)
+  }, [])
+
+  useEffect(() => {
+    if (!isMobileApp) return
+    const prefersReduced =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+
+    if (prefersReduced) {
+      setIntroPhase('ready')
+      return
+    }
+
+    setIntroPhase('blank')
+    const t1 = window.setTimeout(() => setIntroPhase('logo'), 60)
+    const t2 = window.setTimeout(() => setIntroPhase('wordmark'), 320)
+    const t3 = window.setTimeout(() => setIntroPhase('glide'), 700)
+    const t4 = window.setTimeout(() => setIntroPhase('ready'), 980)
+
+    return () => {
+      window.clearTimeout(t1)
+      window.clearTimeout(t2)
+      window.clearTimeout(t3)
+      window.clearTimeout(t4)
+    }
+  }, [isMobileApp])
+
+  useEffect(() => {
+    if (!isMobileApp || mobileView === 'welcome' || googleSheetOpen) return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setMobileView('welcome')
+        setLocalError(null)
+        setResetNotice(null)
+        setInvalidField(null)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [isMobileApp, mobileView, googleSheetOpen])
 
   useEffect(() => {
     if (!googleSheetOpen) return
@@ -205,6 +298,19 @@ export function LoginPage() {
 
   const switchMode = (nextRegister: boolean) => {
     setIsRegister(nextRegister)
+    setLocalError(null)
+    setResetNotice(null)
+    setInvalidField(null)
+    clearAuthError()
+  }
+
+  const openMobileView = (nextView: MobileAuthView) => {
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur()
+    }
+    setMobileView(nextView)
+    if (nextView === 'login') setIsRegister(false)
+    if (nextView === 'register') setIsRegister(true)
     setLocalError(null)
     setResetNotice(null)
     setInvalidField(null)
@@ -295,6 +401,491 @@ export function LoginPage() {
       return
     }
     void signIn()
+  }
+
+  const googleSheetModal = googleSheetOpen ? (
+    <div
+      className="modal-backdrop google-sheet-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="google-sheet-title"
+      onClick={() => setGoogleSheetOpen(false)}
+    >
+      <div className="modal-panel google-sheet-panel" onClick={(e) => e.stopPropagation()}>
+        <div className="google-sheet-handle" aria-hidden="true" />
+        <div className="google-sheet-head">
+          <div className="google-sheet-title-wrap">
+            <span className="google-sheet-ico" aria-hidden="true">
+              <GoogleGlyph />
+            </span>
+            <div>
+              <h2 id="google-sheet-title" className="google-sheet-title">
+                Masuk dengan Google
+              </h2>
+              <p className="google-sheet-sub">
+                Pilih akun Google Anda langsung tanpa berpindah halaman.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            className="icon-btn google-sheet-close"
+            aria-label="Tutup"
+            onClick={() => setGoogleSheetOpen(false)}
+          >
+            <X size={18} />
+          </button>
+        </div>
+
+        <div className="google-gis-wrap">
+          <div ref={gisSlotRef} className="google-gis-slot" />
+          {gisStatus === 'loading' && (
+            <div className="google-gis-status">Menyiapkan pemilih akun Google...</div>
+          )}
+          {gisStatus === 'fallback' && (
+            <div className="google-gis-status">
+              Pemilih akun cepat tidak tersedia di browser ini. Gunakan tombol di bawah untuk
+              melanjutkan masuk dengan Google.
+            </div>
+          )}
+        </div>
+
+        {gisStatus === 'fallback' ? (
+          <button
+            type="button"
+            className="liquid-btn-google google-sheet-fallback-btn"
+            disabled={isSigningIn || !isOnline}
+            onClick={() => {
+              setGoogleSheetOpen(false)
+              void signIn()
+            }}
+          >
+            <GoogleGlyph />
+            <span>Lanjutkan lewat Akun Google</span>
+          </button>
+        ) : (
+          <div className="google-sheet-alt-row">
+            <span>Akun belum terdaftar di browser ini?</span>
+            <button
+              type="button"
+              className="liquid-foot-link google-sheet-alt-btn"
+              disabled={isSigningIn || !isOnline}
+              onClick={() => {
+                setGoogleSheetOpen(false)
+                void signIn()
+              }}
+            >
+              Masuk lewat Akun Google
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  ) : null
+
+  if (isMobileApp) {
+    const isSheetOpen = mobileView !== 'welcome'
+    const showingRegister = isRegister
+
+    return (
+      <div
+        className={`k5-page${isSigningIn ? ' is-signing-in' : ''}`}
+        data-phase={introPhase}
+        data-view={mobileView}
+      >
+        <div className="k5-banners">
+          {!isOnline && <OfflineBanner />}
+          <IosInstallBanner />
+        </div>
+
+        <main className="k5-hero-stage" aria-label="Autentikasi Dompetku">
+          <div className="k5-hero-glow" aria-hidden="true" />
+
+          {/* Shared Brand Lockup (Splash Center -> Glides to Hero Position) */}
+          <div className="k5-brand-lockup" aria-hidden={isSheetOpen}>
+            <div className="k5-brand-badge" aria-hidden="true">
+              <svg
+                width="30"
+                height="30"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="#FFFFFF"
+                strokeWidth="2.1"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path
+                  className="k5-wallet-stroke"
+                  d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"
+                />
+                <path
+                  className="k5-wallet-stroke"
+                  d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"
+                />
+              </svg>
+            </div>
+            <h1 className="k5-wordmark">
+              <strong>Dompet</strong>
+              <span>ku</span>
+            </h1>
+            <p className="k5-hero-sub">
+              Pantau semua dompet, anggaran bulanan, dan tagihan rutin dari satu layar.
+            </p>
+          </div>
+
+          {/* 5A: Welcome Bottom Sheet */}
+          <section
+            className="k5-welcome-sheet"
+            aria-label="Selamat Datang"
+            aria-hidden={isSheetOpen}
+            inert={isSheetOpen}
+          >
+            <div className="k5-handle" aria-hidden="true" />
+            <h2 className="k5-welcome-title">Mulai kelola keuanganmu</h2>
+            <p className="k5-welcome-sub">
+              Masuk atau buat akun baru untuk sinkronisasi cloud.
+            </p>
+
+            <div className="k5-welcome-actions">
+              <button
+                type="button"
+                className="k5-cta k5-cta-primary k5-stagger k5-stagger-1"
+                tabIndex={isSheetOpen ? -1 : 0}
+                onClick={() => openMobileView('login')}
+              >
+                Masuk
+              </button>
+              <button
+                type="button"
+                className="k5-cta k5-cta-outline k5-stagger k5-stagger-2"
+                tabIndex={isSheetOpen ? -1 : 0}
+                onClick={() => openMobileView('register')}
+              >
+                Daftar
+              </button>
+            </div>
+
+            <div className="k5-welcome-note k5-stagger k5-stagger-3">
+              Cepat · Ringan · Bisa Offline
+            </div>
+          </section>
+
+          {/* 5B: Rising Form Bottom Sheet (Login / Register) */}
+          <section
+            className="k5-form-layer"
+            aria-label={showingRegister ? 'Buat Akun' : 'Masuk'}
+            aria-hidden={!isSheetOpen}
+            inert={!isSheetOpen}
+          >
+            <div className="k5-top-peek">
+              <button
+                type="button"
+                className="k5-back-btn"
+                aria-label="Kembali"
+                tabIndex={isSheetOpen ? 0 : -1}
+                onClick={() => openMobileView('welcome')}
+              >
+                <ChevronLeft size={20} aria-hidden="true" />
+              </button>
+              <span className="k5-peek-brand">Dompetku</span>
+              <span className="k5-peek-spacer" aria-hidden="true" />
+            </div>
+
+            <div className="k5-sheet-surface">
+              <div className="k5-handle" aria-hidden="true" />
+
+              {!showingRegister ? (
+                <>
+                  <h2 className="k5-form-heading">Selamat datang kembali!</h2>
+                  <p className="k5-form-sub">Masukkan email dan kata sandi akun Anda.</p>
+
+                  <form onSubmit={handleEmailSignIn} className="k5-form" noValidate>
+                    <div>
+                      <label htmlFor="k5-login-email" className="sr-only">
+                        Email
+                      </label>
+                      <div
+                        className={`k5-inp-shell${invalidCls(
+                          !showingRegister && invalidField === 'email',
+                        )}`}
+                      >
+                        <input
+                          id="k5-login-email"
+                          name="email"
+                          type="email"
+                          inputMode="email"
+                          autoComplete="email"
+                          className="k5-inp"
+                          placeholder="Email Anda"
+                          value={loginEmail}
+                          disabled={isSigningIn}
+                          tabIndex={isSheetOpen ? 0 : -1}
+                          onChange={(e) => {
+                            setLoginEmail(e.target.value)
+                            if (localError) setLocalError(null)
+                            if (invalidField === 'email') setInvalidField(null)
+                            if (authError) clearAuthError()
+                          }}
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label htmlFor="k5-login-password" className="sr-only">
+                        Kata Sandi
+                      </label>
+                      <div
+                        className={`k5-inp-shell${invalidCls(
+                          !showingRegister && invalidField === 'password',
+                        )}`}
+                      >
+                        <input
+                          id="k5-login-password"
+                          name="password"
+                          type={showLoginPassword ? 'text' : 'password'}
+                          autoComplete="current-password"
+                          className="k5-inp"
+                          placeholder="Kata sandi"
+                          value={loginPassword}
+                          disabled={isSigningIn}
+                          tabIndex={isSheetOpen ? 0 : -1}
+                          onChange={(e) => {
+                            setLoginPassword(e.target.value)
+                            if (localError) setLocalError(null)
+                            if (invalidField === 'password') setInvalidField(null)
+                            if (authError) clearAuthError()
+                          }}
+                        />
+                        <button
+                          type="button"
+                          className="k5-pw-toggle"
+                          aria-label={
+                            showLoginPassword ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'
+                          }
+                          tabIndex={isSheetOpen ? 0 : -1}
+                          onClick={() => setShowLoginPassword((prev) => !prev)}
+                        >
+                          {showLoginPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="k5-forgot-row">
+                      <button
+                        type="button"
+                        className="k5-forgot-btn"
+                        disabled={isSigningIn || sendingReset || !isOnline}
+                        tabIndex={isSheetOpen ? 0 : -1}
+                        onClick={() => void handleForgotPassword()}
+                      >
+                        {sendingReset ? 'Mengirim...' : 'Lupa Kata Sandi?'}
+                      </button>
+                    </div>
+
+                    {displayError && (
+                      <div className="error-box" role="alert">
+                        {displayError}
+                      </div>
+                    )}
+
+                    {resetNotice && (
+                      <div className="k5-notice-box" role="status">
+                        {resetNotice}
+                      </div>
+                    )}
+
+                    <button
+                      type="submit"
+                      className="k5-cta k5-cta-primary"
+                      disabled={isSigningIn || !isOnline}
+                      tabIndex={isSheetOpen ? 0 : -1}
+                    >
+                      {isSigningIn ? 'Memproses...' : 'Masuk'}
+                    </button>
+                  </form>
+
+                  <div className="k5-divider">Atau masuk dengan</div>
+
+                  <button
+                    type="button"
+                    className="k5-google-btn"
+                    disabled={isSigningIn || !isOnline}
+                    tabIndex={isSheetOpen ? 0 : -1}
+                    onClick={handleGoogleSignIn}
+                  >
+                    <GoogleColorGlyph />
+                    <span>Lanjutkan dengan Google</span>
+                  </button>
+
+                  <div className="k5-bottom-switch">
+                    Belum punya akun?{' '}
+                    <button
+                      type="button"
+                      className="k5-switch-link"
+                      tabIndex={isSheetOpen ? 0 : -1}
+                      onClick={() => openMobileView('register')}
+                    >
+                      Daftar Sekarang
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <h2 className="k5-form-heading">Halo! Daftar untuk mulai mencatat.</h2>
+                  <p className="k5-form-sub">
+                    Gratis, tersinkronisasi otomatis, dan mendukung offline.
+                  </p>
+
+                  <form onSubmit={handleEmailRegister} className="k5-form" noValidate>
+                    <div>
+                      <label htmlFor="k5-reg-name" className="sr-only">
+                        Nama Lengkap
+                      </label>
+                      <div
+                        className={`k5-inp-shell${invalidCls(
+                          showingRegister && invalidField === 'name',
+                        )}`}
+                      >
+                        <input
+                          id="k5-reg-name"
+                          name="name"
+                          type="text"
+                          autoComplete="name"
+                          maxLength={60}
+                          className="k5-inp"
+                          placeholder="Nama lengkap"
+                          value={regName}
+                          disabled={isSigningIn}
+                          tabIndex={isSheetOpen ? 0 : -1}
+                          onChange={(e) => {
+                            setRegName(e.target.value)
+                            if (localError) setLocalError(null)
+                            if (invalidField === 'name') setInvalidField(null)
+                            if (authError) clearAuthError()
+                          }}
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label htmlFor="k5-reg-email" className="sr-only">
+                        Email
+                      </label>
+                      <div
+                        className={`k5-inp-shell${invalidCls(
+                          showingRegister && invalidField === 'email',
+                        )}`}
+                      >
+                        <input
+                          id="k5-reg-email"
+                          name="email"
+                          type="email"
+                          inputMode="email"
+                          autoComplete="email"
+                          className="k5-inp"
+                          placeholder="Email Anda"
+                          value={regEmail}
+                          disabled={isSigningIn}
+                          tabIndex={isSheetOpen ? 0 : -1}
+                          onChange={(e) => {
+                            setRegEmail(e.target.value)
+                            if (localError) setLocalError(null)
+                            if (invalidField === 'email') setInvalidField(null)
+                            if (authError) clearAuthError()
+                          }}
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label htmlFor="k5-reg-password" className="sr-only">
+                        Kata Sandi
+                      </label>
+                      <div
+                        className={`k5-inp-shell${invalidCls(
+                          showingRegister && invalidField === 'password',
+                        )}`}
+                      >
+                        <input
+                          id="k5-reg-password"
+                          name="password"
+                          type={showRegPassword ? 'text' : 'password'}
+                          autoComplete="new-password"
+                          className="k5-inp"
+                          placeholder="Kata sandi (min. 8 karakter)"
+                          value={regPassword}
+                          disabled={isSigningIn}
+                          tabIndex={isSheetOpen ? 0 : -1}
+                          onChange={(e) => {
+                            setRegPassword(e.target.value)
+                            if (localError) setLocalError(null)
+                            if (invalidField === 'password') setInvalidField(null)
+                            if (authError) clearAuthError()
+                          }}
+                        />
+                        <button
+                          type="button"
+                          className="k5-pw-toggle"
+                          aria-label={
+                            showRegPassword ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'
+                          }
+                          tabIndex={isSheetOpen ? 0 : -1}
+                          onClick={() => setShowRegPassword((prev) => !prev)}
+                        >
+                          {showRegPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                        </button>
+                      </div>
+                    </div>
+
+                    {displayError && (
+                      <div className="error-box" role="alert">
+                        {displayError}
+                      </div>
+                    )}
+
+                    <button
+                      type="submit"
+                      className="k5-cta k5-cta-primary"
+                      disabled={isSigningIn || !isOnline}
+                      tabIndex={isSheetOpen ? 0 : -1}
+                    >
+                      {isSigningIn ? 'Mendaftar...' : 'Buat Akun'}
+                    </button>
+                  </form>
+
+                  <div className="k5-divider">Atau daftar dengan</div>
+
+                  <button
+                    type="button"
+                    className="k5-google-btn"
+                    disabled={isSigningIn || !isOnline}
+                    tabIndex={isSheetOpen ? 0 : -1}
+                    onClick={handleGoogleSignIn}
+                  >
+                    <GoogleColorGlyph />
+                    <span>Daftar dengan Google</span>
+                  </button>
+
+                  <div className="k5-bottom-switch">
+                    Sudah punya akun?{' '}
+                    <button
+                      type="button"
+                      className="k5-switch-link"
+                      tabIndex={isSheetOpen ? 0 : -1}
+                      onClick={() => openMobileView('login')}
+                    >
+                      Masuk Sekarang
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
+          </section>
+        </main>
+
+        {googleSheetModal}
+      </div>
+    )
   }
 
   return (
@@ -672,88 +1263,7 @@ export function LoginPage() {
         </div>
       </main>
 
-      {googleSheetOpen && (
-        <div
-          className="modal-backdrop google-sheet-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="google-sheet-title"
-          onClick={() => setGoogleSheetOpen(false)}
-        >
-          <div
-            className="modal-panel google-sheet-panel"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="google-sheet-handle" aria-hidden="true" />
-            <div className="google-sheet-head">
-              <div className="google-sheet-title-wrap">
-                <span className="google-sheet-ico" aria-hidden="true">
-                  <GoogleGlyph />
-                </span>
-                <div>
-                  <h2 id="google-sheet-title" className="google-sheet-title">
-                    Masuk dengan Google
-                  </h2>
-                  <p className="google-sheet-sub">
-                    Pilih akun Google Anda langsung tanpa berpindah halaman.
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                className="icon-btn google-sheet-close"
-                aria-label="Tutup"
-                onClick={() => setGoogleSheetOpen(false)}
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            <div className="google-gis-wrap">
-              <div ref={gisSlotRef} className="google-gis-slot" />
-              {gisStatus === 'loading' && (
-                <div className="google-gis-status">Menyiapkan pemilih akun Google...</div>
-              )}
-              {gisStatus === 'fallback' && (
-                <div className="google-gis-status">
-                  Pemilih akun cepat tidak tersedia di browser ini. Gunakan tombol di bawah untuk
-                  melanjutkan masuk dengan Google.
-                </div>
-              )}
-            </div>
-
-            {gisStatus === 'fallback' ? (
-              <button
-                type="button"
-                className="liquid-btn-google google-sheet-fallback-btn"
-                disabled={isSigningIn || !isOnline}
-                onClick={() => {
-                  setGoogleSheetOpen(false)
-                  void signIn()
-                }}
-              >
-                <GoogleGlyph />
-                <span>Lanjutkan lewat Akun Google</span>
-              </button>
-            ) : (
-              <div className="google-sheet-alt-row">
-                <span>Akun belum terdaftar di browser ini?</span>
-                <button
-                  type="button"
-                  className="liquid-foot-link google-sheet-alt-btn"
-                  disabled={isSigningIn || !isOnline}
-                  onClick={() => {
-                    setGoogleSheetOpen(false)
-                    void signIn()
-                  }}
-                >
-                  Masuk lewat Akun Google
-                </button>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
+      {googleSheetModal}
     </div>
   )
 }

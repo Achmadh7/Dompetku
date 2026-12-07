@@ -12,6 +12,7 @@ import {
   computeReportStats,
   filterReportTransactions,
   getDefaultCustomRangeKeys,
+  openExportedExcelFile,
   resolveReportRange,
   saveExcelReport,
   type ReportPreset,
@@ -44,7 +45,11 @@ export function ReportsPage() {
   const [includeWalletsAndGoals, setIncludeWalletsAndGoals] = useState(true)
   const [includeBudgetsAndBills, setIncludeBudgetsAndBills] = useState(true)
   const [exporting, setExporting] = useState(false)
-  const [lastExportName, setLastExportName] = useState<string | null>(null)
+  const [lastExport, setLastExport] = useState<{
+    fileName: string
+    savedPath?: string
+    contentUri?: string
+  } | null>(null)
 
   const rangeState = useMemo(() => {
     try {
@@ -163,11 +168,34 @@ export function ReportsPage() {
         includeWalletsAndGoals,
         includeBudgetsAndBills,
       })
-      setLastExportName(result.fileName)
+      setLastExport({
+        fileName: result.fileName,
+        savedPath: result.savedPath,
+        contentUri: result.contentUri,
+      })
       showToast({
         tone: 'success',
-        title: 'Laporan Excel siap',
-        description: `${result.fileName} (${result.stats.transactionCount} transaksi)`,
+        title: result.method === 'native' ? 'Laporan Excel tersimpan di HP' : 'Laporan Excel siap',
+        description: result.savedPath
+          ? `Tersimpan di ${result.savedPath}`
+          : `${result.fileName} (${result.stats.transactionCount} transaksi)`,
+        action: result.contentUri
+          ? {
+              label: 'Buka',
+              onClick: () => {
+                void openExportedExcelFile(result.contentUri!).catch((openErr) => {
+                  showToast({
+                    tone: 'error',
+                    title: 'Tidak dapat membuka berkas',
+                    description:
+                      openErr instanceof Error
+                        ? openErr.message
+                        : 'Buka berkas melalui aplikasi File di folder Download/Dompetku.',
+                  })
+                })
+              },
+            }
+          : undefined,
       })
     } catch (err) {
       if (err instanceof Error && err.name === 'AbortError') {
@@ -204,7 +232,7 @@ export function ReportsPage() {
                 aria-pressed={preset === opt.id}
                 onClick={() => {
                   setPreset(opt.id)
-                  setLastExportName(null)
+                  setLastExport(null)
                 }}
               >
                 {opt.label}
@@ -226,7 +254,7 @@ export function ReportsPage() {
                 value={customStart}
                 onChange={(e) => {
                   setCustomStart(e.target.value)
-                  setLastExportName(null)
+                  setLastExport(null)
                 }}
               />
             </div>
@@ -241,7 +269,7 @@ export function ReportsPage() {
                 value={customEnd}
                 onChange={(e) => {
                   setCustomEnd(e.target.value)
-                  setLastExportName(null)
+                  setLastExport(null)
                 }}
               />
             </div>
@@ -265,7 +293,7 @@ export function ReportsPage() {
               value={walletId}
               onChange={(e) => {
                 setWalletId(e.target.value)
-                setLastExportName(null)
+                setLastExport(null)
               }}
             >
               <option value="all">Semua Dompet</option>
@@ -288,7 +316,7 @@ export function ReportsPage() {
               value={typeFilter}
               onChange={(e) => {
                 setTypeFilter(e.target.value as ReportTxTypeFilter)
-                setLastExportName(null)
+                setLastExport(null)
               }}
             >
               <option value="all">Semua Jenis</option>
@@ -410,10 +438,40 @@ export function ReportsPage() {
             )}
           </div>
 
-          {lastExportName && (
-            <div className="report-success-banner" role="status">
-              <CheckCircle2 size={16} aria-hidden="true" />
-              <span>Berhasil membuat {lastExportName}</span>
+          {lastExport && (
+            <div
+              className="report-success-banner"
+              role="status"
+              style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}
+            >
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                <CheckCircle2 size={16} style={{ flexShrink: 0 }} aria-hidden="true" />
+                <span style={{ overflowWrap: 'anywhere' }}>
+                  {lastExport.savedPath
+                    ? `Tersimpan di ${lastExport.savedPath}`
+                    : `Berhasil membuat ${lastExport.fileName}`}
+                </span>
+              </span>
+              {lastExport.contentUri && (
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => {
+                    void openExportedExcelFile(lastExport.contentUri!).catch((openErr) => {
+                      showToast({
+                        tone: 'error',
+                        title: 'Tidak dapat membuka berkas',
+                        description:
+                          openErr instanceof Error
+                            ? openErr.message
+                            : 'Buka berkas melalui aplikasi File di folder Download/Dompetku.',
+                      })
+                    })
+                  }}
+                >
+                  Buka File
+                </button>
+              )}
             </div>
           )}
 

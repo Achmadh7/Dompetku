@@ -491,7 +491,7 @@ export function DashboardPage() {
                 Dompet · {activeWallets.length} aktif
               </span>
               <Link to="/dompet" className="dash-inline-link">
-                Kelola
+                Kelola dompet
               </Link>
             </div>
             <div
@@ -505,7 +505,6 @@ export function DashboardPage() {
                   type="button"
                   className="dash-wallet-mini"
                   onClick={() => setEditingWallet(wallet)}
-                  aria-label={`Dompet ${wallet.name}: ${formatCurrency(wallet.currentBalance)}`}
                 >
                   <div className="dash-wallet-mini-top">
                     <span className="dash-wallet-mini-name">{wallet.name}</span>
@@ -756,7 +755,7 @@ export function DashboardPage() {
             )}
           </div>
           <Link to="/dompet?tab=tagihan" className="dash-inline-link">
-            Kelola
+            Kelola tagihan
           </Link>
         </div>
 
