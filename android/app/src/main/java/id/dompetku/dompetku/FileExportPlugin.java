@@ -27,6 +27,9 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.Set;
 
 @CapacitorPlugin(name = "FileExport")
 public class FileExportPlugin extends Plugin {
@@ -35,11 +38,30 @@ public class FileExportPlugin extends Plugin {
         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
     private static final String EXPORT_SUBFOLDER = "Dompetku";
     private static final int MAX_EXPORT_BYTES = 25 * 1024 * 1024;
+    private final Set<String> allowedExportUris = Collections.synchronizedSet(new HashSet<>());
+
+    @Override
+    public void load() {
+        super.load();
+        clearCachedExports(getContext());
+    }
+
+    private static void clearCachedExports(Context context) {
+        if (context == null) return;
+        File cacheDir = new File(context.getCacheDir(), "exports");
+        File[] files = cacheDir.listFiles();
+        if (files == null) return;
+        for (File file : files) {
+            if (file.isFile()) {
+                //noinspection ResultOfMethodCallIgnored
+                file.delete();
+            }
+        }
+    }
 
     @PluginMethod
     public void saveBase64File(PluginCall call) {
         String rawName = call.getString("fileName", "Dompetku_Laporan.xlsx");
-        String mimeType = call.getString("mimeType", DEFAULT_MIME);
         String base64Data = call.getString("base64Data");
 
         if (base64Data == null || base64Data.isEmpty()) {
@@ -48,9 +70,7 @@ public class FileExportPlugin extends Plugin {
         }
 
         final String safeFileName = sanitizeFileName(rawName);
-        final String safeMime = (mimeType == null || mimeType.trim().isEmpty())
-            ? DEFAULT_MIME
-            : mimeType.trim();
+        final String safeMime = DEFAULT_MIME;
 
         final byte[] bytes;
         try {
@@ -70,6 +90,10 @@ public class FileExportPlugin extends Plugin {
             JSObject result = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
                 ? saveWithMediaStore(context, safeFileName, safeMime, bytes)
                 : saveLegacyAndroid(context, safeFileName, safeMime, bytes);
+            String savedUri = result.getString("uri");
+            if (savedUri != null && !savedUri.isEmpty()) {
+                allowedExportUris.add(savedUri);
+            }
             call.resolve(result);
         } catch (Exception err) {
             call.reject("Gagal menyimpan berkas ke penyimpanan perangkat.", err);
@@ -79,27 +103,25 @@ public class FileExportPlugin extends Plugin {
     @PluginMethod
     public void openOrShareFile(PluginCall call) {
         String uriString = call.getString("uri");
-        String mimeType = call.getString("mimeType", DEFAULT_MIME);
         String title = call.getString("title", "Laporan Keuangan Dompetku");
 
-        if (uriString == null || !uriString.startsWith("content://")) {
+        if (uriString == null || !uriString.startsWith("content://") || !allowedExportUris.contains(uriString)) {
             call.reject("URI berkas tidak valid.");
             return;
         }
 
         Uri contentUri = Uri.parse(uriString);
-        String safeMime = (mimeType == null || mimeType.trim().isEmpty())
-            ? DEFAULT_MIME
-            : mimeType.trim();
+        String safeMime = DEFAULT_MIME;
 
         Intent viewIntent = new Intent(Intent.ACTION_VIEW);
         viewIntent.setDataAndType(contentUri, safeMime);
-        viewIntent.addFlags(
-            Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK
-        );
+        viewIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+
+        Intent viewChooser = Intent.createChooser(viewIntent, title);
+        viewChooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
 
         try {
-            getContext().startActivity(viewIntent);
+            getContext().startActivity(viewChooser);
             call.resolve();
         } catch (ActivityNotFoundException noViewer) {
             Intent shareIntent = new Intent(Intent.ACTION_SEND);

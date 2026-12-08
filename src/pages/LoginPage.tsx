@@ -490,7 +490,6 @@ export function LoginPage() {
         </div>
 
         <main className="k4-stage" aria-label="Autentikasi Dompetku">
-          {/* 4A: Welcome Mint Calm */}
           <section
             className="k4-welcome-view"
             aria-label="Selamat Datang"
@@ -550,7 +549,6 @@ export function LoginPage() {
             </div>
 
             <div className="k4-welcome-body">
-              {/* Shared Brand Lockup: Splash Center -> Glides to Welcome Position */}
               <div className="k4-brand-lockup">
                 <div className="k4-brand-badge" aria-hidden="true">
                   <BrandLogo size={34} variant="glyph" />
@@ -587,7 +585,6 @@ export function LoginPage() {
             </div>
           </section>
 
-          {/* 4B: Form Masuk / Daftar Mint Calm */}
           <section
             className="k4-form-view"
             aria-label={showingRegister ? 'Buat Akun' : 'Masuk'}
@@ -925,36 +922,7 @@ export function LoginPage() {
       >
         <div className="liquid-top-rim" aria-hidden="true" />
 
-        <div className="mob-dome-curtain" aria-hidden="true" />
-
-        <div className="mob-t-panel mob-t-top" aria-hidden={isRegister}>
-          <h2>Halo, Selamat Datang</h2>
-          <p>Belum punya akun Dompetku?</p>
-          <button
-            type="button"
-            className="mob-t-outline-btn"
-            tabIndex={isRegister ? -1 : 0}
-            onClick={() => switchMode(true)}
-          >
-            Daftar
-          </button>
-        </div>
-
-        <div className="mob-t-panel mob-t-bottom" aria-hidden={!isRegister}>
-          <h2>Selamat Datang Kembali!</h2>
-          <p>Sudah punya akun Dompetku?</p>
-          <button
-            type="button"
-            className="mob-t-outline-btn"
-            tabIndex={isRegister ? 0 : -1}
-            onClick={() => switchMode(false)}
-          >
-            Masuk
-          </button>
-        </div>
-
         <div className="liquid-sheet-wrap">
-          {/* Sign In Panel */}
           <section
             className="liquid-panel sign-in"
             aria-label="Masuk"
@@ -1108,7 +1076,6 @@ export function LoginPage() {
             </div>
           </section>
 
-          {/* Sign Up Panel */}
           <section
             className="liquid-panel sign-up"
             aria-label="Buat Akun"
@@ -1249,7 +1216,6 @@ export function LoginPage() {
           </section>
         </div>
 
-        {/* Sliding Liquid Curtain (Desktop/Tablet >=640px) */}
         <div className="liquid-curtain-shell">
           <div className="liquid-curtain">
             <div className="liquid-curtain-view view-left" aria-hidden={!isRegister}>

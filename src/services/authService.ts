@@ -71,10 +71,6 @@ export function getCurrentUserAuthProviders(): string[] {
     .filter((id): id is string => typeof id === 'string')
 }
 
-export function isCurrentUserEmailVerified(): boolean {
-  return Boolean(auth.currentUser?.emailVerified)
-}
-
 export function subscribeAuthState(callback: (user: AppUserProfile | null) => void): () => void {
   return onAuthStateChanged(auth, (user) => {
     if (user && !registrationInProgress) {
@@ -333,24 +329,9 @@ export async function sendPasswordReset(rawEmail: string): Promise<void> {
   }
 }
 
-export async function resendVerificationEmail(): Promise<void> {
-  try {
-    const user = auth.currentUser
-    if (!user) {
-      throw new DompetkuError('Sesi login tidak ditemukan. Silakan masuk ulang.')
-    }
-    if (user.emailVerified) return
-    const sendVerification = getOptionalExport<typeof firebaseAuth.sendEmailVerification>(
-      firebaseAuth,
-      'sendEmailVerification',
-    )
-    if (typeof sendVerification === 'function') {
-      await sendVerification(user)
-    }
-  } catch (error) {
-    throw mapFirebaseError(error)
-  }
-}
+const REAUTH_FRESH_WINDOW_MS = 90_000
+let lastReauthUid: string | null = null
+let lastReauthAt = 0
 
 export async function reauthenticateCurrentUser(password?: string): Promise<void> {
   try {
@@ -371,6 +352,12 @@ export async function reauthenticateCurrentUser(password?: string): Promise<void
       }
       const cred = firebaseAuth.EmailAuthProvider.credential(user.email, password)
       await firebaseAuth.reauthenticateWithCredential(user, cred)
+      lastReauthUid = user.uid
+      lastReauthAt = Date.now()
+      return
+    }
+
+    if (lastReauthUid === user.uid && Date.now() - lastReauthAt < REAUTH_FRESH_WINDOW_MS) {
       return
     }
 
@@ -387,10 +374,14 @@ export async function reauthenticateCurrentUser(password?: string): Promise<void
         user,
         GoogleAuthProvider.credential(result.idToken),
       )
+      lastReauthUid = user.uid
+      lastReauthAt = Date.now()
       return
     }
 
     await firebaseAuth.reauthenticateWithPopup(user, buildGoogleProvider())
+    lastReauthUid = user.uid
+    lastReauthAt = Date.now()
   } catch (error) {
     throw mapFirebaseError(error)
   }
@@ -399,11 +390,10 @@ export async function reauthenticateCurrentUser(password?: string): Promise<void
 function clearSensitiveLocalStorage(userId?: string): void {
   if (typeof localStorage !== 'undefined') {
     try {
-      const preserved = new Set(['dompetku.sidebarCollapsed'])
       const toRemove: string[] = []
       for (let i = 0; i < localStorage.length; i++) {
         const k = localStorage.key(i)
-        if (k && k.startsWith('dompetku.') && !preserved.has(k)) {
+        if (k && k.startsWith('dompetku.')) {
           toRemove.push(k)
         }
       }
@@ -426,6 +416,10 @@ function clearSensitiveLocalStorage(userId?: string): void {
 export async function signOutUser(): Promise<void> {
   try {
     const currentUid = auth.currentUser?.uid
+    await firebaseSignOut(auth)
+    lastReauthUid = null
+    lastReauthAt = 0
+
     clearSeedCache()
     clearStoreCache()
     clearKnownAggregatePeriods()
@@ -440,8 +434,6 @@ export async function signOutUser(): Promise<void> {
         .then((SocialLogin) => SocialLogin.logout({ provider: 'google' }))
         .catch(() => undefined)
     }
-
-    await firebaseSignOut(auth)
 
     const wipePersistence = getOptionalExport<typeof firebaseLib.wipeFirestoreLocalPersistence>(
       firebaseLib,
@@ -473,6 +465,8 @@ export async function deleteAccountPermanently(password?: string): Promise<void>
     resetActiveUserTimezone()
     clearToasts()
     clearSensitiveLocalStorage(user.uid)
+    lastReauthUid = null
+    lastReauthAt = 0
     await clearOutboxForUser(user.uid).catch(() => undefined)
     await cancelAllScheduledReminders().catch(() => undefined)
 

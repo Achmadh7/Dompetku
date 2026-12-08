@@ -282,11 +282,7 @@ async function deleteRefsInResilientChunks(
   }
 }
 
-/**
- * Deletes every document across all user subcollections in safe dependency order.
- * First sets users/{uid}.seeded = false so Firestore rules authorize controlled deletion
- * of wallets and categories while still blocking accidental single-doc deletion during normal use.
- */
+// Marks users/{uid}.seeded = false first so Firestore rules allow controlled reset of wallets and categories.
 export async function purgeAllUserSubcollections(uid: string): Promise<void> {
   await withTimeout(
     setDoc(
@@ -324,7 +320,6 @@ export async function purgeAllUserSubcollections(uid: string): Promise<void> {
     withTimeout(getDocs(categoriesColRef(uid))),
   ])
 
-  // Delete dependent records before wallets & categories
   const orderedRefs: DocumentReference[] = [
     ...txSnap.docs.map((d) => d.ref),
     ...budgetSnap.docs.map((d) => d.ref),

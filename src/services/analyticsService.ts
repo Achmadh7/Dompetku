@@ -216,7 +216,7 @@ export async function fetchCashflowTrend(
       cursor = getPreviousMonthPeriod(cursor)
     }
 
-    // Fast path: read 6–12 monthly aggregate docs instead of scanning months of raw transactions!
+    // Fast path: read monthly aggregate docs instead of scanning raw transactions.
     const aggMap = await fetchMonthlyAggregatesForPeriods(userId, periods)
     const allHaveAggregates = periods.every((p) => aggMap.has(formatPeriodKey(p)))
 

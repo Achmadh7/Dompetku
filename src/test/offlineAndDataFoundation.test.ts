@@ -50,6 +50,21 @@ describe('Unified Data Cache Store (Phase 2)', () => {
     await getOrLoadCached('u1', 'wallets:all', loader)
     expect(calls).toBe(2)
   })
+
+  it('does not repopulate cache when an in-flight loader resolves after invalidation', async () => {
+    let resolveStale!: (v: string[]) => void
+    const stalePromise = new Promise<string[]>((resolve) => {
+      resolveStale = resolve
+    })
+
+    const inflight = getOrLoadCached('u1', 'wallets:all', () => stalePromise)
+    invalidateCachePrefix('u1', 'wallets')
+    resolveStale(['stale-wallet'])
+    await inflight
+
+    const fresh = await getOrLoadCached('u1', 'wallets:all', async () => ['fresh-wallet'])
+    expect(fresh).toEqual(['fresh-wallet'])
+  })
 })
 
 describe('Offline-First Idempotent Outbox Queue (Phase 2)', () => {
@@ -106,7 +121,6 @@ describe('Offline-First Idempotent Outbox Queue (Phase 2)', () => {
     expect(remaining[0].lastError).toBe('temporary network hiccup')
     expect(await listOutboxEntries('u2')).toHaveLength(1)
 
-    // Retry succeeds
     executor.mockResolvedValue(undefined)
     const secondFlush = await flushOutboxEntries('u1', executor)
     expect(secondFlush).toEqual({ flushed: 1, failed: 0, remaining: 0 })
@@ -250,5 +264,32 @@ describe('Monthly Aggregates & Duplicate Guards (Phase 2)', () => {
         existing,
       ),
     ).toBeNull()
+  })
+
+  it('keeps outbox entries retryable on Indonesian mapFirebaseError timeout and connection messages', async () => {
+    await clearOutboxForUser('u-transient')
+    await enqueueOfflineTransaction('u-transient', {
+      walletId: 'w1',
+      destinationWalletId: null,
+      categoryId: 'c1',
+      type: 'expense',
+      amount: 25_000,
+      transactionDate: new Date('2026-12-06T05:00:00.000Z'),
+      note: 'Kopi sore',
+      clientRequestId: 'req-timeout-id',
+    })
+
+    const executor = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('Permintaan melebihi batas waktu. Periksa koneksi internet Anda.'))
+      .mockResolvedValueOnce(undefined)
+
+    const first = await flushOutboxEntries('u-transient', executor)
+    expect(first).toEqual({ flushed: 0, failed: 1, remaining: 1 })
+    const queued = await listOutboxEntries('u-transient')
+    expect(queued[0].attempts).toBe(1)
+
+    const second = await flushOutboxEntries('u-transient', executor)
+    expect(second).toEqual({ flushed: 1, failed: 0, remaining: 0 })
   })
 })

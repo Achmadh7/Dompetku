@@ -160,6 +160,14 @@ describe('authService native Android flow', () => {
     expect(mockSocialLogout).toHaveBeenCalledWith({ provider: 'google' })
     expect(mockSignOut).toHaveBeenCalledTimes(1)
   })
+
+  it('keeps local PIN lock intact if firebaseSignOut fails before clearing sensitive storage', async () => {
+    window.localStorage.setItem('dompetku.appLock.v1', '{"enabled":true}')
+    mockSignOut.mockRejectedValueOnce(new Error('network error'))
+
+    await expect(signOutUser()).rejects.toThrow(DompetkuError)
+    expect(window.localStorage.getItem('dompetku.appLock.v1')).toBe('{"enabled":true}')
+  })
 })
 
 describe('authService email + password flow', () => {

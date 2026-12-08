@@ -236,18 +236,20 @@ export async function payBill(params: {
       const mapped = mapBillDoc(billSnap, userId)
       const currentDuePeriod = getPeriodFromDate(mapped.nextDueDate)
       const currentDueKey = formatPeriodKey(currentDuePeriod)
+      const isOlderThanLastPaid = Boolean(mapped.lastPaidPeriod && paidPeriod < mapped.lastPaidPeriod)
       let nextDueDate = mapped.nextDueDate
-      if (mapped.lastPaidPeriod !== paidPeriod) {
-        const anchorPeriod = paidPeriod >= currentDueKey ? period : currentDuePeriod
-        const nextPeriod = getNextMonthPeriod(anchorPeriod)
+      if (!isOlderThanLastPaid && mapped.lastPaidPeriod !== paidPeriod && paidPeriod >= currentDueKey) {
+        const nextPeriod = getNextMonthPeriod(period)
         nextDueDate = buildMonthlyDueDate(nextPeriod.year, nextPeriod.month, mapped.dueDay)
       }
+      const nextLastPaidAt = isOlderThanLastPaid ? mapped.lastPaidAt : payDate
+      const nextLastPaidPeriod = isOlderThanLastPaid ? mapped.lastPaidPeriod : paidPeriod
       const walletBalance = Number(walletData.current_balance ?? 0)
       const defaultNote = `Tagihan ${mapped.title} (${paidPeriod})`
 
       tx.update(billRef, {
-        last_paid_at: Timestamp.fromDate(payDate),
-        last_paid_period: paidPeriod,
+        last_paid_at: nextLastPaidAt ? Timestamp.fromDate(nextLastPaidAt) : null,
+        last_paid_period: nextLastPaidPeriod,
         next_due_date: Timestamp.fromDate(nextDueDate),
         updated_at: serverTimestamp(),
       })
@@ -292,8 +294,8 @@ export async function payBill(params: {
 
       return {
         ...mapped,
-        lastPaidAt: payDate,
-        lastPaidPeriod: paidPeriod,
+        lastPaidAt: nextLastPaidAt,
+        lastPaidPeriod: nextLastPaidPeriod,
         nextDueDate,
         updatedAt: new Date(),
       }

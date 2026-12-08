@@ -31,7 +31,6 @@ interface AuthContextValue {
   signInWithEmail: (email: string, password: string) => Promise<void>
   registerWithEmail: (fullName: string, email: string, password: string) => Promise<void>
   sendResetPassword?: (email: string) => Promise<void>
-  resendVerification?: () => Promise<void>
   deleteAccount?: (password?: string) => Promise<void>
   signOut: () => Promise<void>
   clearAuthError: () => void
@@ -202,11 +201,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await svc.sendPasswordReset(email)
   }, [])
 
-  const resendVerification = useCallback(async () => {
-    const svc = await loadAuthService()
-    await svc.resendVerificationEmail()
-  }, [])
-
   const deleteAccount = useCallback(async (password?: string) => {
     const svc = await loadAuthService()
     await svc.deleteAccountPermanently(password)
@@ -239,7 +233,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       signInWithEmail,
       registerWithEmail,
       sendResetPassword,
-      resendVerification,
       deleteAccount,
       signOut,
       clearAuthError,
@@ -256,7 +249,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       signInWithEmail,
       registerWithEmail,
       sendResetPassword,
-      resendVerification,
       deleteAccount,
       signOut,
       clearAuthError,

@@ -326,7 +326,6 @@ describe('Financial Transactions, Bills, Installments & Reset (Batch 6)', () => 
   })
 
   it('advances bill next_due_date correctly without skipping months on re-record and catching up overdue bills', async () => {
-    // 1. Overdue bill from Oct 2026 paid in Dec 2026 -> should advance to Jan 2027 (not Nov 2026)
     mockState.docs.set(`users/${UID}/bills/bill_overdue`, {
       user_id: UID,
       title: 'Listrik',
@@ -353,7 +352,6 @@ describe('Financial Transactions, Bills, Installments & Reset (Batch 6)', () => 
     expect(paid1.nextDueDate.getUTCMonth()).toBe(0) // January
     expect(mockState.docs.get(`users/${UID}/wallets/w1`)?.current_balance).toBe(700_000)
 
-    // 2. Re-recording payment in the same period 2026-12 must NOT skip Jan 2027 to Feb 2027
     const paid2 = await payBill({
       billId: 'bill_overdue',
       amount: 300_000,
@@ -363,6 +361,17 @@ describe('Financial Transactions, Bills, Installments & Reset (Batch 6)', () => 
     })
     expect(paid2.nextDueDate.getUTCFullYear()).toBe(2027)
     expect(paid2.nextDueDate.getUTCMonth()).toBe(0) // Still January
+
+    const paidBackdated = await payBill({
+      billId: 'bill_overdue',
+      amount: 300_000,
+      walletId: 'w1',
+      categoryId: 'c_exp',
+      date: new Date('2026-11-05T05:00:00.000Z'),
+    })
+    expect(paidBackdated.lastPaidPeriod).toBe('2026-12')
+    expect(paidBackdated.nextDueDate.getUTCFullYear()).toBe(2027)
+    expect(paidBackdated.nextDueDate.getUTCMonth()).toBe(0)
   })
 
   it('increments installment paid_count and marks completed on final tenor', async () => {

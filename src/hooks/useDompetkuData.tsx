@@ -1,3 +1,4 @@
+import { Capacitor } from '@capacitor/core'
 import {
   createContext,
   useCallback,
@@ -13,7 +14,6 @@ import { getCurrentMonthPeriod } from '../lib/formatters'
 import { clearStoreCache } from '../services/dataStore'
 import { fetchBills } from '../services/billService'
 import { fetchInstallments } from '../services/installmentService'
-import { listOutboxEntries, subscribeOutbox } from '../services/outboxService'
 import {
   computeUpcomingReminders,
   getReminderPreferences,
@@ -39,7 +39,6 @@ interface DompetkuContextValue {
   setPeriod: (period: MonthPeriod) => void
   refreshNonce: number
   triggerRefresh: () => void
-  pendingOutboxCount: number
   txModal: TransactionModalState
   openCreateTransaction: (initialType?: TransactionType) => void
   openEditTransaction: (item: TransactionItem) => void
@@ -51,7 +50,6 @@ const DompetkuContext = createContext<DompetkuContextValue | undefined>(undefine
 export function DompetkuProvider({ children }: { children: ReactNode }) {
   const [period, setPeriod] = useState<MonthPeriod>(() => getCurrentMonthPeriod())
   const [refreshNonce, setRefreshNonce] = useState(0)
-  const [pendingOutboxCount, setPendingOutboxCount] = useState(0)
   const [txModal, setTxModal] = useState<TransactionModalState>({ open: false })
   const checkedRemindersRef = useRef(false)
 
@@ -74,22 +72,12 @@ export function DompetkuProvider({ children }: { children: ReactNode }) {
     setTxModal({ open: false })
   }, [])
 
-  // Track offline outbox queue and auto-flush whenever connection returns or app becomes visible.
+  // Auto-flush offline outbox queue when connection returns or app becomes visible.
   useEffect(() => {
     const uid = auth.currentUser?.uid
     if (!uid) return
 
     let active = true
-    void listOutboxEntries(uid)
-      .then((entries) => {
-        if (active) setPendingOutboxCount(entries.length)
-      })
-      .catch(() => undefined)
-
-    const unsubOutbox = subscribeOutbox((entries) => {
-      if (active) setPendingOutboxCount(entries.length)
-    })
-
     let lastHiddenAt: number | null = null
     const REVALIDATE_AFTER_MS = 30_000
 
@@ -145,7 +133,6 @@ export function DompetkuProvider({ children }: { children: ReactNode }) {
     document.addEventListener('resume', handleNativeResume)
     flushAndRevalidate(false)
 
-    // Sync bill & installment reminders to native or PWA Service Worker background check
     if (typeof navigator === 'undefined' || navigator.onLine !== false) {
       const prefs = getReminderPreferences()
       if (!checkedRemindersRef.current && (prefs.dueDebtAlertEnabled || prefs.dailyCheckinEnabled)) {
@@ -181,19 +168,20 @@ export function DompetkuProvider({ children }: { children: ReactNode }) {
       }
     }
 
-    const pwaReminderTimer = window.setInterval(() => {
-      void triggerPwaBackgroundReminderCheck()
-    }, 60 * 1000)
+    const pwaReminderTimer = !Capacitor.isNativePlatform()
+      ? window.setInterval(() => {
+          void triggerPwaBackgroundReminderCheck()
+        }, 60 * 1000)
+      : null
 
     return () => {
       active = false
-      window.clearInterval(pwaReminderTimer)
-      unsubOutbox()
+      if (pwaReminderTimer !== null) window.clearInterval(pwaReminderTimer)
       window.removeEventListener('online', handleNativeResume)
       document.removeEventListener('visibilitychange', handleVisibility)
       document.removeEventListener('resume', handleNativeResume)
     }
-  }, [triggerRefresh, openCreateTransaction])
+  }, [triggerRefresh])
 
   const value = useMemo(
     () => ({
@@ -201,7 +189,6 @@ export function DompetkuProvider({ children }: { children: ReactNode }) {
       setPeriod,
       refreshNonce,
       triggerRefresh,
-      pendingOutboxCount,
       txModal,
       openCreateTransaction,
       openEditTransaction,
@@ -211,7 +198,6 @@ export function DompetkuProvider({ children }: { children: ReactNode }) {
       period,
       refreshNonce,
       triggerRefresh,
-      pendingOutboxCount,
       txModal,
       openCreateTransaction,
       openEditTransaction,

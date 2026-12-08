@@ -8,6 +8,7 @@ const DEFAULT_TTL_MS = 5 * 60_000
 const valueCache = new Map<string, CacheEntry<unknown>>()
 const inFlightRequests = new Map<string, Promise<unknown>>()
 const clearListeners = new Set<(userId?: string) => void>()
+let cacheEpoch = 0
 
 export function onStoreCacheClear(listener: (userId?: string) => void): () => void {
   clearListeners.add(listener)
@@ -37,13 +38,18 @@ export async function getOrLoadCached<T>(
     return existingFlight as Promise<T>
   }
 
+  const startEpoch = cacheEpoch
   const task = loader()
     .then((result) => {
-      valueCache.set(fullKey, { value: result, updatedAt: Date.now() })
+      if (cacheEpoch === startEpoch) {
+        valueCache.set(fullKey, { value: result, updatedAt: Date.now() })
+      }
       return result
     })
     .finally(() => {
-      inFlightRequests.delete(fullKey)
+      if (inFlightRequests.get(fullKey) === task) {
+        inFlightRequests.delete(fullKey)
+      }
     })
 
   inFlightRequests.set(fullKey, task)
@@ -51,19 +57,31 @@ export async function getOrLoadCached<T>(
 }
 
 export function invalidateCachePrefix(userId: string, prefix: string): void {
+  cacheEpoch += 1
   const fullPrefix = makeKey(userId, prefix)
   for (const key of valueCache.keys()) {
     if (key.startsWith(fullPrefix)) {
       valueCache.delete(key)
     }
   }
+  for (const key of inFlightRequests.keys()) {
+    if (key.startsWith(fullPrefix)) {
+      inFlightRequests.delete(key)
+    }
+  }
 }
 
 export function invalidateUserCache(userId: string): void {
+  cacheEpoch += 1
   const prefix = `${userId}::`
   for (const key of valueCache.keys()) {
     if (key.startsWith(prefix)) {
       valueCache.delete(key)
+    }
+  }
+  for (const key of inFlightRequests.keys()) {
+    if (key.startsWith(prefix)) {
+      inFlightRequests.delete(key)
     }
   }
   for (const listener of clearListeners) {
@@ -72,6 +90,7 @@ export function invalidateUserCache(userId: string): void {
 }
 
 export function clearStoreCache(): void {
+  cacheEpoch += 1
   valueCache.clear()
   inFlightRequests.clear()
   for (const listener of clearListeners) {

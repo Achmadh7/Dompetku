@@ -109,7 +109,6 @@ export function showToast(input: ToastInput): string {
     entries.set(prevId, prevEntry)
   }
 
-  // Trim oldest visible toasts beyond cap
   const activeIds = Array.from(entries.values())
     .filter((e) => !e.item.exiting)
     .map((e) => e.item.id)

@@ -27,7 +27,7 @@ import {
   isAppLockEnabled,
   verifyAppPin,
 } from '../services/appSecurityService'
-import { getCurrentUserAuthProviders } from '../services/authService'
+import { getCurrentUserAuthProviders, reauthenticateCurrentUser } from '../services/authService'
 import { fetchBills } from '../services/billService'
 import { fetchInstallments } from '../services/installmentService'
 import {
@@ -78,6 +78,8 @@ export function SettingsPage() {
   const [disablePinInput, setDisablePinInput] = useState('')
   const [deletePassword, setDeletePassword] = useState('')
   const [confirmDeleteAccount, setConfirmDeleteAccount] = useState(false)
+  const [googleReauthVerified, setGoogleReauthVerified] = useState(false)
+  const [verifyingGoogleReauth, setVerifyingGoogleReauth] = useState(false)
   const [securityBusy, setSecurityBusy] = useState(false)
   const [securityMsg, setSecurityMsg] = useState<string | null>(null)
 
@@ -130,8 +132,35 @@ export function SettingsPage() {
 
   const displayName = user?.displayName ?? 'Pengguna Dompetku'
   const initials = displayName.slice(0, 1).toUpperCase()
-  const isPasswordAccount = getCurrentUserAuthProviders().includes('password')
+  const authProviders = getCurrentUserAuthProviders()
+  const isPasswordAccount = authProviders.includes('password')
+  const needsWebGoogleReauth =
+    !isPasswordAccount && authProviders.includes('google.com') && !Capacitor.isNativePlatform()
   const hasActiveReminder = reminderPrefs.dueDebtAlertEnabled || reminderPrefs.dailyCheckinEnabled
+
+  useEffect(() => {
+    if (!confirmReset && !confirmDeleteAccount) {
+      setGoogleReauthVerified(false)
+    }
+  }, [confirmReset, confirmDeleteAccount])
+
+  const handleVerifyGoogleReauth = async () => {
+    setVerifyingGoogleReauth(true)
+    setError(null)
+    try {
+      await reauthenticateCurrentUser()
+      setGoogleReauthVerified(true)
+    } catch (err) {
+      setGoogleReauthVerified(false)
+      setError(
+        err instanceof DompetkuError
+          ? err.message
+          : 'Verifikasi ulang Google dibatalkan atau gagal. Silakan coba lagi.',
+      )
+    } finally {
+      setVerifyingGoogleReauth(false)
+    }
+  }
 
   const persistAndSyncReminders = async (
     nextPrefs: ReminderPreferences,
@@ -1024,6 +1053,22 @@ export function SettingsPage() {
                 />
               </label>
             )}
+            {needsWebGoogleReauth && (
+              <div className="stack-col" style={{ gap: 8 }}>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={securityBusy || verifyingGoogleReauth || googleReauthVerified}
+                  onClick={handleVerifyGoogleReauth}
+                >
+                  {googleReauthVerified
+                    ? 'Akun Google terverifikasi'
+                    : verifyingGoogleReauth
+                      ? 'Memverifikasi Google...'
+                      : '1. Verifikasi Akun Google'}
+                </button>
+              </div>
+            )}
             {error && (
               <div className="error-box" role="alert">
                 {error}
@@ -1037,7 +1082,11 @@ export function SettingsPage() {
                 pendingLabel="Menghapus..."
                 successLabel="Akun dihapus"
                 errorLabel="Verifikasi gagal, geser ulang"
-                disabled={securityBusy || (isPasswordAccount && !deletePassword.trim())}
+                disabled={
+                  securityBusy ||
+                  (isPasswordAccount && !deletePassword.trim()) ||
+                  (needsWebGoogleReauth && !googleReauthVerified)
+                }
                 onConfirm={handleDeleteAccount}
               >
                 Geser untuk hapus akun
@@ -1087,6 +1136,22 @@ export function SettingsPage() {
                 />
               </label>
             )}
+            {needsWebGoogleReauth && (
+              <div className="stack-col" style={{ gap: 8 }}>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={resetting || verifyingGoogleReauth || googleReauthVerified}
+                  onClick={handleVerifyGoogleReauth}
+                >
+                  {googleReauthVerified
+                    ? 'Akun Google terverifikasi'
+                    : verifyingGoogleReauth
+                      ? 'Memverifikasi Google...'
+                      : '1. Verifikasi Akun Google'}
+                </button>
+              </div>
+            )}
             {error && (
               <div className="error-box" role="alert">
                 {error}
@@ -1100,7 +1165,11 @@ export function SettingsPage() {
                 pendingLabel="Menghapus..."
                 successLabel="Data dibersihkan"
                 errorLabel="Verifikasi gagal, geser ulang"
-                disabled={resetting || (isPasswordAccount && !resetPassword.trim())}
+                disabled={
+                  resetting ||
+                  (isPasswordAccount && !resetPassword.trim()) ||
+                  (needsWebGoogleReauth && !googleReauthVerified)
+                }
                 onConfirm={handleResetAllData}
               >
                 Geser untuk hapus semua data

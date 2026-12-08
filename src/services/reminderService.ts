@@ -583,11 +583,13 @@ export function buildNativeReminderNotifications(params: {
             allowWhileIdle: true,
           },
         })
-      } else if (dueDayKey === todayKey && notified[dueKey] !== todayKey) {
+      } else if (dueMs <= nowMs + 5_000 && notified[dueKey] !== todayKey) {
+        const dueLabel =
+          dueDayKey === todayKey ? 'Jatuh tempo hari ini' : 'Melewati jatuh tempo'
         notifications.push({
           id: stableNotificationId(dueKey),
           title: item.nativeTitle,
-          body: `Jatuh tempo hari ini sebesar Rp ${item.amount.toLocaleString('id-ID')}.`,
+          body: `${dueLabel} sebesar Rp ${item.amount.toLocaleString('id-ID')}.`,
           channelId: ANDROID_CHANNEL_ID,
           autoCancel: true,
           foreground: true,

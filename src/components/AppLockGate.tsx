@@ -5,6 +5,7 @@ import {
   getAppLockConfig,
   getPinLockoutRemainingMs,
   isAppLockEnabled,
+  shouldForceSignOutForPinLockout,
   verifyAppPin,
 } from '../services/appSecurityService'
 import { DompetkuError } from '../types/dompetku'
@@ -43,7 +44,6 @@ export function AppLockGate({ children }: { children: ReactNode }) {
     const checkElapsedBackground = () => {
       const cfg = getAppLockConfig()
       if (!cfg?.enabled) {
-        setLocked(false)
         hiddenAtRef.current = null
         return
       }
@@ -79,6 +79,7 @@ export function AppLockGate({ children }: { children: ReactNode }) {
     document.addEventListener('visibilitychange', onVisibilityChange)
     window.addEventListener('blur', onBlur)
     window.addEventListener('focus', checkElapsedBackground)
+    window.addEventListener('dompetku:pin-lock-changed', resetIdleTimer)
     resetIdleTimer()
 
     return () => {
@@ -92,6 +93,7 @@ export function AppLockGate({ children }: { children: ReactNode }) {
       document.removeEventListener('visibilitychange', onVisibilityChange)
       window.removeEventListener('blur', onBlur)
       window.removeEventListener('focus', checkElapsedBackground)
+      window.removeEventListener('dompetku:pin-lock-changed', resetIdleTimer)
     }
   }, [locked])
 
@@ -118,6 +120,9 @@ export function AppLockGate({ children }: { children: ReactNode }) {
       if (ok) {
         setLocked(false)
         setPin('')
+      } else if (shouldForceSignOutForPinLockout()) {
+        setError('Terlalu banyak percobaan PIN salah. Mengeluarkan akun demi keamanan.')
+        await signOut()
       } else {
         const nextLockoutMs = getPinLockoutRemainingMs()
         setError(
@@ -135,8 +140,11 @@ export function AppLockGate({ children }: { children: ReactNode }) {
 
   const handleSignOutReset = async () => {
     setSigningOut(true)
+    setError(null)
     try {
       await signOut()
+    } catch (err) {
+      setError(err instanceof DompetkuError ? err.message : 'Gagal keluar dari akun. Coba lagi.')
     } finally {
       setSigningOut(false)
     }

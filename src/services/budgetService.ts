@@ -118,13 +118,7 @@ export function buildBudgetDocId(categoryId: string, periodKey?: string | null):
   return `default_${categoryId}`
 }
 
-/**
- * Resolves effective budget rules for a given month:
- * Priority per category:
- *  1) Month override `{YYYY-MM}_{categoryId}`
- *  2) Default rule `default_{categoryId}`
- *  3) Legacy global rule `{categoryId}`
- */
+// Priority per category: month override > default_{categoryId} > legacy {categoryId}.
 export function resolveEffectiveBudgetsForPeriod(
   budgets: BudgetRule[],
   period: MonthPeriod,

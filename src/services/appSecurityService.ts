@@ -135,6 +135,15 @@ export async function enableAppPinLock(pin: string, lockAfterSeconds = 30): Prom
     localStorage.setItem(PIN_CONFIG_STORAGE_KEY, JSON.stringify(cfg))
     localStorage.removeItem(PIN_ATTEMPT_STORAGE_KEY)
   }
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event('dompetku:pin-lock-changed'))
+  }
+}
+
+export const MAX_HARD_LOCKOUT_ATTEMPTS = 10
+
+export function shouldForceSignOutForPinLockout(): boolean {
+  return readLockoutState().failedAttempts >= MAX_HARD_LOCKOUT_ATTEMPTS
 }
 
 export async function verifyAppPin(pin: string, now = Date.now()): Promise<boolean> {
@@ -177,5 +186,8 @@ export function disableAppPinLock(): void {
   if (typeof localStorage !== 'undefined') {
     localStorage.removeItem(PIN_CONFIG_STORAGE_KEY)
     localStorage.removeItem(PIN_ATTEMPT_STORAGE_KEY)
+  }
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event('dompetku:pin-lock-changed'))
   }
 }

@@ -1,6 +1,4 @@
-/* Liquid Glass Styles — Selective WebGL2 Controls + 60fps CSS Floating Overlays */
-
-/* ==================== 1. Floating Liquid Glass Navbars, Modals & Toasts (CSS GPU) ==================== */
+/* Floating navbars, modals, and toasts */
 
 /* Full-height swipe hit area on short pages so thumb gestures work anywhere on screen */
 .content-container {
@@ -95,11 +93,6 @@
   z-index: 2;
 }
 
-/* Hide legacy CSS slider bar when WebGL2 GlassLens highlight is used inside the active NavLink */
-.mobile-floating-dock[data-glass-host] .mobile-dock-indicator {
-  display: none;
-}
-
 .modal-backdrop {
   background: rgba(15, 23, 42, 0.34);
   backdrop-filter: blur(10px);
@@ -139,7 +132,7 @@
   }
 }
 
-/* ==================== 2. GlassLens Host & Active Highlights ==================== */
+/* GlassLens host and active highlights */
 
 [data-glass-host] {
   position: relative;
@@ -205,7 +198,7 @@
   z-index: 2;
 }
 
-/* ==================== 3. WebGL2 LiquidGlassSwitch ==================== */
+/* LiquidGlassSwitch */
 
 .lg-switch-btn {
   position: relative;
@@ -237,7 +230,7 @@
   max-width: none;
 }
 
-/* ==================== 4. WebGL2 GlassSlideToConfirm ==================== */
+/* GlassSlideToConfirm */
 
 .lg-slide {
   position: relative;

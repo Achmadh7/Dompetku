@@ -19,8 +19,7 @@ import { sanitizeHexColor } from '../lib/iconMap'
 import {
   formatDateKeyInTimezone,
   formatPeriodKey,
-  getActiveUserTimezone,
-  getDatePartsInTimezone,
+  getDaysUntilDateInTimezone,
   parseDateInputMiddayInTimezone,
 } from '../lib/timezone'
 import { createBill, deleteBill, fetchBills, payBill, updateBill } from '../services/billService'
@@ -44,12 +43,7 @@ function getBillBadgeMeta(
   if (item.lastPaidPeriod === currentPeriodKey) {
     return { label: `Lunas ${currentMonthShort}`, statusClass: 'safe' }
   }
-  const tz = getActiveUserTimezone()
-  const dueParts = getDatePartsInTimezone(item.nextDueDate, tz)
-  const todayParts = getDatePartsInTimezone(new Date(), tz)
-  const dueUtc = Date.UTC(dueParts.year, dueParts.month - 1, dueParts.day)
-  const todayUtc = Date.UTC(todayParts.year, todayParts.month - 1, todayParts.day)
-  const diffDays = Math.round((dueUtc - todayUtc) / 86_400_000)
+  const diffDays = getDaysUntilDateInTimezone(item.nextDueDate)
 
   if (diffDays < 0) {
     return { label: `Terlewat ${Math.abs(diffDays)} hr`, statusClass: 'exceeded' }

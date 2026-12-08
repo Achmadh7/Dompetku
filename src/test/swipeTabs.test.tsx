@@ -138,4 +138,27 @@ describe('useSwipeTabs', () => {
     performSwipe(inner, 260, 150, 200, 200, 21)
     expect(onOuter).toHaveBeenCalledWith('pengaturan')
   })
+
+  it('cancels swipe when user drags left then reverses back right before release', () => {
+    const onChange = vi.fn()
+    function CancelHarness() {
+      const { ref } = useSwipeTabs({
+        items: ['beranda', 'analitik'] as const,
+        activeItem: 'beranda',
+        onChange,
+      })
+      return <div ref={ref} data-testid="swipe-area" />
+    }
+    render(<CancelHarness />)
+    const area = screen.getByTestId('swipe-area')
+
+    act(() => {
+      area.dispatchEvent(createTouchEvent('touchstart', 300, 200, 30))
+      area.dispatchEvent(createTouchEvent('touchmove', 230, 202, 30))
+      area.dispatchEvent(createTouchEvent('touchmove', 265, 202, 30))
+      area.dispatchEvent(createTouchEvent('touchend', 265, 202, 30))
+    })
+
+    expect(onChange).not.toHaveBeenCalled()
+  })
 })

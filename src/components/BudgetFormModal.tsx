@@ -54,11 +54,8 @@ export function BudgetFormModal({
   useEffect(() => {
     if (!open) return
     setCategoryId(existing?.categoryId ?? availableCategories[0]?.id ?? '')
-    setLimitText(
-      existing && existing.monthlyLimit > 0
-        ? formatCurrency(existing.monthlyLimit, { withPrefix: false })
-        : '',
-    )
+    const baseLimit = existing?.baseLimit ?? existing?.monthlyLimit ?? 0
+    setLimitText(baseLimit > 0 ? formatCurrency(baseLimit, { withPrefix: false }) : '')
     setAlertThresholdPct(existing?.alertThresholdPct ?? 80)
     setError(null)
   }, [open, existing, availableCategories])

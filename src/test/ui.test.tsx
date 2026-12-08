@@ -407,7 +407,6 @@ describe('LoginPage Liquid Glass & Email Auth', () => {
       fireEvent.click(within(loginView).getByRole('button', { name: /^Masuk$/i }))
       expect(emailShell).toHaveClass('shake-a')
 
-      // Valid login submission works
       fireEvent.change(within(loginView).getByLabelText('Email'), {
         target: { value: 'sari@example.com' },
       })
@@ -702,6 +701,61 @@ describe('BudgetsPage & Beranda Status Anggaran', () => {
         periodKey: null,
         rolloverEnabled: false,
       })
+    })
+  })
+
+  it('pre-fills baseLimit when editing a rollover budget and deletes default budgets without restricting docId', async () => {
+    mockFetchBudgetOverview.mockResolvedValue({
+      year: 2026,
+      month: 12,
+      totalLimit: 1_250_000,
+      totalSpent: 500_000,
+      totalRemaining: 750_000,
+      overallPercent: 40,
+      warningCount: 0,
+      exceededCount: 0,
+      items: [
+        {
+          id: 'default_c1',
+          categoryId: 'c1',
+          categoryName: 'Makan & Minum',
+          iconName: 'restaurant',
+          colorHex: '#EA580C',
+          monthlyLimit: 1_250_000,
+          baseLimit: 1_000_000,
+          rolloverAmount: 250_000,
+          rolloverEnabled: true,
+          isMonthOverride: false,
+          alertThresholdPct: 80,
+          spentAmount: 500_000,
+          remainingAmount: 750_000,
+          usagePercent: 40,
+          status: 'safe',
+        },
+      ],
+    })
+    mockDeleteBudget.mockResolvedValueOnce(undefined)
+
+    render(
+      <DompetkuProvider>
+        <MemoryRouter>
+          <BudgetsPage />
+        </MemoryRouter>
+      </DompetkuProvider>,
+    )
+
+    const editBtn = await screen.findByRole('button', { name: 'Ubah' })
+    fireEvent.click(editBtn)
+    const editDialog = screen.getByRole('dialog', { name: 'Ubah Anggaran Makan & Minum' })
+    expect(within(editDialog).getByPlaceholderText('Contoh: 1.500.000')).toHaveValue('1.000.000')
+    fireEvent.click(within(editDialog).getByRole('button', { name: 'Tutup' }))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Hapus anggaran Makan & Minum' }))
+    const deleteDialog = screen.getByRole('dialog', { name: 'Hapus Anggaran Makan & Minum?' })
+    fireEvent.click(within(deleteDialog).getByRole('button', { name: 'Hapus Anggaran' }))
+
+    await waitFor(() => {
+      expect(mockDeleteBudget).toHaveBeenCalledWith('c1', undefined)
     })
   })
 

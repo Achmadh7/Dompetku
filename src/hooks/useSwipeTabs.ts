@@ -86,6 +86,8 @@ export function useSwipeTabs<T, E extends HTMLElement = HTMLDivElement>({
     let startTime = 0
     let lastX = 0
     let lastTime = 0
+    let lastMoveDx = 0
+    let lastMoveDt = 1
     let axis: 'none' | 'x' | 'y' = 'none'
     let owned = false
     let cleanupTimer: number | null = null
@@ -161,6 +163,8 @@ export function useSwipeTabs<T, E extends HTMLElement = HTMLDivElement>({
       lastX = touch.clientX
       startTime = e.timeStamp || Date.now()
       lastTime = startTime
+      lastMoveDx = 0
+      lastMoveDt = 1
       axis = 'none'
       owned = false
     }
@@ -207,8 +211,13 @@ export function useSwipeTabs<T, E extends HTMLElement = HTMLDivElement>({
 
       if (axis !== 'x') return
 
+      const moveNow = e.timeStamp || Date.now()
+      if (touch.clientX !== lastX) {
+        lastMoveDx = touch.clientX - lastX
+        lastMoveDt = Math.max(1, moveNow - lastTime)
+      }
       lastX = touch.clientX
-      lastTime = e.timeStamp || Date.now()
+      lastTime = moveNow
 
       const cfg = latest.current
       const idx = cfg.items.indexOf(cfg.activeItem)
@@ -232,10 +241,13 @@ export function useSwipeTabs<T, E extends HTMLElement = HTMLDivElement>({
       const dx = touch.clientX - startX
       const now = e.timeStamp || Date.now()
       const dt = Math.max(1, now - startTime)
-      const recentDt = Math.max(1, now - lastTime)
-      const vx = Math.abs(touch.clientX - lastX) / recentDt
+      const endDelta = touch.clientX - lastX
+      const recentDelta = endDelta !== 0 ? endDelta : lastMoveDx
+      const recentDt = endDelta !== 0 ? Math.max(1, now - lastTime) : lastMoveDt
+      const sameDir = recentDelta === 0 || recentDelta * dx > 0
+      const vx = sameDir ? Math.abs(recentDelta) / recentDt : 0
       const avgVx = Math.abs(dx) / dt
-      const speed = Math.max(vx, avgVx)
+      const speed = sameDir ? Math.max(vx, avgVx) : 0
 
       resetTouch(activeTouchId)
 

@@ -179,7 +179,6 @@ export function suggestCategoryForNote(params: {
   const activeCategories = params.categories.filter((c) => !c.isArchived && c.type === params.type)
   if (activeCategories.length === 0) return null
 
-  // 1. User-defined custom rules (highest priority first)
   const customRules = [...(params.customRules ?? [])]
     .filter((r) => r.type === params.type && r.keyword.trim().length >= 2)
     .sort((a, b) => b.priority - a.priority)
@@ -191,7 +190,6 @@ export function suggestCategoryForNote(params: {
     }
   }
 
-  // 2. Built-in Indonesian keyword heuristics
   for (const hint of DEFAULT_KEYWORD_CATEGORY_HINTS) {
     if (hint.type !== params.type) continue
     const matchedKeyword = hint.keywords.some((kw) => normalized.includes(kw))

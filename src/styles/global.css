@@ -636,13 +636,6 @@ h4 {
   min-width: 0;
 }
 
-.metric-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
-  margin-top: 14px;
-}
-
 .metric-box {
   padding: 12px;
   border-radius: 12px;
@@ -1359,8 +1352,6 @@ h4 {
   pointer-events: none;
 }
 
-.mob-dome-curtain,
-.mob-t-panel,
 .google-sheet-backdrop {
   display: none;
 }
@@ -1879,455 +1870,6 @@ h4 {
     overscroll-behavior: none;
   }
 
-  .liquid-page {
-    position: relative;
-    width: 100%;
-    min-height: 100svh;
-    height: auto;
-    background: var(--bg-fallback);
-    justify-content: center;
-    padding: max(12px, env(safe-area-inset-top)) 14px max(12px, env(safe-area-inset-bottom));
-    overflow-x: hidden;
-    overflow-y: auto;
-    overscroll-behavior: none;
-  }
-
-  .liquid-blob-a {
-    width: 280px;
-    height: 280px;
-    top: -60px;
-    left: -60px;
-  }
-
-  .liquid-blob-b {
-    width: 260px;
-    height: 260px;
-    bottom: -60px;
-    right: -60px;
-  }
-
-  @keyframes mobSheenAcross {
-    from {
-      transform: translateX(-110%);
-    }
-
-    to {
-      transform: translateX(110%);
-    }
-  }
-
-  @keyframes mobRowCascade {
-    from {
-      opacity: 0;
-      transform: translateY(10px);
-    }
-
-    to {
-      opacity: 1;
-      transform: translateY(0);
-    }
-  }
-
-  @keyframes mobShakeA {
-
-    0%,
-    100% {
-      transform: translateX(0);
-    }
-
-    25% {
-      transform: translateX(-5px);
-    }
-
-    55% {
-      transform: translateX(4px);
-    }
-
-    80% {
-      transform: translateX(-2px);
-    }
-  }
-
-  @keyframes mobShakeB {
-
-    0%,
-    100% {
-      transform: translateX(0);
-    }
-
-    25% {
-      transform: translateX(-5px);
-    }
-
-    55% {
-      transform: translateX(4px);
-    }
-
-    80% {
-      transform: translateX(-2px);
-    }
-  }
-
-  .liquid-card {
-    --mob-dome-dur: 1050ms;
-    --mob-dome-ease: cubic-bezier(0.65, 0, 0.35, 1);
-
-    position: relative;
-    max-width: 400px;
-    width: 100%;
-    height: min(610px, calc(100svh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom)));
-    min-height: 490px;
-    margin: 0;
-    border-radius: 26px;
-    background: var(--surface-card-solid);
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
-    border: 1px solid rgba(15, 23, 42, 0.08);
-    box-shadow: var(--shadow-float);
-    overflow: hidden;
-  }
-
-  .liquid-card.signing-in {
-    opacity: 0.92;
-    transform: translateY(-8px) scale(0.97);
-  }
-
-  .liquid-top-rim,
-  .liquid-curtain-shell {
-    display: none;
-  }
-
-  .mob-dome-curtain {
-    display: block;
-    position: absolute;
-    left: -8%;
-    width: 116%;
-    height: 292%;
-    top: 0;
-    z-index: 8;
-    border-radius: 130px;
-    background: linear-gradient(180deg, var(--brand-deep) 0%, var(--brand) 16%, var(--brand-deep) 50%, var(--brand) 84%, var(--brand-deep) 100%);
-    transform: translateY(-89.7%);
-    transition: transform var(--mob-dome-dur) var(--mob-dome-ease);
-    pointer-events: none;
-    box-shadow: 0 8px 30px rgba(var(--brand-rgb), 0.22);
-  }
-
-  .liquid-card.is-flipped .mob-dome-curtain {
-    transform: translateY(24%);
-  }
-
-  .mob-t-panel {
-    position: absolute;
-    left: 0;
-    width: 100%;
-    height: 30%;
-    z-index: 10;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    text-align: center;
-    padding: 12px 20px;
-    color: #FFFFFF;
-    gap: 5px;
-    transition:
-      transform calc(var(--mob-dome-dur) * 0.55) var(--mob-dome-ease),
-      opacity calc(var(--mob-dome-dur) * 0.45) ease;
-  }
-
-  .mob-t-panel h2 {
-    margin: 0;
-    font-size: clamp(19px, 5.2vw, 22px);
-    font-weight: 800;
-    letter-spacing: -0.02em;
-    line-height: 1.15;
-    color: #FFFFFF;
-  }
-
-  .mob-t-panel p {
-    margin: 0;
-    font-size: 12.5px;
-    color: rgba(255, 255, 255, 0.9);
-  }
-
-  .mob-t-top {
-    top: 0;
-    transform: translateY(0);
-    opacity: 1;
-    transition-delay: calc(var(--mob-dome-dur) * 0.42);
-  }
-
-  .liquid-card.is-flipped .mob-t-top {
-    transform: translateY(-100%);
-    opacity: 0;
-    pointer-events: none;
-    transition-delay: 0ms;
-  }
-
-  .mob-t-bottom {
-    bottom: 0;
-    transform: translateY(100%);
-    opacity: 0;
-    pointer-events: none;
-    transition-delay: 0ms;
-  }
-
-  .liquid-card.is-flipped .mob-t-bottom {
-    transform: translateY(0);
-    opacity: 1;
-    pointer-events: auto;
-    transition-delay: calc(var(--mob-dome-dur) * 0.42);
-  }
-
-  .mob-t-outline-btn {
-    margin-top: 4px;
-    min-width: 128px;
-    height: 44px;
-    padding: 0 22px;
-    border-radius: 999px;
-    border: 1.5px solid rgba(255, 255, 255, 0.92);
-    background: transparent;
-    color: #FFFFFF;
-    font-size: 13.5px;
-    font-weight: 700;
-    transition:
-      transform 150ms var(--ease-out),
-      background-color 160ms ease;
-  }
-
-  .mob-t-outline-btn:active {
-    transform: scale(0.95);
-    background: rgba(255, 255, 255, 0.16);
-  }
-
-  .liquid-sheet-wrap {
-    display: block;
-    position: absolute;
-    left: 0;
-    top: 30%;
-    width: 100%;
-    height: 70%;
-    z-index: 4;
-    overflow: hidden;
-    touch-action: pinch-zoom;
-    transition: transform calc(var(--mob-dome-dur) * 0.72) var(--mob-dome-ease) calc(var(--mob-dome-dur) * 0.14);
-  }
-
-  .liquid-card.is-flipped .liquid-sheet-wrap {
-    transform: translateY(-42.85%);
-  }
-
-  .liquid-panel {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    padding: 14px 20px 14px;
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    gap: 8px;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    touch-action: pan-y;
-    transform: none !important;
-    transition:
-      opacity calc(var(--mob-dome-dur) * 0.32) ease calc(var(--mob-dome-dur) * 0.38),
-      visibility 0ms linear calc(var(--mob-dome-dur) * 0.38);
-  }
-
-  .liquid-panel.sign-in {
-    opacity: 1;
-    visibility: visible;
-    pointer-events: auto;
-  }
-
-  .liquid-card.is-flipped .liquid-panel.sign-in {
-    transform: none !important;
-    opacity: 0;
-    visibility: hidden;
-    pointer-events: none;
-    transition:
-      opacity calc(var(--mob-dome-dur) * 0.32) ease calc(var(--mob-dome-dur) * 0.12),
-      visibility 0ms linear calc(var(--mob-dome-dur) * 0.44);
-  }
-
-  .liquid-panel.sign-up {
-    left: 0;
-    opacity: 0;
-    visibility: hidden;
-    pointer-events: none;
-    transition:
-      opacity calc(var(--mob-dome-dur) * 0.32) ease calc(var(--mob-dome-dur) * 0.12),
-      visibility 0ms linear calc(var(--mob-dome-dur) * 0.44);
-  }
-
-  .liquid-card.is-flipped .liquid-panel.sign-up {
-    transform: none !important;
-    opacity: 1;
-    visibility: visible;
-    pointer-events: auto;
-    transition:
-      opacity calc(var(--mob-dome-dur) * 0.32) ease calc(var(--mob-dome-dur) * 0.38),
-      visibility 0ms linear calc(var(--mob-dome-dur) * 0.38);
-  }
-
-  .liquid-brand-mini {
-    display: none;
-  }
-
-  .liquid-title {
-    font-size: 22px;
-    text-align: center;
-    margin-bottom: 0;
-  }
-
-  .liquid-subtext {
-    text-align: center;
-    margin: 0 0 2px;
-    font-size: 12px;
-  }
-
-  .liquid-form {
-    gap: 8px;
-  }
-
-  .liquid-form .liquid-field {
-    gap: 3px;
-  }
-
-  .liquid-card .error-box {
-    animation: mobRowCascade 180ms var(--ease-out) both;
-  }
-
-  .liquid-btn-primary {
-    position: relative;
-    overflow: hidden;
-    height: 44px;
-    margin-top: 2px;
-    border-radius: 999px;
-    background: linear-gradient(90deg, var(--brand-deep), var(--brand));
-    box-shadow: 0 8px 18px -4px rgba(var(--brand-rgb), 0.30);
-  }
-
-  .liquid-card.signing-in .liquid-btn-primary::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.28), transparent);
-    animation: mobSheenAcross 650ms linear infinite;
-  }
-
-  .liquid-or {
-    font-size: 11.5px;
-    margin: 1px 0;
-  }
-
-  .liquid-btn-google {
-    height: 44px;
-    min-height: 44px;
-    border-radius: 12px;
-    background: #FFFFFF;
-    border: 1.5px solid rgba(15, 23, 42, 0.14);
-  }
-
-  .liquid-foot {
-    display: none;
-  }
-
-  .liquid-inp-shell {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    height: 44px;
-    padding: 0 12px 0 14px;
-    border-radius: 10px;
-    border: 1.5px solid transparent;
-    background: var(--surface-hover);
-    transition:
-      background-color 150ms ease,
-      border-color 150ms ease,
-      box-shadow 150ms ease;
-  }
-
-  .liquid-inp-shell:focus-within {
-    background: #FFFFFF;
-    border-color: var(--brand);
-    box-shadow: 0 0 0 3px var(--brand-soft);
-  }
-
-  .liquid-inp-ico {
-    order: 2;
-    display: inline-flex;
-    color: var(--text-primary);
-    flex-shrink: 0;
-    transition:
-      transform 180ms var(--ease-out),
-      color 160ms ease;
-  }
-
-  .liquid-pw-wrap .liquid-inp-ico {
-    display: none;
-  }
-
-  .liquid-inp-shell:focus-within .liquid-inp-ico {
-    color: var(--brand);
-    transform: scale(1.08);
-  }
-
-  .liquid-inp-shell.is-invalid {
-    background: #FEF2F2;
-    border-color: var(--expense);
-    box-shadow: 0 0 0 3px var(--expense-bg);
-  }
-
-  .liquid-inp-shell.is-invalid.shake-a {
-    animation: mobShakeA 320ms var(--ease-out);
-  }
-
-  .liquid-inp-shell.is-invalid.shake-b {
-    animation: mobShakeB 320ms var(--ease-out);
-  }
-
-  .liquid-inp-shell.is-invalid .liquid-inp-ico {
-    color: var(--expense);
-  }
-
-  .liquid-inp {
-    order: 1;
-    height: 100%;
-    padding: 0;
-    border: 0;
-    border-radius: 0;
-    background: transparent;
-    box-shadow: none;
-    font-size: 16px;
-  }
-
-  .liquid-inp:focus {
-    background: transparent;
-    border-color: transparent;
-    box-shadow: none;
-  }
-
-  .liquid-pw-toggle {
-    order: 3;
-    position: static;
-    flex-shrink: 0;
-    min-width: 40px;
-    min-height: 44px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    margin-right: -6px;
-  }
-
-  .liquid-btn-primary:active:not(:disabled),
-  .liquid-btn-google:active:not(:disabled) {
-    transform: scale(0.97);
-  }
-
   @keyframes mobGoogleSheetUp {
     from {
       opacity: 0;
@@ -2566,20 +2108,6 @@ h4 {
     background: var(--surface-card-solid);
     border: 1px solid var(--border-brand);
     box-shadow: var(--shadow-float);
-  }
-
-  .mobile-dock-indicator {
-    position: absolute;
-    top: 6px;
-    bottom: 6px;
-    left: 6px;
-    width: calc((100% - 28px) / 5);
-    border-radius: 15px;
-    background: var(--transfer-bg);
-    border: 1px solid var(--border-brand);
-    pointer-events: none;
-    z-index: 0;
-    transition: transform 240ms var(--ease-out);
   }
 
   @media (max-width: 390px) {
@@ -3232,14 +2760,6 @@ h4 {
   margin-bottom: 12px;
 }
 
-.expense-cmp-title {
-  margin: 0;
-  font-family: 'Plus Jakarta Sans', 'IBM Plex Sans', sans-serif;
-  font-size: 15.5px;
-  font-weight: 700;
-  color: var(--text-primary);
-}
-
 .expense-cmp-sub {
   margin: 2px 0 0;
   font-size: 12.5px;
@@ -3734,7 +3254,6 @@ h4 {
   color: var(--warning-text);
 }
 
-/* Custom User Color Buttons: Mint Pemasukan & Red Pengeluaran */
 .dash-cta-pair {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -3857,7 +3376,6 @@ h4 {
   text-overflow: ellipsis;
 }
 
-/* 4 Direct Solid KPI Cards with Full Rupiah Display */
 .dash-kpi-quad {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -3936,7 +3454,6 @@ h4 {
   color: #FFFFFF;
 }
 
-/* Segmented Cashflow Chart (Masuk Green, Keluar Red) */
 .dash-trend-card {
   display: flex;
   flex-direction: column;
@@ -4083,7 +3600,6 @@ h4 {
   gap: 4px 10px;
 }
 
-/* Budget & Obligations refinements */
 .dash-budget-nums {
   display: flex;
   justify-content: space-between;
@@ -4113,7 +3629,6 @@ h4 {
   border: 1px solid var(--border-strong);
 }
 
-/* Aktivitas Terkini: Mint Pills & Clean Solid Ledger */
 .dash-activity-card {
   display: flex;
   flex-direction: column;
@@ -5068,11 +4583,7 @@ h4 {
   }
 }
 
-/* =====================================================================
-   Mobile App Login — Konsep 4 (Botanical Mint Mist · Soft Rounded)
-   Active on Capacitor native APK and mobile viewports (<= 639px).
-   Desktop web login (.liquid-page) remains untouched.
-   ===================================================================== */
+/* Mobile login (native APK and viewports <= 639px) */
 
 html:has(.k4-page),
 body:has(.k4-page),
@@ -5128,7 +4639,6 @@ body:has(.k4-page),
   overflow: clip;
 }
 
-/* 4A: Welcome Mint Calm */
 .k4-welcome-view {
   position: absolute;
   inset: 0;
@@ -5203,7 +4713,6 @@ body:has(.k4-page),
   padding: 0 24px max(28px, env(safe-area-inset-bottom));
 }
 
-/* Shared Brand Lockup: Splash Center -> Glides into Welcome Position */
 .k4-brand-lockup {
   position: relative;
   z-index: 8;
@@ -5297,7 +4806,6 @@ body:has(.k4-page),
   transition-delay: 105ms;
 }
 
-/* 4B: Form Masuk / Daftar Mint Calm */
 .k4-form-view {
   position: absolute;
   inset: 0;
@@ -5491,7 +4999,6 @@ body:has(.k4-page),
   font-weight: 500;
 }
 
-/* Primary & Secondary Soft Rounded CTAs */
 .k4-cta {
   position: relative;
   overflow: hidden;

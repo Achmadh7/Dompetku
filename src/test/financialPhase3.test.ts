@@ -316,6 +316,25 @@ describe('Phase 3 Due Reminders', () => {
     expect(sameDaySchedules[0].foreground).toBe(true)
     expect(firedKeys).toEqual(['bill_b-today:due'])
 
+    const overdueBill: BillItem = {
+      ...bills[0],
+      id: 'b-overdue-past',
+      nextDueDate: new Date('2026-12-08T09:00:00'),
+    }
+    const overdueSchedules = buildNativeReminderNotifications({
+      bills: [overdueBill],
+      installments: [],
+      prefs: {
+        dailyCheckinEnabled: false,
+        dailyHour: 20,
+        dueDebtAlertEnabled: true,
+      },
+      now: afternoonNow,
+    })
+    expect(overdueSchedules).toHaveLength(1)
+    expect(overdueSchedules[0].schedule).toBeUndefined()
+    expect(overdueSchedules[0].body).toContain('Melewati jatuh tempo')
+
     const dedupedSchedules = buildNativeReminderNotifications({
       bills: [sameDayBill],
       installments: [],

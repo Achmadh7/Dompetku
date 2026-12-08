@@ -167,6 +167,18 @@ export function getDaysInMonth(period: MonthPeriod): number {
   return new Date(Date.UTC(period.year, period.month, 0)).getUTCDate()
 }
 
+export function getDaysUntilDateInTimezone(
+  targetDate: Date,
+  now = new Date(),
+  timeZone = getActiveUserTimezone(),
+): number {
+  const targetParts = getDatePartsInTimezone(targetDate, timeZone)
+  const todayParts = getDatePartsInTimezone(now, timeZone)
+  const targetUtc = Date.UTC(targetParts.year, targetParts.month - 1, targetParts.day)
+  const todayUtc = Date.UTC(todayParts.year, todayParts.month - 1, todayParts.day)
+  return Math.round((targetUtc - todayUtc) / 86_400_000)
+}
+
 export function parseDateTimeLocalInTimezone(
   raw: string,
   timeZone = getActiveUserTimezone(),
@@ -179,7 +191,15 @@ export function parseDateTimeLocalInTimezone(
   const hour = Number(m[4])
   const minute = Number(m[5])
   const second = m[6] ? Number(m[6]) : 0
-  if (month < 1 || month > 12 || day < 1 || day > 31 || hour > 23 || minute > 59 || second > 59) {
+  if (
+    month < 1 ||
+    month > 12 ||
+    day < 1 ||
+    day > getDaysInMonth({ year, month }) ||
+    hour > 23 ||
+    minute > 59 ||
+    second > 59
+  ) {
     return null
   }
   const midnight = zonedMidnightToUtcDate(year, month, day, timeZone)
@@ -195,7 +215,7 @@ export function parseDateInputMiddayInTimezone(
   const year = Number(m[1])
   const month = Number(m[2])
   const day = Number(m[3])
-  if (month < 1 || month > 12 || day < 1 || day > 31) return null
+  if (month < 1 || month > 12 || day < 1 || day > getDaysInMonth({ year, month })) return null
   const midnight = zonedMidnightToUtcDate(year, month, day, timeZone)
   return new Date(midnight.getTime() + 12 * 60 * 60 * 1000)
 }

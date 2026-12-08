@@ -42,6 +42,7 @@ import {
   formatPeriodKey,
   getActiveUserTimezone,
   getDatePartsInTimezone,
+  getDaysUntilDateInTimezone,
   parseDateInputMiddayInTimezone,
 } from '../lib/timezone'
 import { fetchCashflowTrend, fetchMonthlySummary } from '../services/analyticsService'
@@ -97,14 +98,7 @@ function getDueDayStatus(
   dueDate: Date,
   fallbackLabel: string,
 ): { label: string; tone: 'safe' | 'warning' | 'exceeded' } {
-  const tz = getActiveUserTimezone()
-  const dueParts = getDatePartsInTimezone(dueDate, tz)
-  const todayParts = getDatePartsInTimezone(new Date(), tz)
-  const diffDays = Math.round(
-    (Date.UTC(dueParts.year, dueParts.month - 1, dueParts.day) -
-      Date.UTC(todayParts.year, todayParts.month - 1, todayParts.day)) /
-      86_400_000,
-  )
+  const diffDays = getDaysUntilDateInTimezone(dueDate)
   if (diffDays < 0) return { label: `Terlewat ${Math.abs(diffDays)} hr`, tone: 'exceeded' }
   if (diffDays === 0) return { label: 'Hari ini', tone: 'warning' }
   if (diffDays === 1) return { label: 'Besok', tone: 'warning' }

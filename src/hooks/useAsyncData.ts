@@ -51,10 +51,6 @@ function writeCachedView(scopedKey: string | null, value: unknown): void {
   viewCache.set(scopedKey, value)
 }
 
-export function clearAsyncViewCache(): void {
-  viewCache.clear()
-}
-
 export function useAsyncData<T>(
   fetcher: () => Promise<T>,
   deps: readonly unknown[],

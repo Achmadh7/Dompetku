@@ -167,7 +167,6 @@ export function TransactionFormModal() {
     }
   }, [txModal.open, txModal.initialType, existing])
 
-  // Sync valid category whenever transaction type or options change
   useEffect(() => {
     if (isLegacyTransfer) return
     const matchingCats = categories.filter((c) => c.type === type)
@@ -176,7 +175,6 @@ export function TransactionFormModal() {
     }
   }, [type, categories, categoryId, isLegacyTransfer])
 
-  // Local keyword auto-categorization while typing a note on new transactions
   useEffect(() => {
     if (!txModal.open || isEditing || isLegacyTransfer || manualCategoryPickedRef.current) {
       return

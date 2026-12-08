@@ -8,6 +8,8 @@ import {
   getAppLockConfig,
   getPinLockoutRemainingMs,
   isAppLockEnabled,
+  MAX_HARD_LOCKOUT_ATTEMPTS,
+  shouldForceSignOutForPinLockout,
   verifyAppPin,
 } from '../services/appSecurityService'
 import { DompetkuError } from '../types/dompetku'
@@ -139,12 +141,15 @@ describe('Security Hardening Verification (Phase 1)', () => {
     )
     expect(fileExportPlugin).toContain('MediaStore.Downloads.EXTERNAL_CONTENT_URI')
     expect(fileExportPlugin).toContain('sanitizeFileName(')
+    expect(fileExportPlugin).toContain('allowedExportUris')
+    expect(fileExportPlugin).toContain('Intent.createChooser')
 
     const buildGradle = fs.readFileSync(path.join(ROOT, 'android/app/build.gradle'), 'utf8')
     expect(buildGradle).not.toContain(': signingConfigs.debug')
 
     const capConfig = fs.readFileSync(path.join(ROOT, 'capacitor.config.ts'), 'utf8')
     expect(capConfig).toContain('allowNavigation')
+    expect(capConfig).not.toContain('accounts.google.com')
     expect(capConfig).toContain('webContentsDebuggingEnabled: false')
     expect(capConfig).toContain('allowMixedContent: false')
 
@@ -153,6 +158,8 @@ describe('Security Hardening Verification (Phase 1)', () => {
       'utf8',
     )
     expect(filePaths).not.toContain('external-path')
+    expect(filePaths).toContain('path="exports/"')
+    expect(filePaths).not.toContain('path="."')
 
     const netSec = fs.readFileSync(
       path.join(ROOT, 'android/app/src/main/res/xml/network_security_config.xml'),
@@ -163,5 +170,15 @@ describe('Security Hardening Verification (Phase 1)', () => {
     const sw = fs.readFileSync(path.join(ROOT, 'public/sw.js'), 'utf8')
     expect(sw).toContain('googleapis.com')
     expect(sw).toContain('firebaseio.com')
+  })
+
+  it('requires hard sign-out after reaching MAX_HARD_LOCKOUT_ATTEMPTS even if clock jumps ahead', async () => {
+    await enableAppPinLock('2580', 30)
+    let now = 1_700_000_000_000
+    for (let i = 0; i < MAX_HARD_LOCKOUT_ATTEMPTS; i += 1) {
+      await verifyAppPin('0000', now)
+      now += 600_000
+    }
+    expect(shouldForceSignOutForPinLockout()).toBe(true)
   })
 })

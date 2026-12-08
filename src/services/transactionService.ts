@@ -368,7 +368,7 @@ export async function createTransaction(input: TransactionInput): Promise<Transa
     await ensureMonthlyAggregateSeededForPeriod(userId, period)
 
     const created = await runTransaction(db, async (tx) => {
-      // Idempotency guard: if this clientRequestId was already committed, return it without re-applying deltas!
+      // Idempotency guard: return existing doc without re-applying deltas.
       const existingTxSnap = await tx.get(txRef)
       if (existingTxSnap.exists()) {
         const existingData = existingTxSnap.data()

@@ -93,7 +93,10 @@ export function BudgetsPage() {
     setDeleting(true)
     setActionError(null)
     try {
-      await deleteBudget(deleteTarget.categoryId, { docId: deleteTarget.id })
+      await deleteBudget(
+        deleteTarget.categoryId,
+        deleteTarget.isMonthOverride ? { docId: deleteTarget.id } : undefined,
+      )
       setDeleteTarget(null)
       showToast({
         tone: 'info',

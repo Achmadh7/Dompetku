@@ -237,6 +237,11 @@ function isTransientSyncError(err: unknown): boolean {
     msg.includes('offline') ||
     msg.includes('timeout') ||
     msg.includes('waktu habis') ||
+    msg.includes('batas waktu') ||
+    msg.includes('koneksi') ||
+    msg.includes('terhubung') ||
+    msg.includes('deadline-exceeded') ||
+    msg.includes('failed to fetch') ||
     msg.includes('unavailable') ||
     msg.includes('network')
   )

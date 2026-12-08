@@ -132,7 +132,6 @@ describe('TransactionFormModal', () => {
     expect(screen.getByRole('heading', { name: 'Catat Pengeluaran' })).toBeInTheDocument()
     expect(screen.queryByRole('group', { name: 'Jenis transaksi' })).not.toBeInTheDocument()
 
-    // Empty amount triggers validation message
     fireEvent.click(screen.getByRole('button', { name: 'Simpan Pengeluaran' }))
     expect(screen.getByRole('alert')).toHaveTextContent('Nominal harus lebih besar dari Rp 0.')
 

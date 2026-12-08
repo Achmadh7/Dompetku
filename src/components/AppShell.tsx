@@ -256,15 +256,6 @@ export function AppShell() {
               value={activeMobileIndex >= 0 ? activeMobileIndex : null}
               itemSelector="a.mobile-dock-btn"
             />
-            {activeMobileIndex >= 0 && (
-              <div
-                className="mobile-dock-indicator"
-                aria-hidden="true"
-                style={{
-                  transform: `translateX(calc(${activeMobileIndex} * (100% + 4px)))`,
-                }}
-              />
-            )}
             {MOBILE_NAV_ITEMS.map(({ to, label, icon: Icon }) => (
               <NavLink
                 key={to}

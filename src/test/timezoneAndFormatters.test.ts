@@ -6,6 +6,8 @@ import {
   getCurrentMonthPeriodInTimezone,
   getPeriodRangeInTimezone,
   isDateInPeriod,
+  parseDateInputMiddayInTimezone,
+  parseDateTimeLocalInTimezone,
   setActiveUserTimezone,
   zonedMidnightToUtcDate,
 } from '../lib/timezone'
@@ -40,6 +42,13 @@ describe('Timezone Helpers (users/{uid}.timezone)', () => {
     expect(setActiveUserTimezone('Invalid/Zone')).toBe('Asia/Jakarta')
     expect(setActiveUserTimezone('Asia/Makassar')).toBe('Asia/Makassar')
     setActiveUserTimezone('Asia/Jakarta')
+  })
+
+  it('rejects non-existent calendar dates while allowing valid leap days', () => {
+    expect(parseDateInputMiddayInTimezone('2026-02-31', 'Asia/Jakarta')).toBeNull()
+    expect(parseDateInputMiddayInTimezone('2026-02-29', 'Asia/Jakarta')).toBeNull()
+    expect(parseDateTimeLocalInTimezone('2026-04-31T10:30', 'Asia/Jakarta')).toBeNull()
+    expect(parseDateInputMiddayInTimezone('2024-02-29', 'Asia/Jakarta')).not.toBeNull()
   })
 })
 

@@ -43,12 +43,7 @@ export function clearKnownAggregatePeriods(): void {
   inFlightAggregateSeeds.clear()
 }
 
-/**
- * Ensures `monthly_aggregates/{YYYY-MM}` exists with a complete historical baseline
- * before incremental transaction deltas are applied.
- * Prevents legacy users (who had transactions before aggregates existed) from getting
- * partial/undercounted monthly summaries when adding or editing a single transaction.
- */
+// Seeds monthly_aggregates/{YYYY-MM} from raw history before applying incremental deltas.
 export async function ensureMonthlyAggregateSeededForPeriod(
   userId: string,
   period: MonthPeriod,
