@@ -2,8 +2,9 @@
 
 > A multi-wallet personal finance app for tracking income, expenses, monthly bills, installments, savings goals, category budgets, and multi-sheet Excel exports across web (PWA) and Android. Authenticated per user via Firebase Authentication and synced to Cloud Firestore with IndexedDB persistence and an offline write outbox.
 
-- Version: 2.0.0 · Live web: https://dompetkuu.web.app · Android: 8.0+ (API 26), package `id.dompetku.dompetku`
-- Architecture: [ARCHITECTURE.md](ARCHITECTURE.md) (English) · [arsitektur.md](arsitektur.md) (Bahasa Indonesia) for system diagrams, Firestore schema, offline sync flow, chunk splitting, and security controls
+- Version: 1.0.0 · Android: 8.0+ (API 26), package `id.dompetku.dompetku` (`dompetku-v1.0.0-release.apk`)
+- Architecture: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (English) · [docs/arsitektur.md](docs/arsitektur.md) (Bahasa Indonesia)
+- Changelog: [CHANGELOG.md](CHANGELOG.md) · License: [MIT](LICENSE)
 - Time zone: `Asia/Jakarta` (WIB) default for period boundaries, with per-user timezone support in Firestore profile
 
 ## Contents
@@ -13,6 +14,7 @@
 - [Project structure](#project-structure)
 - [Data and privacy](#data-and-privacy)
 - [FAQ](#faq)
+- [License](#license)
 
 ## Features
 
@@ -57,7 +59,8 @@
 
 ## Project structure
 
-- [`ARCHITECTURE.md`](ARCHITECTURE.md) and [`arsitektur.md`](arsitektur.md) document the full system topology, Firestore schema, offline outbox flow, security model, and bundle splitting (English and Bahasa Indonesia).
+- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) and [`docs/arsitektur.md`](docs/arsitektur.md) document the full system topology, Firestore schema, offline outbox flow, security model, and bundle splitting (English and Bahasa Indonesia).
+- [`CHANGELOG.md`](CHANGELOG.md) and [`LICENSE`](LICENSE) track release notes and MIT license terms.
 - [`.github/workflows/android-apk.yml`](.github/workflows/android-apk.yml) runs `typecheck`, `npm test`, `npm run build`, and `npm audit` on `main` pushes/PRs, plus Debug and signed R8 Release APK builds on `workflow_dispatch`.
 - [`firebase.json`](firebase.json), [`firestore.rules`](firestore.rules), [`firestore.indexes.json`](firestore.indexes.json) configure Firebase Hosting (`site: "dompetkuu"`, `public: "dist"`, CSP and security headers) and owner-only Firestore rules.
 - [`capacitor.config.ts`](capacitor.config.ts) and [`android/`](android/) contain the native Android project (`id.dompetku.dompetku`), adaptive icons, splash assets, `FileExportPlugin.java`, and release R8 configuration.
@@ -82,3 +85,7 @@
 - How are bills, installments, and goals organized? Recurring monthly obligations go in Tagihan (`/dompet?tab=tagihan`), multi-period payoff plans go in Cicilan (`/dompet?tab=cicilan`), and savings targets go in Target (`/dompet?tab=target`).
 - Which GitHub secrets does CI require for Release APKs? Manual `workflow_dispatch` runs of `build-release` on `main` require four repository secrets (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`, `ANDROID_STORE_PASSWORD`); `build-debug` builds unsigned debug APKs without secrets.
 - Does local development require an `.env` file? No. [`src/lib/firebase.ts`](src/lib/firebase.ts) defaults to the configured project settings and reads optional `VITE_*` variables only when overridden.
+
+## License
+
+Released under the [MIT License](LICENSE). Copyright (c) 2026 Achmad Hidayaullah.
