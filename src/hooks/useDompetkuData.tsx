@@ -183,7 +183,7 @@ export function DompetkuProvider({ children }: { children: ReactNode }) {
 
     const pwaReminderTimer = window.setInterval(() => {
       void triggerPwaBackgroundReminderCheck()
-    }, 15 * 60 * 1000)
+    }, 60 * 1000)
 
     return () => {
       active = false

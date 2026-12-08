@@ -26,12 +26,15 @@ import { fetchBills } from '../services/billService'
 import { fetchInstallments } from '../services/installmentService'
 import {
   dispatchLocalNotificationIfPermitted,
+  getExactAlarmPermissionStatus,
   getPwaBackgroundSupport,
   getReminderPermissionStatus,
   getReminderPreferences,
+  requestExactAlarmPermission,
   requestReminderPermission,
   saveReminderPreferences,
   syncDeviceReminderNotifications,
+  type ExactAlarmStatus,
   type PwaBackgroundSupport,
   type ReminderPermissionStatus,
   type ReminderPreferences,
@@ -68,12 +71,28 @@ export function SettingsPage() {
     getReminderPreferences(),
   )
   const [notifPerm, setNotifPerm] = useState<ReminderPermissionStatus>('prompt')
+  const [exactAlarmPerm, setExactAlarmPerm] = useState<ExactAlarmStatus>('unsupported')
   const [bgSupport, setBgSupport] = useState<PwaBackgroundSupport>('service-worker')
   const [reminderBusy, setReminderBusy] = useState(false)
 
   useEffect(() => {
-    void getReminderPermissionStatus().then(setNotifPerm)
-    void getPwaBackgroundSupport().then(setBgSupport)
+    const refreshPermissionStates = () => {
+      void getReminderPermissionStatus().then(setNotifPerm)
+      void getExactAlarmPermissionStatus().then(setExactAlarmPerm)
+      void getPwaBackgroundSupport().then(setBgSupport)
+    }
+    refreshPermissionStates()
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        refreshPermissionStates()
+      }
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+    document.addEventListener('resume', refreshPermissionStates)
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility)
+      document.removeEventListener('resume', refreshPermissionStates)
+    }
   }, [])
 
   useEffect(() => {
@@ -242,6 +261,8 @@ export function SettingsPage() {
     try {
       const nextPerm = await requestReminderPermission()
       setNotifPerm(nextPerm)
+      const nextExact = await getExactAlarmPermissionStatus()
+      setExactAlarmPerm(nextExact)
       const nextBg = await getPwaBackgroundSupport()
       setBgSupport(nextBg)
       if (nextPerm === 'granted') {
@@ -254,9 +275,11 @@ export function SettingsPage() {
           tone: 'success',
           title: 'Izin notifikasi diaktifkan',
           description:
-            nextBg === 'periodic-sync'
-              ? 'Notifikasi latar belakang PWA telah dijadwalkan otomatis.'
-              : undefined,
+            nextBg === 'native' && nextExact === 'denied'
+              ? 'Aktifkan juga Alarm Tepat Waktu agar notifikasi tidak tertunda saat aplikasi ditutup.'
+              : nextBg === 'periodic-sync'
+                ? 'Notifikasi latar belakang PWA telah dijadwalkan otomatis.'
+                : undefined,
         })
       } else if (nextPerm === 'denied') {
         showToast({
@@ -271,6 +294,28 @@ export function SettingsPage() {
         title: 'Gagal meminta izin notifikasi',
         description: 'Silakan coba lagi dari pengaturan perangkat atau browser.',
       })
+    } finally {
+      setReminderBusy(false)
+    }
+  }
+
+  const handleRequestExactAlarm = async () => {
+    setReminderBusy(true)
+    try {
+      const nextExact = await requestExactAlarmPermission()
+      setExactAlarmPerm(nextExact)
+      if (nextExact === 'granted') {
+        const [bills, installments] = await Promise.all([
+          fetchBills().catch(() => []),
+          fetchInstallments().catch(() => []),
+        ])
+        await syncDeviceReminderNotifications({ bills, installments, prefs: reminderPrefs })
+        showToast({
+          tone: 'success',
+          title: 'Alarm tepat waktu aktif',
+          description: 'Pengingat tagihan dan cicilan akan berbunyi meski aplikasi ditutup.',
+        })
+      }
     } finally {
       setReminderBusy(false)
     }
@@ -304,9 +349,11 @@ export function SettingsPage() {
 
   const bgSupportCopy =
     bgSupport === 'native'
-      ? 'Pada aplikasi Android, pengingat jatuh tempo dan cek harian dijadwalkan lokal dan tetap masuk meski aplikasi ditutup.'
+      ? exactAlarmPerm === 'denied'
+        ? 'Izin notifikasi aktif, tetapi Android 12+ dapat menunda pengingat sampai aplikasi dibuka jika izin Alarm & pengingat belum dinyalakan.'
+        : 'Pengingat jatuh tempo H-1, hari-H, dan cek harian dijadwalkan dengan alarm sistem Android sehingga tetap masuk meski aplikasi ditutup.'
       : bgSupport === 'periodic-sync'
-        ? 'Notifikasi latar belakang PWA aktif melalui Service Worker dan Periodic Background Sync sehingga pengingat tetap dicek meski tab ditutup.'
+        ? 'Notifikasi latar belakang PWA aktif melalui Service Worker. Saat tab tertutup, waktu bangun latar belakang tetap mengikuti kebijakan hemat baterai browser.'
         : bgSupport === 'service-worker'
           ? 'Notifikasi PWA berjalan melalui Service Worker saat aplikasi dibuka atau aktif di latar belakang browser. Untuk pengecekan otomatis saat aplikasi ditutup penuh, pasang sebagai PWA di Chrome/Edge atau gunakan APK Android.'
           : 'Browser ini belum mendukung Notification API untuk pengingat perangkat.'
@@ -588,7 +635,9 @@ export function SettingsPage() {
                       {notifPerm === 'granted' && (
                         <span className="settings-badge-mint">
                           {bgSupport === 'native'
-                            ? 'Latar Belakang Android'
+                            ? exactAlarmPerm === 'granted'
+                              ? 'Alarm Tepat Waktu Aktif'
+                              : 'Latar Belakang Android'
                             : bgSupport === 'periodic-sync'
                               ? 'PWA Latar Belakang Aktif'
                               : 'Service Worker Aktif'}
@@ -607,6 +656,16 @@ export function SettingsPage() {
                       onClick={() => void handleRequestNotifPermission()}
                     >
                       Aktifkan Izin
+                    </button>
+                  )}
+                  {notifPerm === 'granted' && bgSupport === 'native' && exactAlarmPerm === 'denied' && (
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      disabled={reminderBusy}
+                      onClick={() => void handleRequestExactAlarm()}
+                    >
+                      Aktifkan Alarm
                     </button>
                   )}
                 </div>

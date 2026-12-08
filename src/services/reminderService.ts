@@ -5,7 +5,8 @@ import { fetchBills } from './billService'
 import { fetchInstallments } from './installmentService'
 
 const REMINDER_PREFS_KEY = 'dompetku.reminders.v1'
-const ANDROID_CHANNEL_ID = 'dompetku-reminders'
+const NATIVE_IMMEDIATE_LOG_KEY = 'dompetku.native_immediate.v1'
+const ANDROID_CHANNEL_ID = 'dompetku-reminders-v2'
 const DAILY_CHECKIN_NOTIFICATION_ID = 100
 const DUE_NOTIFICATION_ID_BASE = 1000
 const MAX_SCHEDULED_DUE_NOTIFICATIONS = 25
@@ -17,6 +18,7 @@ const PWA_PERIODIC_SYNC_TAG = 'dompetku-reminder-check'
 const PWA_PERIODIC_MIN_INTERVAL_MS = 60 * 60 * 1000
 
 export type ReminderPermissionStatus = 'granted' | 'denied' | 'prompt' | 'unsupported'
+export type ExactAlarmStatus = 'granted' | 'denied' | 'unsupported'
 export type PwaBackgroundSupport = 'native' | 'periodic-sync' | 'service-worker' | 'unsupported'
 
 export interface ReminderPreferences {
@@ -196,6 +198,47 @@ function stableNotificationId(rawKey: string): number {
   return DUE_NOTIFICATION_ID_BASE + (Math.abs(hash) % 1_000_000_000)
 }
 
+function getLocalDayKey(date: Date): string {
+  const y = date.getFullYear()
+  const m = String(date.getMonth() + 1).padStart(2, '0')
+  const d = String(date.getDate()).padStart(2, '0')
+  return `${y}-${m}-${d}`
+}
+
+function readNativeImmediateLog(todayKey: string): Record<string, string> {
+  if (typeof localStorage === 'undefined') return {}
+  try {
+    const raw = localStorage.getItem(NATIVE_IMMEDIATE_LOG_KEY)
+    if (!raw) return {}
+    const parsed = JSON.parse(raw) as Record<string, string>
+    const filtered: Record<string, string> = {}
+    for (const [k, v] of Object.entries(parsed)) {
+      if (v === todayKey) filtered[k] = v
+    }
+    return filtered
+  } catch {
+    return {}
+  }
+}
+
+function writeNativeImmediateLog(log: Record<string, string>): void {
+  if (typeof localStorage === 'undefined') return
+  try {
+    localStorage.setItem(NATIVE_IMMEDIATE_LOG_KEY, JSON.stringify(log))
+  } catch {
+    // Ignore storage quota or private-mode errors.
+  }
+}
+
+function clearNativeImmediateLog(): void {
+  if (typeof localStorage === 'undefined') return
+  try {
+    localStorage.removeItem(NATIVE_IMMEDIATE_LOG_KEY)
+  } catch {
+    // Ignore cleanup errors.
+  }
+}
+
 async function ensureNativeChannel(): Promise<void> {
   if (!Capacitor.isNativePlatform()) return
   await LocalNotifications.createChannel({
@@ -203,8 +246,29 @@ async function ensureNativeChannel(): Promise<void> {
     name: 'Pengingat Dompetku',
     description: 'Pengingat jatuh tempo tagihan, cicilan, dan catatan harian',
     importance: 4,
-    visibility: 0,
+    visibility: 1,
+    vibration: true,
   }).catch(() => undefined)
+}
+
+export async function getExactAlarmPermissionStatus(): Promise<ExactAlarmStatus> {
+  if (!Capacitor.isNativePlatform()) return 'unsupported'
+  try {
+    const result = await LocalNotifications.checkExactNotificationSetting()
+    return result.exact_alarm === 'granted' ? 'granted' : 'denied'
+  } catch {
+    return 'unsupported'
+  }
+}
+
+export async function requestExactAlarmPermission(): Promise<ExactAlarmStatus> {
+  if (!Capacitor.isNativePlatform()) return 'unsupported'
+  try {
+    const result = await LocalNotifications.changeExactNotificationSetting()
+    return result.exact_alarm === 'granted' ? 'granted' : 'denied'
+  } catch {
+    return 'unsupported'
+  }
 }
 
 async function writePwaReminderScheduleToIdb(payload: PwaReminderSchedulePayload): Promise<void> {
@@ -349,7 +413,7 @@ export async function dispatchLocalNotificationIfPermitted(
           body,
           channelId: ANDROID_CHANNEL_ID,
           autoCancel: true,
-          isExactNotification: false,
+          isExactNotification: true,
           schedule: { at: new Date(Date.now() + 1200), allowWhileIdle: true },
         },
       ],
@@ -383,8 +447,13 @@ export function buildNativeReminderNotifications(params: {
   installments?: InstallmentItem[]
   prefs: ReminderPreferences
   now?: Date
+  alreadyNotifiedKeys?: Record<string, string>
+  onImmediateScheduled?: (key: string) => void
 }): LocalNotificationSchema[] {
   const now = params.now ?? new Date()
+  const nowMs = now.getTime()
+  const todayKey = getLocalDayKey(now)
+  const notified = params.alreadyNotifiedKeys ?? {}
   const notifications: LocalNotificationSchema[] = []
 
   if (params.prefs.dailyCheckinEnabled) {
@@ -394,7 +463,7 @@ export function buildNativeReminderNotifications(params: {
       body: 'Catat pemasukan dan pengeluaran hari ini agar saldo tetap akurat.',
       channelId: ANDROID_CHANNEL_ID,
       autoCancel: true,
-      isExactNotification: false,
+      isExactNotification: true,
       schedule: {
         on: { hour: params.prefs.dailyHour, minute: 0 },
         repeats: true,
@@ -407,28 +476,69 @@ export function buildNativeReminderNotifications(params: {
     const upcoming = collectActiveReminderTargets(params)
 
     for (const item of upcoming.slice(0, MAX_SCHEDULED_DUE_NOTIFICATIONS)) {
-      const oneDayBeforeMs = item.dueDate.getTime() - 24 * 60 * 60 * 1000
-      let fireAtMs: number
-      if (oneDayBeforeMs > now.getTime() + 60_000) {
-        fireAtMs = oneDayBeforeMs
-      } else if (item.dueDate.getTime() > now.getTime() + 60_000) {
-        fireAtMs = Math.min(item.dueDate.getTime(), now.getTime() + 5 * 60_000)
-      } else {
-        continue
+      const dueMs = item.dueDate.getTime()
+      const oneDayBeforeMs = dueMs - 24 * 60 * 60 * 1000
+      const dueDayKey = getLocalDayKey(item.dueDate)
+      const h1Key = `${item.key}:h1`
+      const dueKey = `${item.key}:due`
+
+      if (oneDayBeforeMs > nowMs + 60_000) {
+        notifications.push({
+          id: stableNotificationId(h1Key),
+          title: item.nativeTitle,
+          body: `Jatuh tempo besok sebesar Rp ${item.amount.toLocaleString('id-ID')}.`,
+          channelId: ANDROID_CHANNEL_ID,
+          autoCancel: true,
+          isExactNotification: true,
+          schedule: {
+            at: new Date(oneDayBeforeMs),
+            allowWhileIdle: true,
+          },
+        })
+      } else if (dueMs > nowMs + 60_000 && notified[h1Key] !== todayKey) {
+        notifications.push({
+          id: stableNotificationId(h1Key),
+          title: item.nativeTitle,
+          body: `Segera jatuh tempo sebesar Rp ${item.amount.toLocaleString('id-ID')}.`,
+          channelId: ANDROID_CHANNEL_ID,
+          autoCancel: true,
+          isExactNotification: true,
+          schedule: {
+            at: new Date(nowMs + 15_000),
+            allowWhileIdle: true,
+          },
+        })
+        params.onImmediateScheduled?.(h1Key)
       }
 
-      notifications.push({
-        id: stableNotificationId(item.key),
-        title: item.nativeTitle,
-        body: item.nativeBody,
-        channelId: ANDROID_CHANNEL_ID,
-        autoCancel: true,
-        isExactNotification: false,
-        schedule: {
-          at: new Date(fireAtMs),
-          allowWhileIdle: true,
-        },
-      })
+      if (dueMs > nowMs + 60_000) {
+        notifications.push({
+          id: stableNotificationId(dueKey),
+          title: item.nativeTitle,
+          body: `Jatuh tempo hari ini sebesar Rp ${item.amount.toLocaleString('id-ID')}.`,
+          channelId: ANDROID_CHANNEL_ID,
+          autoCancel: true,
+          isExactNotification: true,
+          schedule: {
+            at: new Date(dueMs),
+            allowWhileIdle: true,
+          },
+        })
+      } else if (dueDayKey === todayKey && notified[dueKey] !== todayKey) {
+        notifications.push({
+          id: stableNotificationId(dueKey),
+          title: item.nativeTitle,
+          body: `Jatuh tempo hari ini sebesar Rp ${item.amount.toLocaleString('id-ID')}.`,
+          channelId: ANDROID_CHANNEL_ID,
+          autoCancel: true,
+          isExactNotification: true,
+          schedule: {
+            at: new Date(nowMs + 15_000),
+            allowWhileIdle: true,
+          },
+        })
+        params.onImmediateScheduled?.(dueKey)
+      }
     }
   }
 
@@ -486,18 +596,33 @@ export async function syncDeviceReminderNotifications(params: {
     }).catch(() => undefined)
   }
 
+  const now = new Date()
+  const todayKey = getLocalDayKey(now)
+  const immediateLog = readNativeImmediateLog(todayKey)
+  let logDirty = false
+
   const items = buildNativeReminderNotifications({
     bills: params.bills,
     installments: params.installments,
     prefs,
+    now,
+    alreadyNotifiedKeys: immediateLog,
+    onImmediateScheduled: (key) => {
+      immediateLog[key] = todayKey
+      logDirty = true
+    },
   })
   if (items.length === 0) return 0
 
   await LocalNotifications.schedule({ notifications: items })
+  if (logDirty) {
+    writeNativeImmediateLog(immediateLog)
+  }
   return items.length
 }
 
 export async function cancelAllScheduledReminders(): Promise<void> {
+  clearNativeImmediateLog()
   if (!Capacitor.isNativePlatform()) {
     await clearPwaReminderScheduleFromIdb()
     const reg = await getReadyServiceWorkerRegistration()

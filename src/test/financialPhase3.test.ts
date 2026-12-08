@@ -288,7 +288,44 @@ describe('Phase 3 Due Reminders', () => {
     expect(nativeSchedules.length).toBeGreaterThanOrEqual(3)
     expect(nativeSchedules[0].id).toBe(100)
     expect(nativeSchedules[0].schedule?.on).toEqual({ hour: 20, minute: 0 })
-    expect(nativeSchedules.every((item) => item.isExactNotification === false)).toBe(true)
+    expect(nativeSchedules.every((item) => item.isExactNotification === true)).toBe(true)
+    expect(nativeSchedules.every((item) => item.channelId === 'dompetku-reminders-v2')).toBe(true)
+
+    // Same-day bill past 09:00 still schedules a 15-second background notification once per day.
+    const afternoonNow = new Date('2026-12-10T15:30:00')
+    const sameDayBill: BillItem = {
+      ...bills[0],
+      id: 'b-today',
+      nextDueDate: new Date('2026-12-10T09:00:00'),
+    }
+    const firedKeys: string[] = []
+    const sameDaySchedules = buildNativeReminderNotifications({
+      bills: [sameDayBill],
+      installments: [],
+      prefs: {
+        dailyCheckinEnabled: false,
+        dailyHour: 20,
+        dueDebtAlertEnabled: true,
+      },
+      now: afternoonNow,
+      onImmediateScheduled: (k) => firedKeys.push(k),
+    })
+    expect(sameDaySchedules).toHaveLength(1)
+    expect(sameDaySchedules[0].schedule?.at?.getTime()).toBe(afternoonNow.getTime() + 15_000)
+    expect(firedKeys).toEqual(['bill_b-today:due'])
+
+    const dedupedSchedules = buildNativeReminderNotifications({
+      bills: [sameDayBill],
+      installments: [],
+      prefs: {
+        dailyCheckinEnabled: false,
+        dailyHour: 20,
+        dueDebtAlertEnabled: true,
+      },
+      now: afternoonNow,
+      alreadyNotifiedKeys: { 'bill_b-today:due': '2026-12-10' },
+    })
+    expect(dedupedSchedules).toHaveLength(0)
 
     const pwaPayload = buildPwaReminderSchedule({
       bills,

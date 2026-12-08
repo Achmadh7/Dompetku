@@ -1,7 +1,7 @@
 // Dompetku App-Shell & Background Reminder Service Worker
 // Firebase & Google Auth/API endpoints stay strictly NetworkOnly.
-const APP_SHELL_CACHE = 'dompetku-shell-v3'
-const STATIC_ASSETS = ['/', '/index.html', '/manifest.json', '/favicon.png']
+const APP_SHELL_CACHE = 'dompetku-shell-v4'
+const STATIC_ASSETS = ['/', '/index.html', '/manifest.json', '/logo.svg', '/favicon.png']
 
 const REMINDER_DB_NAME = 'dompetku-reminders-db'
 const REMINDER_STORE = 'state'
