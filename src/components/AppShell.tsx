@@ -15,6 +15,7 @@ import { useOnlineStatus } from '../hooks/useOnlineStatus'
 import { preloadRoute, schedulePrimaryRoutesPreload } from '../lib/routePreload'
 import { BrandLogo } from './BrandLogo'
 import { IosInstallBanner } from './IosInstallBanner'
+import { LazyGlassLens } from './liquid-glass/LazyLiquidGlass'
 import { MonthSelectorBar } from './MonthSelectorBar'
 import { OfflineBanner, StateLoadingCard } from './StateViews'
 import { TransactionFormModal } from './TransactionFormModal'
@@ -139,7 +140,8 @@ export function AppShell() {
               <span className="brand-text">Dompetku</span>
             </Link>
 
-            <nav className="apple-top-dock" aria-label="Navigasi utama">
+            <nav className="apple-top-dock" data-glass-host="" aria-label="Navigasi utama">
+              <LazyGlassLens value={location.pathname} itemSelector="a.apple-dock-btn" />
               {NAV_GROUPS.map((group, groupIndex) => (
                 <Fragment key={group.label}>
                   {groupIndex > 0 && <span className="apple-dock-sep" aria-hidden="true" />}
@@ -154,10 +156,21 @@ export function AppShell() {
                       onFocus={() => preloadRoute(to)}
                       onTouchStart={() => preloadRoute(to)}
                     >
-                      <Icon size={18} aria-hidden="true" />
-                      <span className="apple-dock-tip" role="tooltip">
-                        {label}
-                      </span>
+                      {({ isActive }) => (
+                        <>
+                          {isActive && (
+                            <span
+                              data-glass-highlight=""
+                              className="lg-lens-highlight"
+                              aria-hidden="true"
+                            />
+                          )}
+                          <Icon size={18} aria-hidden="true" />
+                          <span className="apple-dock-tip" role="tooltip">
+                            {label}
+                          </span>
+                        </>
+                      )}
                     </NavLink>
                   ))}
                 </Fragment>
@@ -219,7 +232,11 @@ export function AppShell() {
         </main>
 
         <div className="mobile-dock-wrap auth-stagger-3">
-          <nav className="mobile-floating-dock" aria-label="Navigasi bawah">
+          <nav className="mobile-floating-dock" data-glass-host="" aria-label="Navigasi bawah">
+            <LazyGlassLens
+              value={activeMobileIndex >= 0 ? activeMobileIndex : null}
+              itemSelector="a.mobile-dock-btn"
+            />
             {activeMobileIndex >= 0 && (
               <div
                 className="mobile-dock-indicator"
@@ -238,8 +255,19 @@ export function AppShell() {
                 onFocus={() => preloadRoute(to)}
                 onTouchStart={() => preloadRoute(to)}
               >
-                <Icon size={18} aria-hidden="true" />
-                <span>{label}</span>
+                {({ isActive }) => (
+                  <>
+                    {isActive && (
+                      <span
+                        data-glass-highlight=""
+                        className="lg-lens-highlight"
+                        aria-hidden="true"
+                      />
+                    )}
+                    <Icon size={18} aria-hidden="true" />
+                    <span>{label}</span>
+                  </>
+                )}
               </NavLink>
             ))}
           </nav>

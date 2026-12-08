@@ -609,7 +609,10 @@ describe('SettingsPage SignOut Modal', () => {
 
     fireEvent.click(deleteDataBtn)
     const dialog = screen.getByRole('dialog', { name: 'Hapus Semua Data?' })
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Hapus Semua Data' }))
+    const slider = await within(dialog).findByRole('slider', {
+      name: /Geser untuk hapus semua data/i,
+    })
+    fireEvent.keyDown(slider, { key: 'End' })
 
     await waitFor(() => {
       expect(mockResetAllUserData).toHaveBeenCalledTimes(1)

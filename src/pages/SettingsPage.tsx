@@ -13,6 +13,11 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { BrandLogo } from '../components/BrandLogo'
 import { IosInstallGuideModal } from '../components/IosInstallBanner'
+import {
+  LazyGlassLens,
+  LazyGlassSlideToConfirm,
+  LazyLiquidGlassSwitch,
+} from '../components/liquid-glass/LazyLiquidGlass'
 import { useAuth } from '../hooks/useAuth'
 import { useDompetku } from '../hooks/useDompetkuData'
 import {
@@ -187,6 +192,7 @@ export function SettingsPage() {
           ? err.message
           : 'Gagal menghapus data. Silakan coba lagi.',
       )
+      throw err
     } finally {
       setResetting(false)
     }
@@ -251,6 +257,7 @@ export function SettingsPage() {
           ? err.message
           : 'Gagal menghapus akun. Pastikan verifikasi ulang berhasil.',
       )
+      throw err
     } finally {
       setSecurityBusy(false)
     }
@@ -412,7 +419,13 @@ export function SettingsPage() {
             </button>
           </section>
 
-          <nav className="glass-card settings-rail-nav" role="tablist" aria-label="Kategori pengaturan">
+          <nav
+            className="glass-card settings-rail-nav"
+            data-glass-host=""
+            role="tablist"
+            aria-label="Kategori pengaturan"
+          >
+            <LazyGlassLens value={activeTab} />
             <button
               type="button"
               role="tab"
@@ -421,6 +434,9 @@ export function SettingsPage() {
               className={`settings-rail-tab${activeTab === 'umum' ? ' active' : ''}`}
               onClick={() => setActiveTab('umum')}
             >
+              {activeTab === 'umum' && (
+                <span data-glass-highlight="" className="lg-lens-highlight" aria-hidden="true" />
+              )}
               <span className="settings-rail-tab-left">
                 <span className="settings-rail-tab-icon" aria-hidden="true">
                   <FileSpreadsheet size={17} />
@@ -441,6 +457,9 @@ export function SettingsPage() {
               className={`settings-rail-tab${activeTab === 'notifikasi' ? ' active' : ''}`}
               onClick={() => setActiveTab('notifikasi')}
             >
+              {activeTab === 'notifikasi' && (
+                <span data-glass-highlight="" className="lg-lens-highlight" aria-hidden="true" />
+              )}
               <span className="settings-rail-tab-left">
                 <span className="settings-rail-tab-icon" aria-hidden="true">
                   <Bell size={17} />
@@ -464,6 +483,9 @@ export function SettingsPage() {
               className={`settings-rail-tab${activeTab === 'keamanan' ? ' active' : ''}`}
               onClick={() => setActiveTab('keamanan')}
             >
+              {activeTab === 'keamanan' && (
+                <span data-glass-highlight="" className="lg-lens-highlight" aria-hidden="true" />
+              )}
               <span className="settings-rail-tab-left">
                 <span className="settings-rail-tab-icon" aria-hidden="true">
                   <Lock size={17} />
@@ -487,6 +509,9 @@ export function SettingsPage() {
               className={`settings-rail-tab${activeTab === 'perangkat' ? ' active' : ''}`}
               onClick={() => setActiveTab('perangkat')}
             >
+              {activeTab === 'perangkat' && (
+                <span data-glass-highlight="" className="lg-lens-highlight" aria-hidden="true" />
+              )}
               <span className="settings-rail-tab-left">
                 <span className="settings-rail-tab-icon" aria-hidden="true">
                   <Smartphone size={17} />
@@ -705,18 +730,15 @@ export function SettingsPage() {
                       Pengingat dikirim sebelum tanggal pembayaran tagihan dan cicilan aktif.
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={reminderPrefs.dueDebtAlertEnabled}
-                    aria-label="Ingatkan jatuh tempo tagihan dan cicilan"
-                    className="settings-switch"
+                  <LazyLiquidGlassSwitch
+                    checked={reminderPrefs.dueDebtAlertEnabled}
+                    ariaLabel="Ingatkan jatuh tempo tagihan dan cicilan"
                     disabled={reminderBusy}
-                    onClick={() =>
+                    onChange={(next) =>
                       void persistAndSyncReminders(
                         {
                           ...reminderPrefs,
-                          dueDebtAlertEnabled: !reminderPrefs.dueDebtAlertEnabled,
+                          dueDebtAlertEnabled: next,
                         },
                         'Pengingat jatuh tempo diperbarui',
                       )
@@ -753,20 +775,17 @@ export function SettingsPage() {
                         </option>
                       ))}
                     </select>
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-checked={reminderPrefs.dailyCheckinEnabled}
-                      aria-label="Pengingat catat transaksi harian"
-                      className="settings-switch"
+                    <LazyLiquidGlassSwitch
+                      checked={reminderPrefs.dailyCheckinEnabled}
+                      ariaLabel="Pengingat catat transaksi harian"
                       disabled={reminderBusy}
-                      onClick={() =>
+                      onChange={(next) =>
                         void persistAndSyncReminders(
                           {
                             ...reminderPrefs,
-                            dailyCheckinEnabled: !reminderPrefs.dailyCheckinEnabled,
+                            dailyCheckinEnabled: next,
                           },
-                          !reminderPrefs.dailyCheckinEnabled
+                          next
                             ? 'Pengingat harian diaktifkan'
                             : 'Pengingat harian dinonaktifkan',
                         )
@@ -1004,22 +1023,26 @@ export function SettingsPage() {
                 {error}
               </div>
             )}
-            <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
+            <div className="modal-danger-actions">
+              <LazyGlassSlideToConfirm
+                size="lg"
+                className="lg-slide-danger"
+                fillClassName="lg-slide-tone-danger"
+                pendingLabel="Menghapus..."
+                successLabel="Akun dihapus"
+                errorLabel="Verifikasi gagal, geser ulang"
+                disabled={securityBusy || (isPasswordAccount && !deletePassword.trim())}
+                onConfirm={handleDeleteAccount}
+              >
+                Geser untuk hapus akun
+              </LazyGlassSlideToConfirm>
               <button
                 type="button"
-                className="btn"
+                className="btn modal-danger-cancel"
                 disabled={securityBusy}
                 onClick={() => setConfirmDeleteAccount(false)}
               >
                 Batal
-              </button>
-              <button
-                type="button"
-                className="btn btn-danger"
-                disabled={securityBusy}
-                onClick={() => void handleDeleteAccount()}
-              >
-                {securityBusy ? 'Menghapus...' : 'Konfirmasi Hapus Akun'}
               </button>
             </div>
           </div>
@@ -1063,22 +1086,26 @@ export function SettingsPage() {
                 {error}
               </div>
             )}
-            <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
+            <div className="modal-danger-actions">
+              <LazyGlassSlideToConfirm
+                size="lg"
+                className="lg-slide-danger"
+                fillClassName="lg-slide-tone-danger"
+                pendingLabel="Menghapus..."
+                successLabel="Data dibersihkan"
+                errorLabel="Verifikasi gagal, geser ulang"
+                disabled={resetting || (isPasswordAccount && !resetPassword.trim())}
+                onConfirm={handleResetAllData}
+              >
+                Geser untuk hapus semua data
+              </LazyGlassSlideToConfirm>
               <button
                 type="button"
-                className="btn"
+                className="btn modal-danger-cancel"
                 disabled={resetting}
                 onClick={() => setConfirmReset(false)}
               >
                 Batal
-              </button>
-              <button
-                type="button"
-                className="btn btn-danger"
-                disabled={resetting}
-                onClick={handleResetAllData}
-              >
-                {resetting ? 'Menghapus...' : 'Hapus Semua Data'}
               </button>
             </div>
           </div>
