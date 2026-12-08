@@ -9,9 +9,10 @@ import {
   Wallet as WalletIcon,
 } from 'lucide-react'
 import { Fragment, Suspense, useEffect, useState } from 'react'
-import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../hooks/useAuth'
 import { useOnlineStatus } from '../hooks/useOnlineStatus'
+import { useSwipeTabs } from '../hooks/useSwipeTabs'
 import { preloadRoute, schedulePrimaryRoutesPreload } from '../lib/routePreload'
 import { BrandLogo } from './BrandLogo'
 import { IosInstallBanner } from './IosInstallBanner'
@@ -47,6 +48,8 @@ const MOBILE_NAV_ITEMS = [
   { to: '/dompet', label: 'Dompet', icon: CreditCard },
   { to: '/pengaturan', label: 'Pengaturan', icon: Settings },
 ] as const
+
+const MOBILE_NAV_PATHS = MOBILE_NAV_ITEMS.map((item) => item.to)
 
 const PAGE_HEADERS: Record<
   string,
@@ -91,6 +94,7 @@ const PAGE_HEADERS: Record<
 
 export function AppShell() {
   const location = useLocation()
+  const navigate = useNavigate()
   const { user, isSigningOut } = useAuth()
   const isOnline = useOnlineStatus()
   const [avatarFailed, setAvatarFailed] = useState(false)
@@ -104,6 +108,18 @@ export function AppShell() {
   const activeMobileIndex = MOBILE_NAV_ITEMS.findIndex(
     (item) => location.pathname === item.to || location.pathname.startsWith(`${item.to}/`),
   )
+  const activeSwipePath =
+    activeMobileIndex >= 0 ? MOBILE_NAV_PATHS[activeMobileIndex] : MOBILE_NAV_PATHS[0]
+
+  const { ref: mainSwipeRef } = useSwipeTabs({
+    items: MOBILE_NAV_PATHS,
+    activeItem: activeSwipePath,
+    disabled: activeMobileIndex < 0,
+    onChange: (nextPath) => {
+      preloadRoute(nextPath)
+      navigate(nextPath)
+    },
+  })
 
   const pageMeta = PAGE_HEADERS[location.pathname] ?? {
     title: 'Dompetku',
@@ -209,7 +225,7 @@ export function AppShell() {
         </header>
 
         <main id="mainWorkspace" className="scroll-content topnav-scroll">
-          <div className="content-container topnav-container">
+          <div ref={mainSwipeRef} className="content-container topnav-container">
             {!isOnline && <OfflineBanner />}
             <IosInstallBanner />
             {location.pathname !== '/beranda' && location.pathname !== '/analitik' && (

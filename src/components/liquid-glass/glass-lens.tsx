@@ -101,7 +101,7 @@ function paintOptions(
   const walk = (el: Element) => {
     if (el instanceof HTMLCanvasElement || el.hasAttribute('data-glass-highlight')) return
     const st = getComputedStyle(el)
-    if (st.display === 'none' || st.visibility === 'hidden') return
+    if (st.display === 'none' || st.visibility === 'hidden' || parseFloat(st.opacity) < 0.02) return
     const r = el.getBoundingClientRect()
     const x = r.left - o.left
     const y = r.top - o.top

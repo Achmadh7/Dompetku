@@ -26,6 +26,7 @@ import { useAsyncData } from '../hooks/useAsyncData'
 import { useDialogFocusTrap } from '../hooks/useDialogFocusTrap'
 import { useDompetku } from '../hooks/useDompetkuData'
 import { useOnlineStatus } from '../hooks/useOnlineStatus'
+import { useSwipeTabs } from '../hooks/useSwipeTabs'
 import { formatCurrency } from '../lib/formatters'
 import { sanitizeHexColor } from '../lib/iconMap'
 import { fetchWallets, setWalletArchived } from '../services/walletService'
@@ -33,6 +34,8 @@ import { showToast } from '../services/toastService'
 import { DompetkuError, WALLET_TYPE_LABELS, type Wallet } from '../types/dompetku'
 
 type WalletsPageTab = 'wallets' | 'tagihan' | 'cicilan' | 'target'
+
+const WALLET_TAB_ORDER: readonly WalletsPageTab[] = ['wallets', 'tagihan', 'cicilan', 'target']
 
 const WALLET_TAB_CARDS = [
   { id: 'wallets', label: 'Dompet', description: 'Akun & saldo aktif', icon: WalletIcon },
@@ -138,8 +141,15 @@ export function WalletsPage() {
     }
   }
 
+  const { ref: tabSwipeRef } = useSwipeTabs({
+    items: WALLET_TAB_ORDER,
+    activeItem: activeTab,
+    onChange: switchTab,
+    edgePassthrough: true,
+  })
+
   return (
-    <div className="stack-col">
+    <div ref={tabSwipeRef} className="stack-col">
       <div
         className="wallet-tab-grid auth-stagger-1"
         data-glass-host=""

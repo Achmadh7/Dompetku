@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { GlassLens } from '../components/liquid-glass/glass-lens'
@@ -87,5 +89,13 @@ describe('Liquid Glass Controls (non-WebGL fallback & accessibility)', () => {
     const second = screen.getByRole('tab', { name: 'Pengingat' })
     fireEvent.click(second)
     expect(onSelect).toHaveBeenCalledWith('b')
+  })
+
+  it('keeps GlassLens highlight background-color explicit and dock tooltips out of flex flow', () => {
+    const css = readFileSync(resolve(process.cwd(), 'src/styles/liquid-glass.css'), 'utf8')
+    const highlightBlock = css.match(/\.lg-lens-highlight\s*\{[^}]*\}/)?.[0] ?? ''
+    expect(highlightBlock).toMatch(/background-color:\s*#e0f2fe/i)
+    expect(css).not.toMatch(/\.apple-dock-tip\s*\{[^}]*position:\s*relative/i)
+    expect(css).toContain('span:not([data-glass-highlight])')
   })
 })

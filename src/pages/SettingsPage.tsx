@@ -20,6 +20,7 @@ import {
 } from '../components/liquid-glass/LazyLiquidGlass'
 import { useAuth } from '../hooks/useAuth'
 import { useDompetku } from '../hooks/useDompetkuData'
+import { useSwipeTabs } from '../hooks/useSwipeTabs'
 import {
   disableAppPinLock,
   enableAppPinLock,
@@ -50,11 +51,19 @@ import { DompetkuError } from '../types/dompetku'
 
 type SettingsTab = 'umum' | 'notifikasi' | 'keamanan' | 'perangkat'
 
+const SETTINGS_TAB_ORDER: readonly SettingsTab[] = ['umum', 'notifikasi', 'keamanan', 'perangkat']
+
 export function SettingsPage() {
   const { user, signOut, deleteAccount } = useAuth()
   const { triggerRefresh } = useDompetku()
 
   const [activeTab, setActiveTab] = useState<SettingsTab>('umum')
+  const { ref: settingsSwipeRef } = useSwipeTabs({
+    items: SETTINGS_TAB_ORDER,
+    activeItem: activeTab,
+    onChange: setActiveTab,
+    edgePassthrough: true,
+  })
   const [guideOpen, setGuideOpen] = useState(false)
   const [confirmSignOut, setConfirmSignOut] = useState(false)
   const [signingOut, setSigningOut] = useState(false)
@@ -525,7 +534,7 @@ export function SettingsPage() {
           </nav>
         </aside>
 
-        <div className="settings-main" role="tabpanel">
+        <div ref={settingsSwipeRef} className="settings-main" role="tabpanel">
           {activeTab === 'umum' && (
             <>
               <section className="glass-card settings-panel">
@@ -609,20 +618,17 @@ export function SettingsPage() {
                         </div>
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-checked={reminderPrefs.dueDebtAlertEnabled}
-                      aria-label="Pengingat jatuh tempo"
-                      className="settings-switch"
+                    <LazyLiquidGlassSwitch
+                      checked={reminderPrefs.dueDebtAlertEnabled}
+                      ariaLabel="Pengingat jatuh tempo"
                       disabled={reminderBusy}
-                      onClick={() =>
+                      onChange={(next) =>
                         void persistAndSyncReminders(
                           {
                             ...reminderPrefs,
-                            dueDebtAlertEnabled: !reminderPrefs.dueDebtAlertEnabled,
+                            dueDebtAlertEnabled: next,
                           },
-                          !reminderPrefs.dueDebtAlertEnabled
+                          next
                             ? 'Pengingat jatuh tempo diaktifkan'
                             : 'Pengingat jatuh tempo dinonaktifkan',
                         )
