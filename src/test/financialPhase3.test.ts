@@ -289,9 +289,10 @@ describe('Phase 3 Due Reminders', () => {
     expect(nativeSchedules[0].id).toBe(100)
     expect(nativeSchedules[0].schedule?.on).toEqual({ hour: 20, minute: 0 })
     expect(nativeSchedules.every((item) => item.isExactNotification === true)).toBe(true)
+    expect(nativeSchedules.every((item) => item.foreground === true)).toBe(true)
     expect(nativeSchedules.every((item) => item.channelId === 'dompetku-reminders-v2')).toBe(true)
 
-    // Same-day bill past 09:00 still schedules a 15-second background notification once per day.
+    // Same-day bill past 09:00 fires immediately without AlarmManager delay, once per day.
     const afternoonNow = new Date('2026-12-10T15:30:00')
     const sameDayBill: BillItem = {
       ...bills[0],
@@ -311,7 +312,8 @@ describe('Phase 3 Due Reminders', () => {
       onImmediateScheduled: (k) => firedKeys.push(k),
     })
     expect(sameDaySchedules).toHaveLength(1)
-    expect(sameDaySchedules[0].schedule?.at?.getTime()).toBe(afternoonNow.getTime() + 15_000)
+    expect(sameDaySchedules[0].schedule).toBeUndefined()
+    expect(sameDaySchedules[0].foreground).toBe(true)
     expect(firedKeys).toEqual(['bill_b-today:due'])
 
     const dedupedSchedules = buildNativeReminderNotifications({

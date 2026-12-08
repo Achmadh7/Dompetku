@@ -209,7 +209,7 @@ export function InstallmentsSection() {
     setSubmitting(true)
     setModalError(null)
     try {
-      await createInstallment({
+      const saved = await createInstallment({
         title: trimmedTitle,
         installmentAmount: amount,
         totalTenor,
@@ -220,9 +220,10 @@ export function InstallmentsSection() {
         nextDueDate,
         note: note.trim() || null,
       })
+      const nextInstallments = [...installments, saved]
       setCreateOpen(false)
       triggerRefresh()
-      void syncRemindersFromServer().catch(() => undefined)
+      void syncRemindersFromServer({ installments: nextInstallments }).catch(() => undefined)
       showToast({
         tone: 'success',
         title: 'Cicilan ditambahkan',
@@ -276,9 +277,12 @@ export function InstallmentsSection() {
         date: payDate,
         note: payNote.trim() || undefined,
       })
+      const nextInstallments = installments.map((item) =>
+        item.id === updated.id ? updated : item,
+      )
       setPayTarget(null)
       triggerRefresh()
-      void syncRemindersFromServer().catch(() => undefined)
+      void syncRemindersFromServer({ installments: nextInstallments }).catch(() => undefined)
       showToast({
         tone: 'success',
         title: updated.status === 'completed' ? 'Cicilan lunas!' : 'Pembayaran cicilan tercatat',
@@ -311,9 +315,10 @@ export function InstallmentsSection() {
     try {
       await deleteInstallment(deleteTarget.id)
       const removedTitle = deleteTarget.title
+      const nextInstallments = installments.filter((item) => item.id !== deleteTarget.id)
       setDeleteTarget(null)
       triggerRefresh()
-      void syncRemindersFromServer().catch(() => undefined)
+      void syncRemindersFromServer({ installments: nextInstallments }).catch(() => undefined)
       showToast({
         tone: 'info',
         title: `Cicilan ${removedTitle} dihapus`,

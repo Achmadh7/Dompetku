@@ -222,31 +222,32 @@ export function BillsSection() {
     setSubmitting(true)
     setModalError(null)
     try {
-      if (editingBill) {
-        await updateBill(editingBill.id, {
-          title: trimmedTitle,
-          amount,
-          dueDay,
-          walletId,
-          categoryId,
-          isActive,
-          note: note.trim() || null,
-        })
-      } else {
-        await createBill({
-          title: trimmedTitle,
-          amount,
-          dueDay,
-          walletId,
-          categoryId,
-          paidThisMonth,
-          isActive: true,
-          note: note.trim() || null,
-        })
-      }
+      const saved = editingBill
+        ? await updateBill(editingBill.id, {
+            title: trimmedTitle,
+            amount,
+            dueDay,
+            walletId,
+            categoryId,
+            isActive,
+            note: note.trim() || null,
+          })
+        : await createBill({
+            title: trimmedTitle,
+            amount,
+            dueDay,
+            walletId,
+            categoryId,
+            paidThisMonth,
+            isActive: true,
+            note: note.trim() || null,
+          })
+      const nextBills = editingBill
+        ? bills.map((item) => (item.id === saved.id ? saved : item))
+        : [...bills, saved]
       setFormOpen(false)
       triggerRefresh()
-      void syncRemindersFromServer().catch(() => undefined)
+      void syncRemindersFromServer({ bills: nextBills }).catch(() => undefined)
       showToast({
         tone: 'success',
         title: editingBill ? 'Tagihan diperbarui' : 'Tagihan ditambahkan',
@@ -300,9 +301,10 @@ export function BillsSection() {
         date: payDate,
         note: payNote.trim() || undefined,
       })
+      const nextBills = bills.map((item) => (item.id === updated.id ? updated : item))
       setPayTarget(null)
       triggerRefresh()
-      void syncRemindersFromServer().catch(() => undefined)
+      void syncRemindersFromServer({ bills: nextBills }).catch(() => undefined)
       showToast({
         tone: 'success',
         title: `Tagihan ${updated.title} dibayar`,
@@ -332,9 +334,10 @@ export function BillsSection() {
     try {
       await deleteBill(deleteTarget.id)
       const removedTitle = deleteTarget.title
+      const nextBills = bills.filter((item) => item.id !== deleteTarget.id)
       setDeleteTarget(null)
       triggerRefresh()
-      void syncRemindersFromServer().catch(() => undefined)
+      void syncRemindersFromServer({ bills: nextBills }).catch(() => undefined)
       showToast({
         tone: 'info',
         title: `Tagihan ${removedTitle} dihapus`,

@@ -4517,7 +4517,15 @@ h4 {
   font-size: 13.5px;
   font-weight: 600;
   text-align: left;
-  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+  transition:
+    transform 160ms var(--ease-out),
+    background-color 140ms ease,
+    color 140ms ease,
+    border-color 140ms ease;
+}
+
+.settings-rail-tab:active {
+  transform: scale(0.97);
 }
 
 .settings-rail-tab-left {
@@ -4525,6 +4533,19 @@ h4 {
   align-items: center;
   gap: 10px;
   min-width: 0;
+}
+
+.settings-rail-tab-icon {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.settings-rail-tab-dot,
+.settings-rail-tab-label-short {
+  display: none;
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -4767,16 +4788,74 @@ h4 {
   }
 
   .settings-rail-nav {
-    flex-direction: row;
-    overflow-x: auto;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 4px;
+    padding: 6px;
+    overflow: visible;
     max-width: 100%;
-    -webkit-overflow-scrolling: touch;
   }
 
   .settings-rail-tab {
-    width: auto;
+    width: 100%;
+    min-width: 0;
+    min-height: 54px;
+    padding: 7px 4px;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    font-size: 11.5px;
+    line-height: 1.2;
+    text-align: center;
     white-space: nowrap;
-    flex-shrink: 0;
+  }
+
+  .settings-rail-tab-left {
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    width: 100%;
+  }
+
+  .settings-rail-tab-label-full {
+    display: none;
+  }
+
+  .settings-rail-tab-label-short {
+    display: block;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .settings-rail-nav .settings-badge-mint,
+  .settings-rail-nav .settings-badge-muted {
+    display: none;
+  }
+
+  .settings-rail-tab-dot {
+    display: block;
+    position: absolute;
+    top: -2px;
+    right: -5px;
+    width: 6px;
+    height: 6px;
+    border-radius: 999px;
+    background: var(--income);
+    border: 1.5px solid var(--surface-card-solid);
+  }
+
+  .settings-rail-tab.active .settings-rail-tab-dot {
+    border-color: var(--mint-bg);
+  }
+}
+
+@media (max-width: 360px) {
+  .settings-rail-tab {
+    font-size: 10.5px;
+    padding: 6px 2px;
   }
 }
 

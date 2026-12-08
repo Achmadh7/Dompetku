@@ -1,6 +1,6 @@
 // Dompetku App-Shell & Background Reminder Service Worker
 // Firebase & Google Auth/API endpoints stay strictly NetworkOnly.
-const APP_SHELL_CACHE = 'dompetku-shell-v4'
+const APP_SHELL_CACHE = 'dompetku-shell-v5'
 const STATIC_ASSETS = ['/', '/index.html', '/manifest.json', '/logo.svg', '/favicon.png']
 
 const REMINDER_DB_NAME = 'dompetku-reminders-db'
@@ -102,12 +102,12 @@ function getLocalDateKey(date) {
   return `${y}-${m}-${d}`
 }
 
-async function checkAndDispatchPwaReminders() {
+async function checkAndDispatchPwaReminders(inlineState) {
   if (typeof Notification === 'undefined' || Notification.permission !== 'granted') {
     return 0
   }
 
-  const state = await idbGet(REMINDER_STATE_KEY)
+  const state = inlineState || (await idbGet(REMINDER_STATE_KEY))
   if (!state || !state.prefs) return 0
 
   const now = new Date()
@@ -196,7 +196,10 @@ self.addEventListener('message', (event) => {
 
   if (data.type === 'SYNC_REMINDER_STATE' && data.payload) {
     event.waitUntil(
-      idbSet(REMINDER_STATE_KEY, data.payload).then(() => checkAndDispatchPwaReminders()),
+      Promise.all([
+        idbSet(REMINDER_STATE_KEY, data.payload),
+        checkAndDispatchPwaReminders(data.payload),
+      ]),
     )
     return
   }

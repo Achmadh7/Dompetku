@@ -16,6 +16,10 @@ const PWA_REMINDER_STORE = 'state'
 const PWA_REMINDER_STATE_KEY = 'schedule'
 const PWA_PERIODIC_SYNC_TAG = 'dompetku-reminder-check'
 const PWA_PERIODIC_MIN_INTERVAL_MS = 60 * 60 * 1000
+const MAX_PWA_TIMER_MS = 24 * 60 * 60 * 1000
+
+let nativeChannelReady = false
+let pwaWakeupTimer: number | null = null
 
 export type ReminderPermissionStatus = 'granted' | 'denied' | 'prompt' | 'unsupported'
 export type ExactAlarmStatus = 'granted' | 'denied' | 'unsupported'
@@ -240,7 +244,7 @@ function clearNativeImmediateLog(): void {
 }
 
 async function ensureNativeChannel(): Promise<void> {
-  if (!Capacitor.isNativePlatform()) return
+  if (!Capacitor.isNativePlatform() || nativeChannelReady) return
   await LocalNotifications.createChannel({
     id: ANDROID_CHANNEL_ID,
     name: 'Pengingat Dompetku',
@@ -248,7 +252,62 @@ async function ensureNativeChannel(): Promise<void> {
     importance: 4,
     visibility: 1,
     vibration: true,
-  }).catch(() => undefined)
+  })
+    .then(() => {
+      nativeChannelReady = true
+    })
+    .catch(() => undefined)
+}
+
+function clearPwaWakeupTimer(): void {
+  if (pwaWakeupTimer !== null && typeof window !== 'undefined') {
+    window.clearTimeout(pwaWakeupTimer)
+    pwaWakeupTimer = null
+  }
+}
+
+function scheduleNextPwaWakeup(schedule: PwaReminderSchedulePayload): void {
+  clearPwaWakeupTimer()
+  if (typeof window === 'undefined') return
+
+  const now = new Date()
+  const nowMs = now.getTime()
+  let nextTriggerMs = Number.POSITIVE_INFINITY
+
+  if (schedule.prefs.dueDebtAlertEnabled) {
+    for (const target of schedule.targets) {
+      const h1Ms = target.dueAtMs - 24 * 60 * 60 * 1000
+      if (h1Ms > nowMs && h1Ms < nextTriggerMs) nextTriggerMs = h1Ms
+      if (target.dueAtMs > nowMs && target.dueAtMs < nextTriggerMs) nextTriggerMs = target.dueAtMs
+    }
+  }
+
+  if (schedule.prefs.dailyCheckinEnabled) {
+    const nextDaily = new Date(
+      now.getFullYear(),
+      now.getMonth(),
+      now.getDate(),
+      schedule.prefs.dailyHour,
+      0,
+      0,
+      0,
+    )
+    if (nextDaily.getTime() <= nowMs) {
+      nextDaily.setDate(nextDaily.getDate() + 1)
+    }
+    if (nextDaily.getTime() < nextTriggerMs) {
+      nextTriggerMs = nextDaily.getTime()
+    }
+  }
+
+  const delayMs = nextTriggerMs - nowMs
+  if (!Number.isFinite(delayMs) || delayMs <= 0 || delayMs > MAX_PWA_TIMER_MS) return
+
+  pwaWakeupTimer = window.setTimeout(() => {
+    pwaWakeupTimer = null
+    void triggerPwaBackgroundReminderCheck()
+    scheduleNextPwaWakeup(schedule)
+  }, delayMs + 250)
 }
 
 export async function getExactAlarmPermissionStatus(): Promise<ExactAlarmStatus> {
@@ -413,8 +472,8 @@ export async function dispatchLocalNotificationIfPermitted(
           body,
           channelId: ANDROID_CHANNEL_ID,
           autoCancel: true,
+          foreground: true,
           isExactNotification: true,
-          schedule: { at: new Date(Date.now() + 1200), allowWhileIdle: true },
         },
       ],
     })
@@ -463,6 +522,7 @@ export function buildNativeReminderNotifications(params: {
       body: 'Catat pemasukan dan pengeluaran hari ini agar saldo tetap akurat.',
       channelId: ANDROID_CHANNEL_ID,
       autoCancel: true,
+      foreground: true,
       isExactNotification: true,
       schedule: {
         on: { hour: params.prefs.dailyHour, minute: 0 },
@@ -482,42 +542,41 @@ export function buildNativeReminderNotifications(params: {
       const h1Key = `${item.key}:h1`
       const dueKey = `${item.key}:due`
 
-      if (oneDayBeforeMs > nowMs + 60_000) {
+      if (oneDayBeforeMs > nowMs + 5_000) {
         notifications.push({
           id: stableNotificationId(h1Key),
           title: item.nativeTitle,
           body: `Jatuh tempo besok sebesar Rp ${item.amount.toLocaleString('id-ID')}.`,
           channelId: ANDROID_CHANNEL_ID,
           autoCancel: true,
+          foreground: true,
           isExactNotification: true,
           schedule: {
             at: new Date(oneDayBeforeMs),
             allowWhileIdle: true,
           },
         })
-      } else if (dueMs > nowMs + 60_000 && notified[h1Key] !== todayKey) {
+      } else if (dueMs > nowMs + 5_000 && notified[h1Key] !== todayKey) {
         notifications.push({
           id: stableNotificationId(h1Key),
           title: item.nativeTitle,
           body: `Segera jatuh tempo sebesar Rp ${item.amount.toLocaleString('id-ID')}.`,
           channelId: ANDROID_CHANNEL_ID,
           autoCancel: true,
+          foreground: true,
           isExactNotification: true,
-          schedule: {
-            at: new Date(nowMs + 15_000),
-            allowWhileIdle: true,
-          },
         })
         params.onImmediateScheduled?.(h1Key)
       }
 
-      if (dueMs > nowMs + 60_000) {
+      if (dueMs > nowMs + 5_000) {
         notifications.push({
           id: stableNotificationId(dueKey),
           title: item.nativeTitle,
           body: `Jatuh tempo hari ini sebesar Rp ${item.amount.toLocaleString('id-ID')}.`,
           channelId: ANDROID_CHANNEL_ID,
           autoCancel: true,
+          foreground: true,
           isExactNotification: true,
           schedule: {
             at: new Date(dueMs),
@@ -531,11 +590,8 @@ export function buildNativeReminderNotifications(params: {
           body: `Jatuh tempo hari ini sebesar Rp ${item.amount.toLocaleString('id-ID')}.`,
           channelId: ANDROID_CHANNEL_ID,
           autoCancel: true,
+          foreground: true,
           isExactNotification: true,
-          schedule: {
-            at: new Date(nowMs + 15_000),
-            allowWhileIdle: true,
-          },
         })
         params.onImmediateScheduled?.(dueKey)
       }
@@ -559,7 +615,6 @@ export async function syncDeviceReminderNotifications(params: {
       installments: params.installments,
       prefs,
     })
-    await writePwaReminderScheduleToIdb(schedule)
 
     const reg = await getReadyServiceWorkerRegistration()
     const worker = reg?.active ?? (typeof navigator !== 'undefined' ? navigator.serviceWorker?.controller : null)
@@ -567,6 +622,14 @@ export async function syncDeviceReminderNotifications(params: {
 
     if (worker) {
       worker.postMessage({ type: 'SYNC_REMINDER_STATE', payload: schedule })
+    } else {
+      await writePwaReminderScheduleToIdb(schedule)
+    }
+
+    if (perm === 'granted' && hasAnyEnabled) {
+      scheduleNextPwaWakeup(schedule)
+    } else {
+      clearPwaWakeupTimer()
     }
 
     if (reg && perm === 'granted' && hasAnyEnabled) {
@@ -589,12 +652,6 @@ export async function syncDeviceReminderNotifications(params: {
   if (perm !== 'granted') return 0
 
   await ensureNativeChannel()
-  const pending = await LocalNotifications.getPending().catch(() => ({ notifications: [] }))
-  if (pending.notifications.length > 0) {
-    await LocalNotifications.cancel({
-      notifications: pending.notifications.map((n) => ({ id: n.id })),
-    }).catch(() => undefined)
-  }
 
   const now = new Date()
   const todayKey = getLocalDayKey(now)
@@ -612,17 +669,34 @@ export async function syncDeviceReminderNotifications(params: {
       logDirty = true
     },
   })
-  if (items.length === 0) return 0
 
-  await LocalNotifications.schedule({ notifications: items })
-  if (logDirty) {
-    writeNativeImmediateLog(immediateLog)
+  const immediateItems = items.filter((item) => !item.schedule)
+  const scheduledItems = items.filter((item) => Boolean(item.schedule))
+
+  if (immediateItems.length > 0) {
+    await LocalNotifications.schedule({ notifications: immediateItems })
+    if (logDirty) {
+      writeNativeImmediateLog(immediateLog)
+    }
   }
+
+  const pending = await LocalNotifications.getPending().catch(() => ({ notifications: [] }))
+  if (pending.notifications.length > 0) {
+    await LocalNotifications.cancel({
+      notifications: pending.notifications.map((n) => ({ id: n.id })),
+    }).catch(() => undefined)
+  }
+
+  if (scheduledItems.length > 0) {
+    await LocalNotifications.schedule({ notifications: scheduledItems })
+  }
+
   return items.length
 }
 
 export async function cancelAllScheduledReminders(): Promise<void> {
   clearNativeImmediateLog()
+  clearPwaWakeupTimer()
   if (!Capacitor.isNativePlatform()) {
     await clearPwaReminderScheduleFromIdb()
     const reg = await getReadyServiceWorkerRegistration()
@@ -640,10 +714,31 @@ export async function cancelAllScheduledReminders(): Promise<void> {
   }
 }
 
-export async function syncRemindersFromServer(prefs?: ReminderPreferences): Promise<number> {
+export async function syncRemindersFromServer(
+  options?:
+    | ReminderPreferences
+    | {
+        bills?: BillItem[]
+        installments?: InstallmentItem[]
+        prefs?: ReminderPreferences
+      },
+): Promise<number> {
+  const isPrefsArg = Boolean(options && 'dueDebtAlertEnabled' in options)
+  const prefs = isPrefsArg
+    ? (options as ReminderPreferences)
+    : (options as { prefs?: ReminderPreferences } | undefined)?.prefs
+  const providedBills = isPrefsArg
+    ? undefined
+    : (options as { bills?: BillItem[] } | undefined)?.bills
+  const providedInstallments = isPrefsArg
+    ? undefined
+    : (options as { installments?: InstallmentItem[] } | undefined)?.installments
+
   const [bills, installments] = await Promise.all([
-    fetchBills().catch(() => []),
-    fetchInstallments().catch(() => []),
+    providedBills ? Promise.resolve(providedBills) : fetchBills().catch(() => []),
+    providedInstallments
+      ? Promise.resolve(providedInstallments)
+      : fetchInstallments().catch(() => []),
   ])
   return syncDeviceReminderNotifications({ bills, installments, prefs })
 }

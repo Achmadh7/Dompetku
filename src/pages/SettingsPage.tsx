@@ -416,13 +416,19 @@ export function SettingsPage() {
             <button
               type="button"
               role="tab"
+              aria-label="Keuangan & Data"
               aria-selected={activeTab === 'umum'}
               className={`settings-rail-tab${activeTab === 'umum' ? ' active' : ''}`}
               onClick={() => setActiveTab('umum')}
             >
               <span className="settings-rail-tab-left">
-                <FileSpreadsheet size={16} aria-hidden="true" />
-                Keuangan &amp; Data
+                <span className="settings-rail-tab-icon" aria-hidden="true">
+                  <FileSpreadsheet size={17} />
+                </span>
+                <span className="settings-rail-tab-label-full">Keuangan &amp; Data</span>
+                <span className="settings-rail-tab-label-short" aria-hidden="true">
+                  Keuangan
+                </span>
               </span>
               <span className="settings-badge-muted">3</span>
             </button>
@@ -430,13 +436,20 @@ export function SettingsPage() {
             <button
               type="button"
               role="tab"
+              aria-label="Pengingat & Notifikasi"
               aria-selected={activeTab === 'notifikasi'}
               className={`settings-rail-tab${activeTab === 'notifikasi' ? ' active' : ''}`}
               onClick={() => setActiveTab('notifikasi')}
             >
               <span className="settings-rail-tab-left">
-                <Bell size={16} aria-hidden="true" />
-                Pengingat &amp; Notifikasi
+                <span className="settings-rail-tab-icon" aria-hidden="true">
+                  <Bell size={17} />
+                  {hasActiveReminder && <span className="settings-rail-tab-dot" />}
+                </span>
+                <span className="settings-rail-tab-label-full">Pengingat &amp; Notifikasi</span>
+                <span className="settings-rail-tab-label-short" aria-hidden="true">
+                  Pengingat
+                </span>
               </span>
               <span className={hasActiveReminder ? 'settings-badge-mint' : 'settings-badge-muted'}>
                 {hasActiveReminder ? 'Aktif' : 'Off'}
@@ -446,13 +459,20 @@ export function SettingsPage() {
             <button
               type="button"
               role="tab"
+              aria-label="Keamanan & PIN"
               aria-selected={activeTab === 'keamanan'}
               className={`settings-rail-tab${activeTab === 'keamanan' ? ' active' : ''}`}
               onClick={() => setActiveTab('keamanan')}
             >
               <span className="settings-rail-tab-left">
-                <Lock size={16} aria-hidden="true" />
-                Keamanan &amp; PIN
+                <span className="settings-rail-tab-icon" aria-hidden="true">
+                  <Lock size={17} />
+                  {pinEnabled && <span className="settings-rail-tab-dot" />}
+                </span>
+                <span className="settings-rail-tab-label-full">Keamanan &amp; PIN</span>
+                <span className="settings-rail-tab-label-short" aria-hidden="true">
+                  Keamanan
+                </span>
               </span>
               <span className={pinEnabled ? 'settings-badge-mint' : 'settings-badge-muted'}>
                 {pinEnabled ? 'Aktif' : 'Off'}
@@ -462,13 +482,19 @@ export function SettingsPage() {
             <button
               type="button"
               role="tab"
+              aria-label="Perangkat & Bahaya"
               aria-selected={activeTab === 'perangkat'}
               className={`settings-rail-tab${activeTab === 'perangkat' ? ' active' : ''}`}
               onClick={() => setActiveTab('perangkat')}
             >
               <span className="settings-rail-tab-left">
-                <Smartphone size={16} aria-hidden="true" />
-                Perangkat &amp; Bahaya
+                <span className="settings-rail-tab-icon" aria-hidden="true">
+                  <Smartphone size={17} />
+                </span>
+                <span className="settings-rail-tab-label-full">Perangkat &amp; Bahaya</span>
+                <span className="settings-rail-tab-label-short" aria-hidden="true">
+                  Perangkat
+                </span>
               </span>
             </button>
           </nav>
