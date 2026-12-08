@@ -1,23 +1,5 @@
-import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
 import { formatCurrency } from '../lib/formatters'
-
-function usePrefersReducedMotion(): boolean {
-  const [reduced, setReduced] = useState(() =>
-    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
-      ? window.matchMedia('(prefers-reduced-motion: reduce)').matches
-      : false,
-  )
-
-  useEffect(() => {
-    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return
-    const mq = window.matchMedia('(prefers-reduced-motion: reduce)')
-    const onChange = () => setReduced(mq.matches)
-    mq.addEventListener('change', onChange)
-    return () => mq.removeEventListener('change', onChange)
-  }, [])
-
-  return reduced
-}
 
 interface CurtainMaskProps {
   masked: boolean
@@ -67,7 +49,6 @@ export function AnimatedNumber({
   className,
   style,
 }: AnimatedNumberProps) {
-  const reducedMotion = usePrefersReducedMotion()
   const safeValue = Number.isFinite(value) ? value : 0
   const formatted = format(safeValue)
   const chars = Array.from(formatted)
@@ -75,9 +56,7 @@ export function AnimatedNumber({
 
   const mergedClass = className ? `tabular ${className}` : 'tabular'
 
-  const odometerNode = reducedMotion ? (
-    <span aria-hidden="true">{formatted}</span>
-  ) : (
+  const odometerNode = (
     <span aria-hidden="true" className="odometer">
       {chars.map((ch, idx) => {
         const rightPos = totalLen - 1 - idx

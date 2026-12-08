@@ -1,6 +1,7 @@
 import { Capacitor } from '@capacitor/core'
-import { ChevronLeft, Eye, EyeOff, Lock, Mail, User, Wallet, X } from 'lucide-react'
+import { ChevronLeft, Eye, EyeOff, Lock, Mail, User, X } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { BrandLogo } from '../components/BrandLogo'
 import { IosInstallBanner } from '../components/IosInstallBanner'
 import { OfflineBanner } from '../components/StateViews'
 import { useAuth } from '../hooks/useAuth'
@@ -190,15 +191,6 @@ export function LoginPage() {
 
   useEffect(() => {
     if (!isMobileApp) return
-    const prefersReduced =
-      typeof window !== 'undefined' &&
-      typeof window.matchMedia === 'function' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches
-
-    if (prefersReduced) {
-      setIntroPhase('ready')
-      return
-    }
 
     setIntroPhase('wordmark')
     const t1 = window.setTimeout(() => setIntroPhase('glide'), 220)
@@ -293,6 +285,9 @@ export function LoginPage() {
     active ? ` is-invalid ${shakeParity === 0 ? 'shake-a' : 'shake-b'}` : ''
 
   const switchMode = (nextRegister: boolean) => {
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur()
+    }
     setIsRegister(nextRegister)
     setLocalError(null)
     setResetNotice(null)
@@ -558,19 +553,7 @@ export function LoginPage() {
               {/* Shared Brand Lockup: Splash Center -> Glides to Welcome Position */}
               <div className="k4-brand-lockup">
                 <div className="k4-brand-badge" aria-hidden="true">
-                  <svg
-                    width="28"
-                    height="28"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="var(--brand-light)"
-                    strokeWidth="2.1"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  >
-                    <path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1" />
-                    <path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4" />
-                  </svg>
+                  <BrandLogo size={34} variant="glyph" />
                 </div>
                 <h1 className="k4-wordmark">
                   <strong>Dompet</strong>
@@ -979,7 +962,7 @@ export function LoginPage() {
           >
             <div className="liquid-brand-mini">
               <span className="liquid-brand-dot" aria-hidden="true">
-                <Wallet size={14} />
+                <BrandLogo size={18} variant="glyph" />
               </span>
               <span>Dompetku</span>
             </div>
@@ -1133,7 +1116,7 @@ export function LoginPage() {
           >
             <div className="liquid-brand-mini">
               <span className="liquid-brand-dot" aria-hidden="true">
-                <Wallet size={14} />
+                <BrandLogo size={18} variant="glyph" />
               </span>
               <span>Dompetku</span>
             </div>

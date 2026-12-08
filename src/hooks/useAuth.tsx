@@ -216,10 +216,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setIsSigningOut(true)
     setAuthError(null)
     try {
-      const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-      if (!reduced) {
-        await new Promise((resolve) => window.setTimeout(resolve, 180))
-      }
+      await new Promise((resolve) => window.setTimeout(resolve, 180))
       const svc = await loadAuthService()
       await svc.signOutUser()
     } finally {

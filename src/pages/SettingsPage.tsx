@@ -11,6 +11,7 @@ import {
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { BrandLogo } from '../components/BrandLogo'
 import { IosInstallGuideModal } from '../components/IosInstallBanner'
 import { useAuth } from '../hooks/useAuth'
 import { useDompetku } from '../hooks/useDompetkuData'
@@ -787,8 +788,24 @@ export function SettingsPage() {
 
           {activeTab === 'perangkat' && (
             <>
-              <section className="glass-card settings-panel">
+              <section className="glass-card settings-panel" aria-label="Tentang Dompetku">
                 <div className="settings-row-list">
+                  <div className="settings-row">
+                    <div className="settings-row-left">
+                      <BrandLogo size={38} variant="badge" />
+                      <div style={{ minWidth: 0 }}>
+                        <div className="settings-row-title">Dompetku v2.0.0</div>
+                        <div className="settings-row-desc">
+                          Pencatat keuangan pribadi multi-dompet dengan sinkronisasi privat per akun di
+                          Firebase, dukungan offline, dan ekspor Excel.
+                        </div>
+                      </div>
+                    </div>
+                    <span className="settings-badge-mint">
+                      {Capacitor.isNativePlatform() ? 'Android' : 'Web / PWA'}
+                    </span>
+                  </div>
+
                   <div className="settings-row">
                     <div className="settings-row-left">
                       <div className="tx-icon" style={{ background: 'var(--transfer-bg)', color: 'var(--transfer)' }}>

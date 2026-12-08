@@ -1,12 +1,13 @@
 # Dompetku
 
-> Aplikasi pencatatan keuangan pribadi multi-dompet, anggaran bulanan, tagihan rutin, cicilan, target tabungan, dan laporan Excel untuk web dan Android.
+> Aplikasi pencatatan keuangan pribadi multi-dompet versi 2.0.0 untuk web (PWA) dan Android. Mendukung pencatatan pemasukan dan pengeluaran terpisah, anggaran bulanan, tagihan rutin dengan pemilih kalender bulanan, cicilan, target tabungan, pengingat lokal, kunci PIN, dan ekspor Excel multi-sheet.
 
 ## Halaman Utama
 
-- [Masuk & Daftar](https://dompetkuu.web.app/login): Halaman autentikasi akun Dompetku dengan email atau Google.
-- [Dashboard](https://dompetkuu.web.app/beranda): Ringkasan total saldo, pemasukan, pengeluaran, surplus bersih, dan aktivitas terkini.
-- [Analitik](https://dompetkuu.web.app/analitik): Perbandingan pengeluaran antar bulan dan proporsi per kategori.
-- [Anggaran](https://dompetkuu.web.app/anggaran): Pengelolaan batas pengeluaran bulanan per kategori.
-- [Dompet](https://dompetkuu.web.app/dompet): Pengelolaan dompet, tagihan rutin, cicilan, dan target tabungan.
-- [Ekspor Excel](https://dompetkuu.web.app/laporan): Unduh laporan keuangan multi-sheet berformat `.xlsx`.
+- [Masuk & Daftar](https://dompetkuu.web.app/login): Autentikasi akun Dompetku dengan email/kata sandi atau Google.
+- [Dashboard](https://dompetkuu.web.app/beranda): Ringkasan total saldo, tombol catat pemasukan dan pengeluaran terpisah, arus kas 6 bulan, status anggaran, tagihan jatuh tempo, dan riwayat transaksi harian.
+- [Analitik](https://dompetkuu.web.app/analitik): Perbandingan pengeluaran antar bulan serta proporsi pemasukan dan pengeluaran per kategori.
+- [Anggaran](https://dompetkuu.web.app/anggaran): Batas pengeluaran bulanan per kategori lengkap dengan indikator batas aman harian.
+- [Dompet](https://dompetkuu.web.app/dompet): Pengelolaan dompet, tagihan bulanan, cicilan, dan target tabungan.
+- [Ekspor Excel](https://dompetkuu.web.app/laporan): Unduh laporan keuangan `.xlsx` multi-sheet dengan filter periode, dompet, dan jenis transaksi.
+- [Pengaturan](https://dompetkuu.web.app/pengaturan): Pengingat tagihan, kunci PIN lokal, kategori transaksi, info aplikasi, reset data, dan hapus akun.

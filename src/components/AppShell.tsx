@@ -13,6 +13,7 @@ import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 import { useAuth } from '../hooks/useAuth'
 import { useOnlineStatus } from '../hooks/useOnlineStatus'
 import { preloadRoute, schedulePrimaryRoutesPreload } from '../lib/routePreload'
+import { BrandLogo } from './BrandLogo'
 import { IosInstallBanner } from './IosInstallBanner'
 import { MonthSelectorBar } from './MonthSelectorBar'
 import { OfflineBanner, StateLoadingCard } from './StateViews'
@@ -133,7 +134,7 @@ export function AppShell() {
               onTouchStart={() => preloadRoute('/beranda')}
             >
               <div className="brand-mark">
-                <WalletIcon size={18} aria-hidden="true" />
+                <BrandLogo size={24} variant="glyph" />
               </div>
               <span className="brand-text">Dompetku</span>
             </Link>
