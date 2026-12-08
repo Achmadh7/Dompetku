@@ -10,6 +10,7 @@ const {
   mockCreateUserWithEmailAndPassword,
   mockUpdateProfile,
   mockSignInWithPopup,
+  mockGetRedirectResult,
   mockSignOut,
   mockGoogleCredential,
   mockClearSeedCache,
@@ -23,6 +24,7 @@ const {
   mockCreateUserWithEmailAndPassword: vi.fn(),
   mockUpdateProfile: vi.fn(),
   mockSignInWithPopup: vi.fn(),
+  mockGetRedirectResult: vi.fn(),
   mockSignOut: vi.fn(),
   mockGoogleCredential: vi.fn((token: string) => ({ idToken: token })),
   mockClearSeedCache: vi.fn(),
@@ -50,7 +52,7 @@ vi.mock('firebase/auth', () => {
   return {
     GoogleAuthProvider: MockGoogleAuthProvider,
     createUserWithEmailAndPassword: mockCreateUserWithEmailAndPassword,
-    getRedirectResult: vi.fn(),
+    getRedirectResult: mockGetRedirectResult,
     onAuthStateChanged: vi.fn(),
     signInWithCredential: mockSignInWithCredential,
     signInWithEmailAndPassword: mockSignInWithEmailAndPassword,
@@ -116,9 +118,8 @@ describe('authService native Android flow', () => {
     expect(mockSocialLogin).toHaveBeenCalledWith({
       provider: 'google',
       options: {
-        style: 'bottom',
-        filterByAuthorizedAccounts: false,
-        autoSelectEnabled: false,
+        style: 'standard',
+        forcePrompt: true,
       },
     })
     expect(mockGoogleCredential).toHaveBeenCalledWith('google-id-token-123')
@@ -126,8 +127,20 @@ describe('authService native Android flow', () => {
     expect(mockSignInWithPopup).not.toHaveBeenCalled()
   })
 
-  it('skips getRedirectResult on native platform', async () => {
+  it('skips getRedirectResult on native platform and on web when no redirect is pending', async () => {
     await expect(completeRedirectSignIn()).resolves.toBeUndefined()
+    expect(mockGetRedirectResult).not.toHaveBeenCalled()
+
+    mockIsNativePlatform.mockReturnValue(false)
+    window.sessionStorage.clear()
+    await expect(completeRedirectSignIn()).resolves.toBeUndefined()
+    expect(mockGetRedirectResult).not.toHaveBeenCalled()
+
+    window.sessionStorage.setItem('dompetku_auth_redirect_pending', '1')
+    mockGetRedirectResult.mockResolvedValueOnce({ user: null })
+    await expect(completeRedirectSignIn()).resolves.toBeUndefined()
+    expect(mockGetRedirectResult).toHaveBeenCalledTimes(1)
+    expect(window.sessionStorage.getItem('dompetku_auth_redirect_pending')).toBeNull()
   })
 
   it('maps user cancellation and SHA-1 misconfiguration cleanly', async () => {

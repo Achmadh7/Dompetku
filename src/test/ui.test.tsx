@@ -4,7 +4,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AppShell } from '../components/AppShell'
 import { CompactCashflowBars, ExpenseCategoryComparisonChart } from '../components/Charts'
 import { MonthSelectorBar } from '../components/MonthSelectorBar'
+import { useAsyncData } from '../hooks/useAsyncData'
 import { DompetkuProvider } from '../hooks/useDompetkuData'
+import { clearStoreCache } from '../services/dataStore'
 import {
   formatPeriodLabel,
   getCurrentMonthPeriod,
@@ -288,6 +290,28 @@ describe('AppShell Apple Top Dock', () => {
 
     expect(screen.getByRole('button', { name: 'Bulan sebelumnya' })).toBeInTheDocument()
   })
+
+  it('renders top account avatar strictly as a non-interactive indicator without navigating to settings', () => {
+    render(
+      <DompetkuProvider>
+        <MemoryRouter initialEntries={['/beranda']}>
+          <Routes>
+            <Route element={<AppShell />}>
+              <Route path="/beranda" element={<div>Konten Beranda</div>} />
+              <Route path="/pengaturan" element={<div>Halaman Pengaturan</div>} />
+            </Route>
+          </Routes>
+        </MemoryRouter>
+      </DompetkuProvider>,
+    )
+
+    expect(screen.queryByRole('link', { name: /Pengaturan akun/i })).not.toBeInTheDocument()
+    const avatarBadge = screen.getByLabelText(/Akun masuk/i)
+    expect(avatarBadge.tagName).toBe('DIV')
+    fireEvent.click(avatarBadge)
+    expect(screen.getByText('Konten Beranda')).toBeInTheDocument()
+    expect(screen.queryByText('Halaman Pengaturan')).not.toBeInTheDocument()
+  })
 })
 
 describe('LoginPage Liquid Glass & Email Auth', () => {
@@ -347,7 +371,7 @@ describe('LoginPage Liquid Glass & Email Auth', () => {
     expect(portal).not.toHaveClass('is-flipped')
   })
 
-  it('supports Konsep 5 rising bottom sheet, auth flows, and validation shake parity on mobile', async () => {
+  it('supports Konsep 4 Botanical Mint Mist welcome flow, auth flows, and validation shake parity on mobile', async () => {
     const origMatchMedia = window.matchMedia
     try {
       window.matchMedia = vi.fn().mockImplementation((query: string) => ({
@@ -362,43 +386,45 @@ describe('LoginPage Liquid Glass & Email Auth', () => {
       }))
 
       const { container, unmount } = render(<LoginPage />)
-      const page = container.querySelector('.k5-page') as HTMLElement
+      const page = container.querySelector('.k4-page') as HTMLElement
       expect(page).not.toBeNull()
       expect(page.dataset.view).toBe('welcome')
 
-      // Tap Masuk on Welcome sheet -> raises Login sheet
-      const welcomeSheet = screen.getByRole('region', { name: 'Selamat Datang' })
-      fireEvent.click(within(welcomeSheet).getByRole('button', { name: 'Masuk' }))
+      // Tap Masuk on Welcome screen -> opens Login form
+      const welcomeView = screen.getByRole('region', { name: 'Selamat Datang' })
+      expect(within(welcomeView).getByText(/Data pribadi aman/i)).toBeInTheDocument()
+      expect(within(welcomeView).getByRole('button', { name: 'Daftar Akun Baru' })).toBeInTheDocument()
+      fireEvent.click(within(welcomeView).getByRole('button', { name: 'Masuk' }))
       expect(page.dataset.view).toBe('login')
 
       // Repeated invalid submit alternates shake-b / shake-a without clearing form
-      const loginSheet = screen.getByRole('region', { name: 'Masuk' })
-      fireEvent.click(within(loginSheet).getByRole('button', { name: /^Masuk$/i }))
-      const emailShell = within(loginSheet).getByLabelText('Email').closest('.k5-inp-shell')
+      const loginView = screen.getByRole('region', { name: 'Masuk' })
+      fireEvent.click(within(loginView).getByRole('button', { name: /^Masuk$/i }))
+      const emailShell = within(loginView).getByLabelText('Email').closest('.k4-inp-shell')
       expect(emailShell).toHaveClass('is-invalid')
       expect(emailShell).toHaveClass('shake-b')
 
-      fireEvent.click(within(loginSheet).getByRole('button', { name: /^Masuk$/i }))
+      fireEvent.click(within(loginView).getByRole('button', { name: /^Masuk$/i }))
       expect(emailShell).toHaveClass('shake-a')
 
       // Valid login submission works
-      fireEvent.change(within(loginSheet).getByLabelText('Email'), {
+      fireEvent.change(within(loginView).getByLabelText('Email'), {
         target: { value: 'sari@example.com' },
       })
-      fireEvent.change(within(loginSheet).getByLabelText('Kata Sandi'), {
+      fireEvent.change(within(loginView).getByLabelText('Kata Sandi'), {
         target: { value: 'rahasia123' },
       })
-      fireEvent.click(within(loginSheet).getByRole('button', { name: /^Masuk$/i }))
+      fireEvent.click(within(loginView).getByRole('button', { name: /^Masuk$/i }))
       await waitFor(() => {
         expect(mockSignInWithEmail).toHaveBeenCalledWith('sari@example.com', 'rahasia123')
       })
 
-      // Switch to Daftar Sekarang -> register sheet -> back button returns to welcome
-      fireEvent.click(within(loginSheet).getByRole('button', { name: 'Daftar Sekarang' }))
+      // Switch to Daftar Sekarang -> register view -> back button returns to welcome
+      fireEvent.click(within(loginView).getByRole('button', { name: 'Daftar Sekarang' }))
       expect(page.dataset.view).toBe('register')
 
-      const registerSheet = screen.getByRole('region', { name: 'Buat Akun' })
-      fireEvent.click(within(registerSheet).getByRole('button', { name: 'Kembali' }))
+      const registerView = screen.getByRole('region', { name: 'Buat Akun' })
+      fireEvent.click(within(registerView).getByRole('button', { name: 'Kembali' }))
       expect(page.dataset.view).toBe('welcome')
 
       unmount()
@@ -507,8 +533,8 @@ describe('DashboardPage Konsep 1 Solid Layout', () => {
 })
 
 describe('CompactCashflowBars Persistent Info', () => {
-  it('always displays the selected period summary and switches on click', () => {
-    render(
+  it('renders separate income/expense bars and displays full Rupiah summary on click', () => {
+    const { container } = render(
       <CompactCashflowBars
         points={[
           { year: 2026, month: 11, totalIncome: 1_000_000, totalExpense: 400_000, netCashflow: 600_000 },
@@ -517,15 +543,18 @@ describe('CompactCashflowBars Persistent Info', () => {
       />,
     )
 
+    expect(container.querySelectorAll('.seg-cap-in')).toHaveLength(2)
+    expect(container.querySelectorAll('.seg-base-out')).toHaveLength(2)
+
     expect(screen.getByText('Des 2026')).toBeInTheDocument()
-    expect(screen.getByText('+Rp 5 jt')).toBeInTheDocument()
-    expect(screen.getByText('-Rp 1,5 jt')).toBeInTheDocument()
+    expect(screen.getByText('+Rp 5.000.000')).toBeInTheDocument()
+    expect(screen.getByText('-Rp 1.500.000')).toBeInTheDocument()
 
     const novBar = screen.getByRole('button', { name: /Nov 2026/i })
     fireEvent.click(novBar)
     expect(screen.getByText('Nov 2026')).toBeInTheDocument()
-    expect(screen.getByText('+Rp 1 jt')).toBeInTheDocument()
-    expect(screen.getByText('-Rp 400 rb')).toBeInTheDocument()
+    expect(screen.getByText('+Rp 1.000.000')).toBeInTheDocument()
+    expect(screen.getByText('-Rp 400.000')).toBeInTheDocument()
   })
 })
 
@@ -809,5 +838,61 @@ describe('AnalyticsPage Konsep 1 Layout', () => {
     expect(screen.getByText('Proporsi Pengeluaran')).toBeInTheDocument()
     expect(screen.queryByText(/Tren Arus Kas 6 Bulan/i)).not.toBeInTheDocument()
     expect(screen.getByRole('link', { name: /Ekspor Excel/i })).toHaveAttribute('href', '/laporan')
+  })
+})
+
+describe('useAsyncData synchronous view cache', () => {
+  afterEach(() => {
+    clearStoreCache()
+  })
+
+  it('renders cached data synchronously on remount without loading flash and clears on clearStoreCache', async () => {
+    const deferred: { resolve: ((value: string) => void) | null } = { resolve: null }
+    const fetcher = vi
+      .fn<() => Promise<string>>()
+      .mockResolvedValueOnce('Saldo Rp 1.000.000')
+      .mockImplementationOnce(
+        () =>
+          new Promise<string>((resolve) => {
+            deferred.resolve = resolve
+          }),
+      )
+
+    function Probe() {
+      const state = useAsyncData(fetcher, [], 'probe:instant-tab')
+      return (
+        <div>
+          <span data-testid="probe-loading">{state.loading ? 'loading' : 'ready'}</span>
+          <span data-testid="probe-data">{state.data ?? 'empty'}</span>
+        </div>
+      )
+    }
+
+    const first = render(<Probe />)
+    expect(screen.getByTestId('probe-loading')).toHaveTextContent('loading')
+    await waitFor(() => {
+      expect(screen.getByTestId('probe-data')).toHaveTextContent('Saldo Rp 1.000.000')
+    })
+    first.unmount()
+
+    // Remounting the tab renders cached value synchronously (zero loading flash)
+    const second = render(<Probe />)
+    expect(screen.getByTestId('probe-loading')).toHaveTextContent('ready')
+    expect(screen.getByTestId('probe-data')).toHaveTextContent('Saldo Rp 1.000.000')
+
+    // Background revalidation updates cleanly when resolved
+    deferred.resolve?.('Saldo Rp 1.250.000')
+    await waitFor(() => {
+      expect(screen.getByTestId('probe-data')).toHaveTextContent('Saldo Rp 1.250.000')
+    })
+    second.unmount()
+
+    // Clearing store cache wipes synchronous view cache (e.g. on logout)
+    clearStoreCache()
+    fetcher.mockImplementationOnce(() => new Promise<string>(() => undefined))
+    const third = render(<Probe />)
+    expect(screen.getByTestId('probe-loading')).toHaveTextContent('loading')
+    expect(screen.getByTestId('probe-data')).toHaveTextContent('empty')
+    third.unmount()
   })
 })

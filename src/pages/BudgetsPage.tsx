@@ -56,6 +56,7 @@ export function BudgetsPage() {
       }
     },
     [period.year, period.month, refreshNonce],
+    `budgetsPage:${period.year}-${period.month}`,
   )
 
   useEffect(() => {

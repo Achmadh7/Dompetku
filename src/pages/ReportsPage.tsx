@@ -65,16 +65,23 @@ export function ReportsPage() {
     }
   }, [preset, customStart, customEnd, timeZone])
 
-  const walletsState = useAsyncData(() => fetchWallets(true), [refreshNonce])
+  const walletsState = useAsyncData(
+    () => fetchWallets(true),
+    [refreshNonce],
+    'wallets:all',
+  )
 
-  const txState = useAsyncData(async () => {
-    if (!rangeState.range) return []
-    return fetchTransactionsInRange(rangeState.range.startDate, rangeState.range.endDateExclusive)
-  }, [
-    rangeState.range?.startDateKey ?? 'invalid',
-    rangeState.range?.endDateKey ?? 'invalid',
-    refreshNonce,
-  ])
+  const rangeStartKey = rangeState.range?.startDateKey ?? 'invalid'
+  const rangeEndKey = rangeState.range?.endDateKey ?? 'invalid'
+
+  const txState = useAsyncData(
+    async () => {
+      if (!rangeState.range) return []
+      return fetchTransactionsInRange(rangeState.range.startDate, rangeState.range.endDateExclusive)
+    },
+    [rangeStartKey, rangeEndKey, refreshNonce],
+    `reports:tx:${rangeStartKey}:${rangeEndKey}`,
+  )
 
   const reportBudgetPeriod = useMemo(() => {
     const endKey = rangeState.range?.endDateKey
@@ -101,6 +108,7 @@ export function ReportsPage() {
       includeBudgetsAndBills,
       refreshNonce,
     ],
+    `reports:supp:${reportBudgetPeriod.year}-${reportBudgetPeriod.month}:${Number(includeWalletsAndGoals)}:${Number(includeBudgetsAndBills)}`,
   )
 
   // Clear stale wallet selection when filtered wallet no longer exists.

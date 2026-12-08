@@ -1,6 +1,5 @@
 import { useState } from 'react'
 import {
-  formatCompactCurrency,
   formatCurrency,
   formatShortPeriodLabel,
 } from '../lib/formatters'
@@ -25,19 +24,17 @@ export function CompactCashflowBars({
   const safeIdx = points.length > 0 ? Math.min(selectedIdx, points.length - 1) : -1
   const activePoint = safeIdx >= 0 ? points[safeIdx] : null
 
-  const maxTotal = Math.max(
+  const maxAmount = Math.max(
     1,
-    ...points.map((p) => p.totalIncome + p.totalExpense),
+    ...points.flatMap((p) => [p.totalIncome, p.totalExpense]),
   )
 
   return (
     <div className="seg-chart-shell">
       <div className="seg-bars-wrap" role="group" aria-label="Diagram arus kas 6 bulan">
         {points.map((pt, idx) => {
-          const total = pt.totalIncome + pt.totalExpense
-          const scaleRatio = total > 0 ? total / maxTotal : 0
-          const incomeShare = total > 0 ? (pt.totalIncome / total) * scaleRatio * 100 : 0
-          const expenseShare = total > 0 ? (pt.totalExpense / total) * scaleRatio * 100 : 0
+          const incomePct = pt.totalIncome > 0 ? Math.max(8, (pt.totalIncome / maxAmount) * 100) : 0
+          const expensePct = pt.totalExpense > 0 ? Math.max(8, (pt.totalExpense / maxAmount) * 100) : 0
           const label = formatShortPeriodLabel({ year: pt.year, month: pt.month })
           const isSelected = idx === safeIdx
 
@@ -51,19 +48,20 @@ export function CompactCashflowBars({
               onClick={() => setSelectedIdx(idx)}
             >
               <div className="seg-bar-stack">
-                {pt.totalIncome > 0 && (
+                {pt.totalIncome > 0 ? (
                   <span
                     className="seg-cap-in"
-                    style={{ height: `${Math.max(8, incomeShare)}%` }}
+                    style={{ height: `${incomePct}%` }}
                   />
+                ) : (
+                  <span className="seg-bar-empty" />
                 )}
-                {pt.totalExpense > 0 && (
+                {pt.totalExpense > 0 ? (
                   <span
                     className="seg-base-out"
-                    style={{ height: `${Math.max(8, expenseShare)}%` }}
+                    style={{ height: `${expensePct}%` }}
                   />
-                )}
-                {pt.totalIncome === 0 && pt.totalExpense === 0 && (
+                ) : (
                   <span className="seg-bar-empty" />
                 )}
               </div>
@@ -81,10 +79,10 @@ export function CompactCashflowBars({
           </span>
           <span className="seg-foot-vals">
             <span style={{ color: 'var(--income)' }}>
-              {masked ? '+Rp •••' : `+${formatCompactCurrency(activePoint.totalIncome)}`}
+              {masked ? '+Rp •••' : `+${formatCurrency(activePoint.totalIncome)}`}
             </span>
             <span style={{ color: 'var(--expense)' }}>
-              {masked ? '-Rp •••' : `-${formatCompactCurrency(activePoint.totalExpense)}`}
+              {masked ? '-Rp •••' : `-${formatCurrency(activePoint.totalExpense)}`}
             </span>
           </span>
         </div>
@@ -159,8 +157,8 @@ export function CategoryDonutChart({
           }}
         >
           <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>Total</span>
-          <strong className="tabular" style={{ fontSize: 13.5, marginTop: 2 }}>
-            <AnimatedNumber value={total} format={(n) => formatCompactCurrency(n)} />
+          <strong className="tabular" style={{ fontSize: 12, marginTop: 2, lineHeight: 1.2 }}>
+            <AnimatedNumber value={total} format={(n) => formatCurrency(n)} />
           </strong>
         </div>
       </div>

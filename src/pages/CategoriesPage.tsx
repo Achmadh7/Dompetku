@@ -33,6 +33,7 @@ export function CategoriesPage() {
   const categoriesState = useAsyncData(
     () => fetchCategories(includeArchived),
     [includeArchived, refreshNonce],
+    includeArchived ? 'categories:all' : 'categories:active',
   )
 
   const filteredCategories = (categoriesState.data ?? []).filter((c) => c.type === activeType)

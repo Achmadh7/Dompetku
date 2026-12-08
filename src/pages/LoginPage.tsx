@@ -5,7 +5,7 @@ import { IosInstallBanner } from '../components/IosInstallBanner'
 import { OfflineBanner } from '../components/StateViews'
 import { useAuth } from '../hooks/useAuth'
 import { useOnlineStatus } from '../hooks/useOnlineStatus'
-import { GOOGLE_WEB_CLIENT_ID } from '../lib/firebase'
+import { GOOGLE_WEB_CLIENT_ID } from '../lib/googleClientId'
 import { showToast } from '../services/toastService'
 
 interface GoogleAccountsIdApi {
@@ -140,7 +140,7 @@ export function LoginPage() {
 
   const [isMobileApp, setIsMobileApp] = useState<boolean>(getIsMobileAppViewport)
   const [mobileView, setMobileView] = useState<MobileAuthView>('welcome')
-  const [introPhase, setIntroPhase] = useState<IntroPhase>('blank')
+  const [introPhase, setIntroPhase] = useState<IntroPhase>('wordmark')
 
   const [isRegister, setIsRegister] = useState(false)
   const [loginEmail, setLoginEmail] = useState('')
@@ -200,17 +200,13 @@ export function LoginPage() {
       return
     }
 
-    setIntroPhase('blank')
-    const t1 = window.setTimeout(() => setIntroPhase('logo'), 60)
-    const t2 = window.setTimeout(() => setIntroPhase('wordmark'), 320)
-    const t3 = window.setTimeout(() => setIntroPhase('glide'), 700)
-    const t4 = window.setTimeout(() => setIntroPhase('ready'), 980)
+    setIntroPhase('wordmark')
+    const t1 = window.setTimeout(() => setIntroPhase('glide'), 220)
+    const t2 = window.setTimeout(() => setIntroPhase('ready'), 420)
 
     return () => {
       window.clearTimeout(t1)
       window.clearTimeout(t2)
-      window.clearTimeout(t3)
-      window.clearTimeout(t4)
     }
   }, [isMobileApp])
 
@@ -484,142 +480,179 @@ export function LoginPage() {
   ) : null
 
   if (isMobileApp) {
-    const isSheetOpen = mobileView !== 'welcome'
+    const isFormOpen = mobileView !== 'welcome'
     const showingRegister = isRegister
 
     return (
       <div
-        className={`k5-page${isSigningIn ? ' is-signing-in' : ''}`}
+        className={`k4-page${isSigningIn ? ' is-signing-in' : ''}`}
         data-phase={introPhase}
         data-view={mobileView}
       >
-        <div className="k5-banners">
+        <div className="k4-banners">
           {!isOnline && <OfflineBanner />}
           <IosInstallBanner />
         </div>
 
-        <main className="k5-hero-stage" aria-label="Autentikasi Dompetku">
-          <div className="k5-hero-glow" aria-hidden="true" />
-
-          {/* Shared Brand Lockup (Splash Center -> Glides to Hero Position) */}
-          <div className="k5-brand-lockup" aria-hidden={isSheetOpen}>
-            <div className="k5-brand-badge" aria-hidden="true">
-              <svg
-                width="30"
-                height="30"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="#FFFFFF"
-                strokeWidth="2.1"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <path
-                  className="k5-wallet-stroke"
-                  d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"
-                />
-                <path
-                  className="k5-wallet-stroke"
-                  d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"
-                />
-              </svg>
-            </div>
-            <h1 className="k5-wordmark">
-              <strong>Dompet</strong>
-              <span>ku</span>
-            </h1>
-            <p className="k5-hero-sub">
-              Pantau semua dompet, anggaran bulanan, dan tagihan rutin dari satu layar.
-            </p>
-          </div>
-
-          {/* 5A: Welcome Bottom Sheet */}
+        <main className="k4-stage" aria-label="Autentikasi Dompetku">
+          {/* 4A: Welcome Mint Calm */}
           <section
-            className="k5-welcome-sheet"
+            className="k4-welcome-view"
             aria-label="Selamat Datang"
-            aria-hidden={isSheetOpen}
-            inert={isSheetOpen}
+            aria-hidden={isFormOpen}
+            inert={isFormOpen}
           >
-            <div className="k5-handle" aria-hidden="true" />
-            <h2 className="k5-welcome-title">Mulai kelola keuanganmu</h2>
-            <p className="k5-welcome-sub">
-              Masuk atau buat akun baru untuk sinkronisasi cloud.
-            </p>
-
-            <div className="k5-welcome-actions">
-              <button
-                type="button"
-                className="k5-cta k5-cta-primary k5-stagger k5-stagger-1"
-                tabIndex={isSheetOpen ? -1 : 0}
-                onClick={() => openMobileView('login')}
+            <div className="k4-hero-art" aria-hidden="true">
+              <svg
+                className="k4-hero-svg"
+                viewBox="0 0 340 310"
+                preserveAspectRatio="xMidYMax meet"
               >
-                Masuk
-              </button>
-              <button
-                type="button"
-                className="k5-cta k5-cta-outline k5-stagger k5-stagger-2"
-                tabIndex={isSheetOpen ? -1 : 0}
-                onClick={() => openMobileView('register')}
-              >
-                Daftar
-              </button>
+                <path
+                  d="M74 294 L74 146 A96 96 0 0 1 266 146 L266 294 Z"
+                  fill="#FFFFFF"
+                  opacity="0.68"
+                />
+                <path
+                  d="M170 254 L170 112"
+                  stroke="var(--brand)"
+                  strokeWidth="2.5"
+                  strokeLinecap="round"
+                />
+                <path
+                  d="M170 218 C196 210 218 192 226 168 C198 172 178 188 170 218 Z"
+                  fill="var(--brand-light)"
+                />
+                <path
+                  d="M170 186 C146 178 130 160 126 138 C150 142 164 158 170 186 Z"
+                  fill="var(--brand-bright)"
+                />
+                <path
+                  d="M170 156 C192 146 206 126 212 104 C188 110 174 128 170 156 Z"
+                  fill="var(--brand)"
+                />
+                <circle
+                  cx="118"
+                  cy="208"
+                  r="15.5"
+                  fill="#FFFFFF"
+                  stroke="var(--brand-light)"
+                  strokeWidth="1.6"
+                />
+                <text
+                  x="118"
+                  y="212.5"
+                  textAnchor="middle"
+                  fill="var(--brand)"
+                  fontSize="11.5"
+                  fontWeight="800"
+                  fontFamily="'Plus Jakarta Sans', sans-serif"
+                >
+                  Rp
+                </text>
+              </svg>
+              <div className="k4-hero-fade" />
             </div>
 
-            <div className="k5-welcome-note k5-stagger k5-stagger-3">
-              Cepat · Ringan · Bisa Offline
+            <div className="k4-welcome-body">
+              {/* Shared Brand Lockup: Splash Center -> Glides to Welcome Position */}
+              <div className="k4-brand-lockup">
+                <div className="k4-brand-badge" aria-hidden="true">
+                  <svg
+                    width="28"
+                    height="28"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="var(--brand-light)"
+                    strokeWidth="2.1"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1" />
+                    <path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4" />
+                  </svg>
+                </div>
+                <h1 className="k4-wordmark">
+                  <strong>Dompet</strong>
+                  <span>ku</span>
+                </h1>
+              </div>
+
+              <div className="k4-trust-pill k4-stagger k4-stagger-1">
+                <Lock size={13} aria-hidden="true" />
+                <span>Data pribadi aman &amp; terenkripsi</span>
+              </div>
+
+              <div className="k4-welcome-actions">
+                <button
+                  type="button"
+                  className="k4-cta k4-cta-primary k4-stagger k4-stagger-2"
+                  tabIndex={isFormOpen ? -1 : 0}
+                  onClick={() => openMobileView('login')}
+                >
+                  Masuk
+                </button>
+                <button
+                  type="button"
+                  className="k4-cta k4-cta-mint k4-stagger k4-stagger-3"
+                  tabIndex={isFormOpen ? -1 : 0}
+                  onClick={() => openMobileView('register')}
+                >
+                  Daftar Akun Baru
+                </button>
+              </div>
             </div>
           </section>
 
-          {/* 5B: Rising Form Bottom Sheet (Login / Register) */}
+          {/* 4B: Form Masuk / Daftar Mint Calm */}
           <section
-            className="k5-form-layer"
+            className="k4-form-view"
             aria-label={showingRegister ? 'Buat Akun' : 'Masuk'}
-            aria-hidden={!isSheetOpen}
-            inert={!isSheetOpen}
+            aria-hidden={!isFormOpen}
+            inert={!isFormOpen}
           >
-            <div className="k5-top-peek">
-              <button
-                type="button"
-                className="k5-back-btn"
-                aria-label="Kembali"
-                tabIndex={isSheetOpen ? 0 : -1}
-                onClick={() => openMobileView('welcome')}
-              >
-                <ChevronLeft size={20} aria-hidden="true" />
-              </button>
-              <span className="k5-peek-brand">Dompetku</span>
-              <span className="k5-peek-spacer" aria-hidden="true" />
-            </div>
-
-            <div className="k5-sheet-surface">
-              <div className="k5-handle" aria-hidden="true" />
+            <div className="k4-form-inner">
+              <div className="k4-top-row">
+                <button
+                  type="button"
+                  className="k4-back-btn"
+                  aria-label="Kembali"
+                  tabIndex={isFormOpen ? 0 : -1}
+                  onClick={() => openMobileView('welcome')}
+                >
+                  <ChevronLeft size={20} aria-hidden="true" />
+                </button>
+              </div>
 
               {!showingRegister ? (
                 <>
-                  <h2 className="k5-form-heading">Selamat datang kembali!</h2>
-                  <p className="k5-form-sub">Masukkan email dan kata sandi akun Anda.</p>
+                  <h2 className="k4-form-heading">
+                    Masuk dengan tenang,
+                    <br />
+                    saldo selalu terjaga.
+                  </h2>
 
-                  <form onSubmit={handleEmailSignIn} className="k5-form" noValidate>
+                  <form onSubmit={handleEmailSignIn} className="k4-form" noValidate>
                     <div>
-                      <label htmlFor="k5-login-email" className="sr-only">
+                      <label htmlFor="k4-login-email" className="sr-only">
                         Email
                       </label>
                       <div
-                        className={`k5-inp-shell${invalidCls(
+                        className={`k4-inp-shell${invalidCls(
                           !showingRegister && invalidField === 'email',
                         )}`}
                       >
                         <input
-                          id="k5-login-email"
+                          id="k4-login-email"
                           name="email"
                           type="email"
                           inputMode="email"
                           autoComplete="email"
-                          className="k5-inp"
+                          className="k4-inp"
                           placeholder="Email Anda"
                           value={loginEmail}
                           disabled={isSigningIn}
-                          tabIndex={isSheetOpen ? 0 : -1}
+                          tabIndex={isFormOpen ? 0 : -1}
                           onChange={(e) => {
                             setLoginEmail(e.target.value)
                             if (localError) setLocalError(null)
@@ -631,24 +664,24 @@ export function LoginPage() {
                     </div>
 
                     <div>
-                      <label htmlFor="k5-login-password" className="sr-only">
+                      <label htmlFor="k4-login-password" className="sr-only">
                         Kata Sandi
                       </label>
                       <div
-                        className={`k5-inp-shell${invalidCls(
+                        className={`k4-inp-shell${invalidCls(
                           !showingRegister && invalidField === 'password',
                         )}`}
                       >
                         <input
-                          id="k5-login-password"
+                          id="k4-login-password"
                           name="password"
                           type={showLoginPassword ? 'text' : 'password'}
                           autoComplete="current-password"
-                          className="k5-inp"
+                          className="k4-inp"
                           placeholder="Kata sandi"
                           value={loginPassword}
                           disabled={isSigningIn}
-                          tabIndex={isSheetOpen ? 0 : -1}
+                          tabIndex={isFormOpen ? 0 : -1}
                           onChange={(e) => {
                             setLoginPassword(e.target.value)
                             if (localError) setLocalError(null)
@@ -658,11 +691,11 @@ export function LoginPage() {
                         />
                         <button
                           type="button"
-                          className="k5-pw-toggle"
+                          className="k4-pw-toggle"
                           aria-label={
                             showLoginPassword ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'
                           }
-                          tabIndex={isSheetOpen ? 0 : -1}
+                          tabIndex={isFormOpen ? 0 : -1}
                           onClick={() => setShowLoginPassword((prev) => !prev)}
                         >
                           {showLoginPassword ? <EyeOff size={18} /> : <Eye size={18} />}
@@ -670,12 +703,12 @@ export function LoginPage() {
                       </div>
                     </div>
 
-                    <div className="k5-forgot-row">
+                    <div className="k4-forgot-row">
                       <button
                         type="button"
-                        className="k5-forgot-btn"
+                        className="k4-forgot-btn"
                         disabled={isSigningIn || sendingReset || !isOnline}
-                        tabIndex={isSheetOpen ? 0 : -1}
+                        tabIndex={isFormOpen ? 0 : -1}
                         onClick={() => void handleForgotPassword()}
                       >
                         {sendingReset ? 'Mengirim...' : 'Lupa Kata Sandi?'}
@@ -689,40 +722,40 @@ export function LoginPage() {
                     )}
 
                     {resetNotice && (
-                      <div className="k5-notice-box" role="status">
+                      <div className="k4-notice-box" role="status">
                         {resetNotice}
                       </div>
                     )}
 
                     <button
                       type="submit"
-                      className="k5-cta k5-cta-primary"
+                      className="k4-cta k4-cta-primary"
                       disabled={isSigningIn || !isOnline}
-                      tabIndex={isSheetOpen ? 0 : -1}
+                      tabIndex={isFormOpen ? 0 : -1}
                     >
                       {isSigningIn ? 'Memproses...' : 'Masuk'}
                     </button>
                   </form>
 
-                  <div className="k5-divider">Atau masuk dengan</div>
+                  <div className="k4-divider">Atau masuk dengan</div>
 
                   <button
                     type="button"
-                    className="k5-google-btn"
+                    className="k4-google-btn"
                     disabled={isSigningIn || !isOnline}
-                    tabIndex={isSheetOpen ? 0 : -1}
+                    tabIndex={isFormOpen ? 0 : -1}
                     onClick={handleGoogleSignIn}
                   >
                     <GoogleColorGlyph />
                     <span>Lanjutkan dengan Google</span>
                   </button>
 
-                  <div className="k5-bottom-switch">
+                  <div className="k4-bottom-switch">
                     Belum punya akun?{' '}
                     <button
                       type="button"
-                      className="k5-switch-link"
-                      tabIndex={isSheetOpen ? 0 : -1}
+                      className="k4-switch-link"
+                      tabIndex={isFormOpen ? 0 : -1}
                       onClick={() => openMobileView('register')}
                     >
                       Daftar Sekarang
@@ -731,32 +764,33 @@ export function LoginPage() {
                 </>
               ) : (
                 <>
-                  <h2 className="k5-form-heading">Halo! Daftar untuk mulai mencatat.</h2>
-                  <p className="k5-form-sub">
-                    Gratis, tersinkronisasi otomatis, dan mendukung offline.
-                  </p>
+                  <h2 className="k4-form-heading">
+                    Mulai catatan rapi,
+                    <br />
+                    tanpa ribet.
+                  </h2>
 
-                  <form onSubmit={handleEmailRegister} className="k5-form" noValidate>
+                  <form onSubmit={handleEmailRegister} className="k4-form" noValidate>
                     <div>
-                      <label htmlFor="k5-reg-name" className="sr-only">
+                      <label htmlFor="k4-reg-name" className="sr-only">
                         Nama Lengkap
                       </label>
                       <div
-                        className={`k5-inp-shell${invalidCls(
+                        className={`k4-inp-shell${invalidCls(
                           showingRegister && invalidField === 'name',
                         )}`}
                       >
                         <input
-                          id="k5-reg-name"
+                          id="k4-reg-name"
                           name="name"
                           type="text"
                           autoComplete="name"
                           maxLength={60}
-                          className="k5-inp"
+                          className="k4-inp"
                           placeholder="Nama lengkap"
                           value={regName}
                           disabled={isSigningIn}
-                          tabIndex={isSheetOpen ? 0 : -1}
+                          tabIndex={isFormOpen ? 0 : -1}
                           onChange={(e) => {
                             setRegName(e.target.value)
                             if (localError) setLocalError(null)
@@ -768,25 +802,25 @@ export function LoginPage() {
                     </div>
 
                     <div>
-                      <label htmlFor="k5-reg-email" className="sr-only">
+                      <label htmlFor="k4-reg-email" className="sr-only">
                         Email
                       </label>
                       <div
-                        className={`k5-inp-shell${invalidCls(
+                        className={`k4-inp-shell${invalidCls(
                           showingRegister && invalidField === 'email',
                         )}`}
                       >
                         <input
-                          id="k5-reg-email"
+                          id="k4-reg-email"
                           name="email"
                           type="email"
                           inputMode="email"
                           autoComplete="email"
-                          className="k5-inp"
+                          className="k4-inp"
                           placeholder="Email Anda"
                           value={regEmail}
                           disabled={isSigningIn}
-                          tabIndex={isSheetOpen ? 0 : -1}
+                          tabIndex={isFormOpen ? 0 : -1}
                           onChange={(e) => {
                             setRegEmail(e.target.value)
                             if (localError) setLocalError(null)
@@ -798,24 +832,24 @@ export function LoginPage() {
                     </div>
 
                     <div>
-                      <label htmlFor="k5-reg-password" className="sr-only">
+                      <label htmlFor="k4-reg-password" className="sr-only">
                         Kata Sandi
                       </label>
                       <div
-                        className={`k5-inp-shell${invalidCls(
+                        className={`k4-inp-shell${invalidCls(
                           showingRegister && invalidField === 'password',
                         )}`}
                       >
                         <input
-                          id="k5-reg-password"
+                          id="k4-reg-password"
                           name="password"
                           type={showRegPassword ? 'text' : 'password'}
                           autoComplete="new-password"
-                          className="k5-inp"
+                          className="k4-inp"
                           placeholder="Kata sandi (min. 8 karakter)"
                           value={regPassword}
                           disabled={isSigningIn}
-                          tabIndex={isSheetOpen ? 0 : -1}
+                          tabIndex={isFormOpen ? 0 : -1}
                           onChange={(e) => {
                             setRegPassword(e.target.value)
                             if (localError) setLocalError(null)
@@ -825,11 +859,11 @@ export function LoginPage() {
                         />
                         <button
                           type="button"
-                          className="k5-pw-toggle"
+                          className="k4-pw-toggle"
                           aria-label={
                             showRegPassword ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'
                           }
-                          tabIndex={isSheetOpen ? 0 : -1}
+                          tabIndex={isFormOpen ? 0 : -1}
                           onClick={() => setShowRegPassword((prev) => !prev)}
                         >
                           {showRegPassword ? <EyeOff size={18} /> : <Eye size={18} />}
@@ -845,33 +879,33 @@ export function LoginPage() {
 
                     <button
                       type="submit"
-                      className="k5-cta k5-cta-primary"
+                      className="k4-cta k4-cta-primary"
                       disabled={isSigningIn || !isOnline}
-                      tabIndex={isSheetOpen ? 0 : -1}
+                      tabIndex={isFormOpen ? 0 : -1}
                     >
-                      {isSigningIn ? 'Mendaftar...' : 'Buat Akun'}
+                      {isSigningIn ? 'Mendaftar...' : 'Daftar Akun Baru'}
                     </button>
                   </form>
 
-                  <div className="k5-divider">Atau daftar dengan</div>
+                  <div className="k4-divider">Atau daftar dengan</div>
 
                   <button
                     type="button"
-                    className="k5-google-btn"
+                    className="k4-google-btn"
                     disabled={isSigningIn || !isOnline}
-                    tabIndex={isSheetOpen ? 0 : -1}
+                    tabIndex={isFormOpen ? 0 : -1}
                     onClick={handleGoogleSignIn}
                   >
                     <GoogleColorGlyph />
                     <span>Daftar dengan Google</span>
                   </button>
 
-                  <div className="k5-bottom-switch">
+                  <div className="k4-bottom-switch">
                     Sudah punya akun?{' '}
                     <button
                       type="button"
-                      className="k5-switch-link"
-                      tabIndex={isSheetOpen ? 0 : -1}
+                      className="k4-switch-link"
+                      tabIndex={isFormOpen ? 0 : -1}
                       onClick={() => openMobileView('login')}
                     >
                       Masuk Sekarang

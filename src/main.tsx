@@ -5,6 +5,11 @@ import './styles/global.css'
 import { App } from './App'
 import { registerPwaServiceWorker } from './lib/pwaSw'
 
+const fontLink = document.getElementById('google-fonts-css') as HTMLLinkElement | null
+if (fontLink) {
+  fontLink.media = 'all'
+}
+
 registerPwaServiceWorker()
 
 createRoot(document.getElementById('root')!).render(

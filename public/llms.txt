@@ -1,0 +1,12 @@
+# Dompetku
+
+> Aplikasi pencatatan keuangan pribadi multi-dompet, anggaran bulanan, tagihan rutin, cicilan, target tabungan, dan laporan Excel untuk web dan Android.
+
+## Halaman Utama
+
+- [Masuk & Daftar](https://dompetkuu.web.app/login): Halaman autentikasi akun Dompetku dengan email atau Google.
+- [Dashboard](https://dompetkuu.web.app/beranda): Ringkasan total saldo, pemasukan, pengeluaran, surplus bersih, dan aktivitas terkini.
+- [Analitik](https://dompetkuu.web.app/analitik): Perbandingan pengeluaran antar bulan dan proporsi per kategori.
+- [Anggaran](https://dompetkuu.web.app/anggaran): Pengelolaan batas pengeluaran bulanan per kategori.
+- [Dompet](https://dompetkuu.web.app/dompet): Pengelolaan dompet, tagihan rutin, cicilan, dan target tabungan.
+- [Ekspor Excel](https://dompetkuu.web.app/laporan): Unduh laporan keuangan multi-sheet berformat `.xlsx`.

@@ -109,6 +109,7 @@ export function InstallmentsSection() {
       }
     },
     [refreshNonce],
+    'section:installments',
   )
 
   const installments = state.data?.installments ?? []

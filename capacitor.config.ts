@@ -20,7 +20,7 @@ const config: CapacitorConfig = {
   },
   plugins: {
     LocalNotifications: {
-      iconColor: '#0F766E',
+      iconColor: '#0369A1',
     },
     SocialLogin: {
       providers: {

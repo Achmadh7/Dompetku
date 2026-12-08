@@ -18,11 +18,11 @@ import {
   type Firestore,
 } from 'firebase/firestore'
 
+import { GOOGLE_WEB_CLIENT_ID } from './googleClientId'
+export { GOOGLE_WEB_CLIENT_ID }
+
 const PROJECT_ID = 'dompetku-12ce8'
 const DEFAULT_AUTH_DOMAIN = 'dompetku-12ce8.firebaseapp.com'
-export const GOOGLE_WEB_CLIENT_ID =
-  import.meta.env.VITE_GOOGLE_WEB_CLIENT_ID ??
-  '559470633531-ugc727cnemk948ec2kesqlf9fj1b9570.apps.googleusercontent.com'
 const SAME_ORIGIN_AUTH_HOSTS = new Set([
   'dompetkuu.web.app',
   'dompetkuu.firebaseapp.com',

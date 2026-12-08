@@ -72,6 +72,7 @@ export function WalletsPage() {
   const walletsState = useAsyncData(
     () => fetchWallets(includeArchived),
     [includeArchived, refreshNonce],
+    includeArchived ? 'wallets:all' : 'wallets:active',
   )
 
   const wallets = walletsState.data ?? []

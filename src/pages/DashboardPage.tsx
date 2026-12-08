@@ -147,36 +147,49 @@ export function DashboardPage() {
   const [paySubmitting, setPaySubmitting] = useState(false)
   const [payError, setPayError] = useState<string | null>(null)
 
+  const periodCacheId = `${period.year}-${period.month}`
   const summaryState = useAsyncData(
     () => fetchMonthlySummary(period),
     [period.year, period.month, refreshNonce],
+    `summary:${periodCacheId}`,
   )
   const trendState = useAsyncData(
     () =>
       typeof fetchCashflowTrend === 'function' ? fetchCashflowTrend(period, 6) : Promise.resolve([]),
     [period.year, period.month, refreshNonce],
+    `trend6:${periodCacheId}`,
   )
-  const walletsState = useAsyncData(() => fetchWallets(false), [refreshNonce])
+  const walletsState = useAsyncData(
+    () => fetchWallets(false),
+    [refreshNonce],
+    'wallets:active',
+  )
   const txState = useAsyncData(
     () => fetchMonthlyTransactions(period),
     [period.year, period.month, refreshNonce],
+    `tx:${periodCacheId}`,
   )
   const budgetState = useAsyncData(
     () => fetchBudgetOverview(period),
     [period.year, period.month, refreshNonce],
+    `budget:${periodCacheId}`,
   )
-  const obligationsState = useAsyncData(async () => {
-    const [bills, installments, categories] = await Promise.all([
-      fetchBills().catch(() => [] as BillItem[]),
-      fetchInstallments().catch(() => [] as InstallmentItem[]),
-      fetchCategories(false).catch(() => [] as Category[]),
-    ])
-    return {
-      bills,
-      installments,
-      expenseCategories: categories.filter((c) => c.type === 'expense'),
-    }
-  }, [refreshNonce])
+  const obligationsState = useAsyncData(
+    async () => {
+      const [bills, installments, categories] = await Promise.all([
+        fetchBills().catch(() => [] as BillItem[]),
+        fetchInstallments().catch(() => [] as InstallmentItem[]),
+        fetchCategories(false).catch(() => [] as Category[]),
+      ])
+      return {
+        bills,
+        installments,
+        expenseCategories: categories.filter((c) => c.type === 'expense'),
+      }
+    },
+    [refreshNonce],
+    'dashboard:obligations',
+  )
 
   const filteredTransactions = useMemo(() => {
     const list = txState.data ?? []
@@ -946,13 +959,22 @@ export function DashboardPage() {
                     Reset Filter
                   </button>
                 ) : (
-                  <button
-                    type="button"
-                    className="btn btn-primary btn-sm"
-                    onClick={() => openCreateTransaction('expense')}
-                  >
-                    Catat Pengeluaran
-                  </button>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, justifyContent: 'center' }}>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-mint-in"
+                      onClick={() => openCreateTransaction('income')}
+                    >
+                      Catat Pemasukan
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-red-out"
+                      onClick={() => openCreateTransaction('expense')}
+                    >
+                      Catat Pengeluaran
+                    </button>
+                  </div>
                 )
               }
             />

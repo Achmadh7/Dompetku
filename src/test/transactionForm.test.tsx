@@ -87,8 +87,11 @@ function ModalHarness() {
   const { openCreateTransaction } = useDompetku()
   return (
     <>
-      <button type="button" onClick={() => openCreateTransaction()}>
-        Buka Modal
+      <button type="button" onClick={() => openCreateTransaction('expense')}>
+        Buka Form Pengeluaran
+      </button>
+      <button type="button" onClick={() => openCreateTransaction('income')}>
+        Buka Form Pemasukan
       </button>
       <TransactionFormModal />
     </>
@@ -121,20 +124,24 @@ describe('TransactionFormModal', () => {
       </DompetkuProvider>,
     )
 
-    fireEvent.click(screen.getByRole('button', { name: 'Buka Modal' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Buka Form Pengeluaran' }))
     await waitFor(() => {
       expect(screen.getByRole('option', { name: 'Makan & Minum' })).toBeInTheDocument()
     })
 
+    expect(screen.getByRole('heading', { name: 'Catat Pengeluaran' })).toBeInTheDocument()
+    expect(screen.queryByRole('group', { name: 'Jenis transaksi' })).not.toBeInTheDocument()
+
     // Empty amount triggers validation message
-    fireEvent.click(screen.getByRole('button', { name: 'Simpan Transaksi' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Simpan Pengeluaran' }))
     expect(screen.getByRole('alert')).toHaveTextContent('Nominal harus lebih besar dari Rp 0.')
 
-    const amountInput = screen.getByPlaceholderText('Contoh: 150.000')
+    const amountInput = screen.getByLabelText('Nominal pengeluaran (Rp)')
+    expect(amountInput).not.toHaveAttribute('placeholder')
     fireEvent.change(amountInput, { target: { value: '75000' } })
     expect(amountInput).toHaveValue('75.000')
 
-    fireEvent.click(screen.getByRole('button', { name: 'Simpan Transaksi' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Simpan Pengeluaran' }))
 
     await waitFor(() => {
       expect(mockCreateTransaction).toHaveBeenCalledWith(
@@ -149,25 +156,26 @@ describe('TransactionFormModal', () => {
     })
   })
 
-  it('omits Transfer mode and auto-switches category when selecting Pemasukan', async () => {
+  it('opens dedicated Pemasukan form without type switcher and submits income transaction', async () => {
     render(
       <DompetkuProvider>
         <ModalHarness />
       </DompetkuProvider>,
     )
 
-    fireEvent.click(screen.getByRole('button', { name: 'Buka Modal' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Buka Form Pemasukan' }))
     await waitFor(() => {
-      expect(screen.getByRole('option', { name: /BCA/ })).toBeInTheDocument()
+      expect(screen.getByRole('option', { name: 'Gaji' })).toBeInTheDocument()
     })
 
-    expect(screen.queryByRole('button', { name: 'Transfer' })).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Pemasukan' }))
-    expect(screen.getByRole('option', { name: 'Gaji' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Catat Pemasukan' })).toBeInTheDocument()
+    expect(screen.queryByRole('group', { name: 'Jenis transaksi' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('option', { name: 'Makan & Minum' })).not.toBeInTheDocument()
 
-    const amountInput = screen.getByPlaceholderText('Contoh: 150.000')
+    const amountInput = screen.getByLabelText('Nominal pemasukan (Rp)')
+    expect(amountInput).not.toHaveAttribute('placeholder')
     fireEvent.change(amountInput, { target: { value: '250000' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Simpan Transaksi' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Simpan Pemasukan' }))
 
     await waitFor(() => {
       expect(mockCreateTransaction).toHaveBeenCalledWith(
@@ -215,36 +223,31 @@ describe('TransactionFormModal', () => {
       </DompetkuProvider>,
     )
 
-    fireEvent.click(screen.getByRole('button', { name: 'Buka Modal' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Buka Form Pengeluaran' }))
     await waitFor(() => {
       expect(screen.getByRole('status')).toHaveTextContent(/Mendekati batas anggaran Makan & Minum/i)
     })
 
-    fireEvent.change(screen.getByPlaceholderText('Contoh: 150.000'), {
+    fireEvent.change(screen.getByLabelText('Nominal pengeluaran (Rp)'), {
       target: { value: '200000' },
     })
 
     expect(screen.getByRole('status')).toHaveTextContent(/akan mencapai 105%/i)
   })
 
-  it('fills nominal via quick amount chips and applies quick note presets', async () => {
+  it('omits quick amount chips and applies quick note presets', async () => {
     render(
       <DompetkuProvider>
         <ModalHarness />
       </DompetkuProvider>,
     )
 
-    fireEvent.click(screen.getByRole('button', { name: 'Buka Modal' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Buka Form Pengeluaran' }))
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: '+25rb' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Kopi' })).toBeInTheDocument()
     })
 
-    fireEvent.click(screen.getByRole('button', { name: '+25rb' }))
-    fireEvent.click(screen.getByRole('button', { name: '+10rb' }))
-    expect(screen.getByPlaceholderText('Contoh: 150.000')).toHaveValue('35.000')
-
-    fireEvent.click(screen.getByRole('button', { name: 'Reset' }))
-    expect(screen.getByPlaceholderText('Contoh: 150.000')).toHaveValue('')
+    expect(screen.queryByRole('group', { name: 'Pilih cepat nominal' })).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Kopi' }))
     expect(screen.getByPlaceholderText('Contoh: Makan siang kantor')).toHaveValue('Kopi')

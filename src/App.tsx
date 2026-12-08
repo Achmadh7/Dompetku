@@ -1,34 +1,37 @@
-import { lazy, Suspense } from 'react'
+import { lazy, Suspense, useEffect } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
-import { AppLockGate } from './components/AppLockGate'
-import { AppShell } from './components/AppShell'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { StateLoadingCard } from './components/StateViews'
 import { ToastHost } from './components/ToastHost'
 import { AuthProvider, useAuth } from './hooks/useAuth'
-import { DompetkuProvider } from './hooks/useDompetkuData'
+import { routeImporters } from './lib/routePreload'
 import { LoginPage } from './pages/LoginPage'
 
+const loadAuthenticatedShell = () => import('./components/AuthenticatedShell')
+const AuthenticatedShell = lazy(() =>
+  loadAuthenticatedShell().then((m) => ({ default: m.AuthenticatedShell })),
+)
+
 const DashboardPage = lazy(() =>
-  import('./pages/DashboardPage').then((m) => ({ default: m.DashboardPage })),
+  routeImporters['/beranda']().then((m) => ({ default: m.DashboardPage })),
 )
 const AnalyticsPage = lazy(() =>
-  import('./pages/AnalyticsPage').then((m) => ({ default: m.AnalyticsPage })),
+  routeImporters['/analitik']().then((m) => ({ default: m.AnalyticsPage })),
 )
 const BudgetsPage = lazy(() =>
-  import('./pages/BudgetsPage').then((m) => ({ default: m.BudgetsPage })),
+  routeImporters['/anggaran']().then((m) => ({ default: m.BudgetsPage })),
 )
 const WalletsPage = lazy(() =>
-  import('./pages/WalletsPage').then((m) => ({ default: m.WalletsPage })),
+  routeImporters['/dompet']().then((m) => ({ default: m.WalletsPage })),
 )
 const SettingsPage = lazy(() =>
-  import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage })),
+  routeImporters['/pengaturan']().then((m) => ({ default: m.SettingsPage })),
 )
 const CategoriesPage = lazy(() =>
-  import('./pages/CategoriesPage').then((m) => ({ default: m.CategoriesPage })),
+  routeImporters['/pengaturan/kategori']().then((m) => ({ default: m.CategoriesPage })),
 )
 const ReportsPage = lazy(() =>
-  import('./pages/ReportsPage').then((m) => ({ default: m.ReportsPage })),
+  routeImporters['/laporan']().then((m) => ({ default: m.ReportsPage })),
 )
 
 function FullScreenLoading() {
@@ -50,9 +53,15 @@ function FullScreenLoading() {
 }
 
 function AppRoutes() {
-  const { user, initializing } = useAuth()
+  const { user, initializing, hasSessionHint } = useAuth()
 
-  if (initializing) {
+  useEffect(() => {
+    if (hasSessionHint || user) {
+      void loadAuthenticatedShell()
+    }
+  }, [hasSessionHint, user])
+
+  if (initializing && hasSessionHint) {
     return <FullScreenLoading />
   }
 
@@ -78,12 +87,9 @@ function AppRoutes() {
         <Route
           element={
             user ? (
-              <AppLockGate>
-                <DompetkuProvider key={user.id}>
-                  <ToastHost />
-                  <AppShell />
-                </DompetkuProvider>
-              </AppLockGate>
+              <Suspense fallback={<FullScreenLoading />}>
+                <AuthenticatedShell userId={user.id} />
+              </Suspense>
             ) : (
               <Navigate to="/login" replace />
             )

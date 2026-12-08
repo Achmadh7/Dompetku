@@ -8,23 +8,21 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import {
-  completeRedirectSignIn,
-  deleteAccountPermanently,
-  registerWithEmailPassword,
-  resendVerificationEmail,
-  sendPasswordReset,
-  signInWithEmailPassword,
-  signInWithGoogle,
-  signInWithGoogleIdToken,
-  signOutUser,
-  subscribeAuthState,
-} from '../services/authService'
 import { DompetkuError, type AppUserProfile } from '../types/dompetku'
+
+let authServicePromise: Promise<typeof import('../services/authService')> | null = null
+
+function loadAuthService(): Promise<typeof import('../services/authService')> {
+  if (!authServicePromise) {
+    authServicePromise = import('../services/authService')
+  }
+  return authServicePromise
+}
 
 interface AuthContextValue {
   user: AppUserProfile | null
   initializing: boolean
+  hasSessionHint: boolean
   authError: string | null
   isSigningIn: boolean
   isSigningOut: boolean
@@ -40,30 +38,67 @@ interface AuthContextValue {
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined)
+const SESSION_HINT_KEY = 'dompetku_has_session'
+
+function readSessionHint(): boolean {
+  try {
+    return typeof window !== 'undefined' && window.localStorage?.getItem(SESSION_HINT_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
+function writeSessionHint(hasSession: boolean): void {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return
+    if (hasSession) {
+      window.localStorage.setItem(SESSION_HINT_KEY, '1')
+    } else {
+      window.localStorage.removeItem(SESSION_HINT_KEY)
+    }
+  } catch {
+    // Ignore restricted storage contexts
+  }
+}
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AppUserProfile | null>(null)
   const [initializing, setInitializing] = useState(true)
+  const [hasSessionHint, setHasSessionHint] = useState<boolean>(readSessionHint)
   const [authError, setAuthError] = useState<string | null>(null)
   const [isSigningIn, setIsSigningIn] = useState(false)
   const [isSigningOut, setIsSigningOut] = useState(false)
 
   useEffect(() => {
-    void completeRedirectSignIn().catch((err) => {
-      if (err instanceof DompetkuError) {
-        setAuthError(err.message)
-      }
+    let cancelled = false
+    let unsubscribe: (() => void) | undefined
+
+    void loadAuthService().then((svc) => {
+      if (cancelled) return
+
+      void svc.completeRedirectSignIn().catch((err) => {
+        if (!cancelled && err instanceof DompetkuError) {
+          setAuthError(err.message)
+        }
+      })
+
+      unsubscribe = svc.subscribeAuthState((profile) => {
+        if (cancelled) return
+        setUser(profile)
+        setInitializing(false)
+        const signedIn = Boolean(profile)
+        setHasSessionHint(signedIn)
+        writeSessionHint(signedIn)
+        if (profile) {
+          setIsSigningIn(false)
+        }
+      })
     })
 
-    const unsubscribe = subscribeAuthState((profile) => {
-      setUser(profile)
-      setInitializing(false)
-      if (profile) {
-        setIsSigningIn(false)
-      }
-    })
-
-    return unsubscribe
+    return () => {
+      cancelled = true
+      unsubscribe?.()
+    }
   }, [])
 
   // Reset hung mobile popup state if the user switches back without finishing OAuth.
@@ -92,7 +127,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setIsSigningIn(true)
     setAuthError(null)
     try {
-      await signInWithGoogle()
+      const svc = await loadAuthService()
+      await svc.signInWithGoogle()
     } catch (err) {
       setAuthError(
         err instanceof DompetkuError
@@ -108,7 +144,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setIsSigningIn(true)
     setAuthError(null)
     try {
-      await signInWithGoogleIdToken(idToken)
+      const svc = await loadAuthService()
+      await svc.signInWithGoogleIdToken(idToken)
     } catch (err) {
       setAuthError(
         err instanceof DompetkuError
@@ -124,7 +161,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setIsSigningIn(true)
     setAuthError(null)
     try {
-      await signInWithEmailPassword(email, password)
+      const svc = await loadAuthService()
+      await svc.signInWithEmailPassword(email, password)
     } catch (err) {
       setAuthError(
         err instanceof DompetkuError
@@ -141,7 +179,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setIsSigningIn(true)
       setAuthError(null)
       try {
-        const profile = await registerWithEmailPassword(fullName, email, password)
+        const svc = await loadAuthService()
+        const profile = await svc.registerWithEmailPassword(fullName, email, password)
         if (profile) {
           setUser(profile)
         }
@@ -159,15 +198,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   )
 
   const sendResetPassword = useCallback(async (email: string) => {
-    await sendPasswordReset(email)
+    const svc = await loadAuthService()
+    await svc.sendPasswordReset(email)
   }, [])
 
   const resendVerification = useCallback(async () => {
-    await resendVerificationEmail()
+    const svc = await loadAuthService()
+    await svc.resendVerificationEmail()
   }, [])
 
   const deleteAccount = useCallback(async (password?: string) => {
-    await deleteAccountPermanently(password)
+    const svc = await loadAuthService()
+    await svc.deleteAccountPermanently(password)
   }, [])
 
   const signOut = useCallback(async () => {
@@ -178,7 +220,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!reduced) {
         await new Promise((resolve) => window.setTimeout(resolve, 180))
       }
-      await signOutUser()
+      const svc = await loadAuthService()
+      await svc.signOutUser()
     } finally {
       setIsSigningOut(false)
     }
@@ -190,6 +233,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     () => ({
       user,
       initializing,
+      hasSessionHint,
       authError,
       isSigningIn,
       isSigningOut,
@@ -206,6 +250,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [
       user,
       initializing,
+      hasSessionHint,
       authError,
       isSigningIn,
       isSigningOut,

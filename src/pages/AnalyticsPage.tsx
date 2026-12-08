@@ -46,21 +46,26 @@ export function AnalyticsPage() {
     onClose: () => setSelectedCategory(null),
   })
 
+  const periodCacheId = `${period.year}-${period.month}`
   const summaryState = useAsyncData(
     () => fetchMonthlySummary(period),
     [period.year, period.month, refreshNonce],
+    `summary:${periodCacheId}`,
   )
   const breakdownState = useAsyncData(
     () => fetchCategoryBreakdown(period, breakdownType),
     [period.year, period.month, breakdownType, refreshNonce],
+    `breakdown:${periodCacheId}:${breakdownType}`,
   )
   const monthlyTxState = useAsyncData(
     () => fetchMonthlyTransactions(period),
     [period.year, period.month, refreshNonce],
+    `tx:${periodCacheId}`,
   )
   const comparisonState = useAsyncData(
     () => fetchExpenseCategoryComparison(period),
     [period.year, period.month, refreshNonce],
+    `comparison:${periodCacheId}`,
   )
 
   const categoryTransactions = useMemo(() => {

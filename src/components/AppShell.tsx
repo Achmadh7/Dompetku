@@ -12,6 +12,7 @@ import { Fragment, Suspense, useEffect, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 import { useAuth } from '../hooks/useAuth'
 import { useOnlineStatus } from '../hooks/useOnlineStatus'
+import { preloadRoute, schedulePrimaryRoutesPreload } from '../lib/routePreload'
 import { IosInstallBanner } from './IosInstallBanner'
 import { MonthSelectorBar } from './MonthSelectorBar'
 import { OfflineBanner, StateLoadingCard } from './StateViews'
@@ -96,6 +97,8 @@ export function AppShell() {
     setAvatarFailed(false)
   }, [user?.avatarUrl])
 
+  useEffect(() => schedulePrimaryRoutesPreload(), [])
+
   const activeMobileIndex = MOBILE_NAV_ITEMS.findIndex(
     (item) => location.pathname === item.to || location.pathname.startsWith(`${item.to}/`),
   )
@@ -122,7 +125,13 @@ export function AppShell() {
       <div className="shell shell-topnav">
         <header className="top-chrome auth-stagger-1">
           <div className="top-chrome-inner">
-            <Link to="/beranda" className="brand-cluster top-brand-link">
+            <Link
+              to="/beranda"
+              className="brand-cluster top-brand-link"
+              onMouseEnter={() => preloadRoute('/beranda')}
+              onFocus={() => preloadRoute('/beranda')}
+              onTouchStart={() => preloadRoute('/beranda')}
+            >
               <div className="brand-mark">
                 <WalletIcon size={18} aria-hidden="true" />
               </div>
@@ -140,6 +149,9 @@ export function AppShell() {
                       end={end}
                       aria-label={label}
                       className={({ isActive }) => `apple-dock-btn${isActive ? ' active' : ''}`}
+                      onMouseEnter={() => preloadRoute(to)}
+                      onFocus={() => preloadRoute(to)}
+                      onTouchStart={() => preloadRoute(to)}
                     >
                       <Icon size={18} aria-hidden="true" />
                       <span className="apple-dock-tip" role="tooltip">
@@ -162,11 +174,10 @@ export function AppShell() {
                   {isOnline ? 'Sinkron Aktif' : 'Offline'}
                 </span>
               )}
-              <Link
-                to="/pengaturan"
-                className="avatar-dot top-avatar-link"
-                title={user?.displayName ?? 'Pengaturan akun'}
-                aria-label="Pengaturan akun"
+              <div
+                className="avatar-dot top-avatar-badge"
+                title={user?.displayName ?? 'Akun masuk'}
+                aria-label={user?.displayName ? `Akun masuk: ${user.displayName}` : 'Akun masuk'}
               >
                 {user?.avatarUrl && !avatarFailed ? (
                   <img
@@ -178,7 +189,7 @@ export function AppShell() {
                 ) : (
                   initials
                 )}
-              </Link>
+              </div>
             </div>
           </div>
         </header>
@@ -222,6 +233,9 @@ export function AppShell() {
                 key={to}
                 to={to}
                 className={({ isActive }) => `mobile-dock-btn ${isActive ? 'active' : ''}`}
+                onMouseEnter={() => preloadRoute(to)}
+                onFocus={() => preloadRoute(to)}
+                onTouchStart={() => preloadRoute(to)}
               >
                 <Icon size={18} aria-hidden="true" />
                 <span>{label}</span>

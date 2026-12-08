@@ -1,4 +1,4 @@
-import { AlertTriangle, Trash2, X } from 'lucide-react'
+import { AlertTriangle, ArrowDownLeft, ArrowUpRight, Trash2, X } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { useDialogFocusTrap } from '../hooks/useDialogFocusTrap'
@@ -33,9 +33,34 @@ import {
   type Wallet,
 } from '../types/dompetku'
 
-const QUICK_AMOUNTS = [10_000, 25_000, 50_000, 100_000] as const
-const DEFAULT_EXPENSE_NOTES = ['Makan', 'Kopi', 'Transport', 'Belanja'] as const
-const DEFAULT_INCOME_NOTES = ['Gaji', 'Bonus', 'Freelance'] as const
+const FORM_MODE_CONFIG = {
+  expense: {
+    createTitle: 'Catat Pengeluaran',
+    editTitle: 'Ubah Pengeluaran',
+    amountLabel: 'Nominal pengeluaran (Rp)',
+    walletLabel: 'Dompet sumber',
+    walletMissingError: 'Pilih dompet sumber terlebih dahulu.',
+    categoryLabel: 'Kategori pengeluaran',
+    categoryMissingError: 'Pilih kategori pengeluaran.',
+    notePlaceholder: 'Contoh: Makan siang kantor',
+    submitLabel: 'Simpan Pengeluaran',
+    defaultNotes: ['Makan', 'Kopi', 'Transport', 'Belanja'] as const,
+    ctaClass: 'btn-expense',
+  },
+  income: {
+    createTitle: 'Catat Pemasukan',
+    editTitle: 'Ubah Pemasukan',
+    amountLabel: 'Nominal pemasukan (Rp)',
+    walletLabel: 'Masuk ke dompet',
+    walletMissingError: 'Pilih dompet tujuan terlebih dahulu.',
+    categoryLabel: 'Kategori pemasukan',
+    categoryMissingError: 'Pilih kategori pemasukan.',
+    notePlaceholder: 'Contoh: Gaji bulanan, proyek freelance',
+    submitLabel: 'Simpan Pemasukan',
+    defaultNotes: ['Gaji', 'Bonus', 'Freelance'] as const,
+    ctaClass: 'btn-income',
+  },
+} as const
 
 export function TransactionFormModal() {
   const { txModal, closeTransactionModal, triggerRefresh } = useDompetku()
@@ -43,8 +68,10 @@ export function TransactionFormModal() {
   const existing = txModal.existing
   const isEditing = Boolean(existing)
   const isLegacyTransfer = isEditing && existing?.type === 'transfer'
+  const type: 'expense' | 'income' =
+    (existing?.type ?? txModal.initialType) === 'income' ? 'income' : 'expense'
+  const modeConfig = FORM_MODE_CONFIG[type]
 
-  const [type, setType] = useState<'expense' | 'income'>('expense')
   const [amountText, setAmountText] = useState('')
   const [walletId, setWalletId] = useState('')
   const [categoryId, setCategoryId] = useState('')
@@ -74,9 +101,6 @@ export function TransactionFormModal() {
   useEffect(() => {
     if (!txModal.open) return
 
-    const candidateType = existing?.type ?? txModal.initialType
-    const nextType: 'expense' | 'income' = candidateType === 'income' ? 'income' : 'expense'
-    setType(nextType)
     setAmountText(
       existing ? formatCurrency(existing.amount, { withPrefix: false }) : '',
     )
@@ -219,7 +243,7 @@ export function TransactionFormModal() {
       .slice(0, 5)
       .map(([label]) => label)
     if (topFromHistory.length > 0) return topFromHistory
-    return type === 'expense' ? [...DEFAULT_EXPENSE_NOTES] : [...DEFAULT_INCOME_NOTES]
+    return [...modeConfig.defaultNotes]
   })()
   const existingPeriod = existing ? getPeriodFromDate(existing.transactionDate) : null
   const sameExistingBudgetPeriod =
@@ -258,12 +282,12 @@ export function TransactionFormModal() {
     }
 
     if (!walletId) {
-      setError('Pilih dompet sumber terlebih dahulu.')
+      setError(modeConfig.walletMissingError)
       return
     }
 
     if (!categoryId) {
-      setError('Pilih kategori transaksi.')
+      setError(modeConfig.categoryMissingError)
       return
     }
 
@@ -418,9 +442,20 @@ export function TransactionFormModal() {
         onClick={(e) => e.stopPropagation()}
       >
         <div className="modal-header">
-          <h2 id="tx-modal-title" className="modal-title">
-            {isEditing ? 'Ubah Transaksi' : 'Catat Transaksi'}
-          </h2>
+          <div className="tx-modal-title-row">
+            {!isLegacyTransfer && (
+              <span className={`tx-modal-icon ${type}`} aria-hidden="true">
+                {type === 'income' ? <ArrowDownLeft size={16} /> : <ArrowUpRight size={16} />}
+              </span>
+            )}
+            <h2 id="tx-modal-title" className="modal-title">
+              {isLegacyTransfer
+                ? 'Detail Transfer'
+                : isEditing
+                  ? modeConfig.editTitle
+                  : modeConfig.createTitle}
+            </h2>
+          </div>
           <button
             type="button"
             className="icon-btn"
@@ -445,30 +480,12 @@ export function TransactionFormModal() {
             </div>
           ) : (
             <>
-              <div className="segmented" role="group" aria-label="Jenis transaksi">
-                {(['expense', 'income'] as const).map((itemType) => (
-                  <button
-                    key={itemType}
-                    type="button"
-                    disabled={submitting}
-                    className={`segmented-btn ${type === itemType ? 'active' : ''}`}
-                    onClick={() => {
-                      setType(itemType)
-                      setDuplicateWarning(null)
-                    }}
-                  >
-                    {TRANSACTION_TYPE_LABELS[itemType]}
-                  </button>
-                ))}
-              </div>
-
               <label className="field">
-                <span className="field-label">Nominal (Rp)</span>
+                <span className="field-label">{modeConfig.amountLabel}</span>
                 <input
                   type="text"
                   inputMode="numeric"
                   className="input mono"
-                  placeholder="Contoh: 150.000"
                   value={amountText}
                   disabled={submitting}
                   onChange={(e) => {
@@ -479,41 +496,8 @@ export function TransactionFormModal() {
                 />
               </label>
 
-              {!isEditing && (
-                <div className="quick-chip-row" role="group" aria-label="Pilih cepat nominal">
-                  {QUICK_AMOUNTS.map((delta) => (
-                    <button
-                      key={delta}
-                      type="button"
-                      className="chip-btn quick-chip"
-                      disabled={submitting}
-                      onClick={() => {
-                        const next = Math.min(1_000_000_000_000, parsedAmount + delta)
-                        setAmountText(formatRupiahInput(String(next)))
-                        setDuplicateWarning(null)
-                      }}
-                    >
-                      +{delta / 1000}rb
-                    </button>
-                  ))}
-                  {parsedAmount > 0 && (
-                    <button
-                      type="button"
-                      className="chip-btn quick-chip"
-                      disabled={submitting}
-                      onClick={() => {
-                        setAmountText('')
-                        setDuplicateWarning(null)
-                      }}
-                    >
-                      Reset
-                    </button>
-                  )}
-                </div>
-              )}
-
               <label className="field">
-                <span className="field-label">Dompet</span>
+                <span className="field-label">{modeConfig.walletLabel}</span>
                 {optionsLoaded && !loadingOptions && wallets.length === 0 ? (
                   <div className="budget-warning-note warning" role="status">
                     <span>
@@ -545,7 +529,7 @@ export function TransactionFormModal() {
               </label>
 
               <label className="field">
-                <span className="field-label">Kategori</span>
+                <span className="field-label">{modeConfig.categoryLabel}</span>
                 <select
                   className="select"
                   value={categoryId}
@@ -581,7 +565,7 @@ export function TransactionFormModal() {
                   type="text"
                   className="input"
                   maxLength={280}
-                  placeholder="Contoh: Makan siang kantor"
+                  placeholder={modeConfig.notePlaceholder}
                   value={note}
                   disabled={submitting}
                   onChange={(e) => {
@@ -720,7 +704,7 @@ export function TransactionFormModal() {
               {!isLegacyTransfer && (
                 <button
                   type="submit"
-                  className="btn btn-primary"
+                  className={`btn ${modeConfig.ctaClass}`}
                   style={{ flex: 1 }}
                   disabled={submitting || loadingOptions}
                 >
@@ -728,7 +712,7 @@ export function TransactionFormModal() {
                     ? 'Menyimpan...'
                     : isEditing
                       ? 'Simpan Perubahan'
-                      : 'Simpan Transaksi'}
+                      : modeConfig.submitLabel}
                 </button>
               )}
             </div>

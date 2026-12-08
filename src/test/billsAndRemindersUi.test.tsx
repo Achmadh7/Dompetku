@@ -206,6 +206,43 @@ describe('Monthly Bills UI & Reminder Settings', () => {
     })
   })
 
+  it('opens calendar picker on Dibayar setiap tanggal, closes only popover on Escape, and picks a date', async () => {
+    render(
+      <DompetkuProvider>
+        <MemoryRouter initialEntries={['/dompet?tab=tagihan']}>
+          <WalletsPage />
+        </MemoryRouter>
+      </DompetkuProvider>,
+    )
+
+    await waitFor(() => {
+      expect(screen.getByText('Belum ada tagihan bulanan tercatat')).toBeInTheDocument()
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Tambah Tagihan' }))
+    const dueDayInput = screen.getByLabelText('Dibayar setiap tanggal')
+    fireEvent.click(dueDayInput)
+
+    expect(
+      screen.getByRole('dialog', { name: 'Pilih tanggal tagihan bulanan' }),
+    ).toBeInTheDocument()
+
+    // Escape should close the calendar popover while keeping the Tambah Tagihan modal open.
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(
+      screen.queryByRole('dialog', { name: 'Pilih tanggal tagihan bulanan' }),
+    ).not.toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: 'Tambah Tagihan' })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Buka kalender tanggal' }))
+    fireEvent.click(screen.getByRole('button', { name: /^Tanggal 25 / }))
+
+    expect(dueDayInput).toHaveValue('25')
+    expect(
+      screen.queryByRole('dialog', { name: 'Pilih tanggal tagihan bulanan' }),
+    ).not.toBeInTheDocument()
+  })
+
   it('records payment date when paying a monthly bill', async () => {
     const existingBill = {
       id: 'b1',

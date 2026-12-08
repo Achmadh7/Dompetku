@@ -1,5 +1,4 @@
 import { Capacitor } from '@capacitor/core'
-import { SocialLogin } from '@capgo/capacitor-social-login'
 import * as firebaseAuth from 'firebase/auth'
 import {
   GoogleAuthProvider,
@@ -85,21 +84,28 @@ export function subscribeAuthState(callback: (user: AppUserProfile | null) => vo
   })
 }
 
-let nativeInitPromise: Promise<void> | null = null
+type SocialLoginPlugin = (typeof import('@capgo/capacitor-social-login'))['SocialLogin']
 
-function ensureNativeSocialLogin(): Promise<void> {
+let nativeInitPromise: Promise<SocialLoginPlugin> | null = null
+
+function ensureNativeSocialLogin(): Promise<SocialLoginPlugin> {
   if (!nativeInitPromise) {
-    nativeInitPromise = SocialLogin.initialize({
-      google: {
-        webClientId: GOOGLE_WEB_CLIENT_ID,
-        mode: 'online',
-        // Avoids stock BridgeActivity hang on AuthorizationClient.authorize(); Firebase only needs idToken.
-        skipAuthOnlyAuthorizationAfterSignIn: true,
-      },
-    }).catch((error: unknown) => {
-      nativeInitPromise = null
-      throw error
-    })
+    nativeInitPromise = import('@capgo/capacitor-social-login')
+      .then(async ({ SocialLogin }) => {
+        await SocialLogin.initialize({
+          google: {
+            webClientId: GOOGLE_WEB_CLIENT_ID,
+            mode: 'online',
+            // Avoids stock BridgeActivity hang on AuthorizationClient.authorize(); Firebase only needs idToken.
+            skipAuthOnlyAuthorizationAfterSignIn: true,
+          },
+        })
+        return SocialLogin
+      })
+      .catch((error: unknown) => {
+        nativeInitPromise = null
+        throw error
+      })
   }
   return nativeInitPromise
 }
@@ -143,15 +149,17 @@ async function finishGoogleIdTokenSignIn(idToken: string): Promise<void> {
   }
 }
 
+const NATIVE_GOOGLE_LOGIN_OPTIONS = {
+  // Standard flow uses GetSignInWithGoogleOption so Android always shows all signed-in device accounts.
+  style: 'standard' as const,
+  forcePrompt: true,
+}
+
 async function signInWithNativeGoogle(): Promise<void> {
-  await ensureNativeSocialLogin()
+  const SocialLogin = await ensureNativeSocialLogin()
   const { result } = await SocialLogin.login({
     provider: 'google',
-    options: {
-      style: 'bottom',
-      filterByAuthorizedAccounts: false,
-      autoSelectEnabled: false,
-    },
+    options: NATIVE_GOOGLE_LOGIN_OPTIONS,
   })
 
   if (result.responseType !== 'online' || !result.idToken) {
@@ -169,8 +177,31 @@ export async function signInWithGoogleIdToken(idToken: string): Promise<void> {
   }
 }
 
+const AUTH_REDIRECT_PENDING_KEY = 'dompetku_auth_redirect_pending'
+
+function markRedirectPending(): void {
+  try {
+    window.sessionStorage?.setItem(AUTH_REDIRECT_PENDING_KEY, '1')
+  } catch {
+    // Ignore storage restriction errors in private contexts
+  }
+}
+
+function consumeRedirectPending(): boolean {
+  try {
+    const pending = window.sessionStorage?.getItem(AUTH_REDIRECT_PENDING_KEY) === '1'
+    if (pending) {
+      window.sessionStorage.removeItem(AUTH_REDIRECT_PENDING_KEY)
+    }
+    return pending
+  } catch {
+    return false
+  }
+}
+
 export async function completeRedirectSignIn(): Promise<void> {
   if (Capacitor.isNativePlatform()) return
+  if (!consumeRedirectPending()) return
 
   try {
     const result = await getRedirectResult(auth)
@@ -211,6 +242,7 @@ export async function signInWithGoogle(): Promise<void> {
     const canUseSameOriginRedirect = resolveWebAuthDomain(currentHost) === currentHost
 
     if (pwa.isIosSafari && pwa.isStandalone && canUseSameOriginRedirect) {
+      markRedirectPending()
       await signInWithRedirect(auth, provider)
       return
     }
@@ -224,6 +256,7 @@ export async function signInWithGoogle(): Promise<void> {
       const code =
         error instanceof Error && 'code' in error ? String((error as { code?: unknown }).code) : ''
       if (REDIRECT_FALLBACK_CODES.has(code) && canUseSameOriginRedirect) {
+        markRedirectPending()
         await signInWithRedirect(auth, provider)
         return
       }
@@ -342,14 +375,10 @@ export async function reauthenticateCurrentUser(password?: string): Promise<void
     }
 
     if (Capacitor.isNativePlatform()) {
-      await ensureNativeSocialLogin()
+      const SocialLogin = await ensureNativeSocialLogin()
       const { result } = await SocialLogin.login({
         provider: 'google',
-        options: {
-          style: 'bottom',
-          filterByAuthorizedAccounts: false,
-          autoSelectEnabled: false,
-        },
+        options: NATIVE_GOOGLE_LOGIN_OPTIONS,
       })
       if (result.responseType !== 'online' || !result.idToken) {
         throw new DompetkuError('Token verifikasi ulang Google tidak diterima.')
@@ -408,7 +437,7 @@ export async function signOutUser(): Promise<void> {
 
     if (Capacitor.isNativePlatform()) {
       await ensureNativeSocialLogin()
-        .then(() => SocialLogin.logout({ provider: 'google' }))
+        .then((SocialLogin) => SocialLogin.logout({ provider: 'google' }))
         .catch(() => undefined)
     }
 
@@ -449,7 +478,7 @@ export async function deleteAccountPermanently(password?: string): Promise<void>
 
     if (Capacitor.isNativePlatform()) {
       await ensureNativeSocialLogin()
-        .then(() => SocialLogin.logout({ provider: 'google' }))
+        .then((SocialLogin) => SocialLogin.logout({ provider: 'google' }))
         .catch(() => undefined)
     }
 

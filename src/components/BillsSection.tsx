@@ -1,6 +1,7 @@
-import { CalendarClock, CheckCircle2, Pencil, Plus, Trash2, Wallet as WalletIcon, X } from 'lucide-react'
+import { CheckCircle2, Pencil, Plus, Trash2, Wallet as WalletIcon, X } from 'lucide-react'
 import { useEffect, useState, type FormEvent } from 'react'
 import { AnimatedNumber } from './AnimatedNumber'
+import { DayCalendarPicker } from './DayCalendarPicker'
 import { IconGlyph } from './IconGlyph'
 import { StateEmptyCard, StateErrorCard, StateLoadingCard } from './StateViews'
 import { useAsyncData } from '../hooks/useAsyncData'
@@ -108,6 +109,7 @@ export function BillsSection() {
       }
     },
     [refreshNonce],
+    'section:bills',
   )
 
   const bills = state.data?.bills ?? []
@@ -592,21 +594,17 @@ export function BillsSection() {
                   />
                 </label>
 
-                <label className="field">
-                  <span className="field-label">Dibayar setiap tanggal</span>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <CalendarClock size={16} style={{ color: 'var(--text-muted)', flexShrink: 0 }} aria-hidden="true" />
-                    <input
-                      type="number"
-                      min={1}
-                      max={31}
-                      className="input tabular"
-                      value={dueDayText}
-                      disabled={submitting}
-                      onChange={(e) => setDueDayText(e.target.value)}
-                    />
-                  </div>
-                </label>
+                <div className="field">
+                  <label htmlFor="bill-due-day-input" className="field-label">
+                    Dibayar setiap tanggal
+                  </label>
+                  <DayCalendarPicker
+                    id="bill-due-day-input"
+                    value={dueDayText}
+                    disabled={submitting}
+                    onChange={setDueDayText}
+                  />
+                </div>
               </div>
 
               <div className="form-grid-2">

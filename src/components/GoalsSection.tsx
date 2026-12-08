@@ -50,6 +50,7 @@ export function GoalsSection() {
       return { goals, wallets }
     },
     [refreshNonce],
+    'section:goals',
   )
 
   const goals = state.data?.goals ?? []
