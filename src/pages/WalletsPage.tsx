@@ -141,7 +141,7 @@ export function WalletsPage() {
     }
   }
 
-  const { ref: tabSwipeRef } = useSwipeTabs({
+  const { ref: tabSwipeRef, motionRef: tabMotionRef } = useSwipeTabs({
     items: WALLET_TAB_ORDER,
     activeItem: activeTab,
     onChange: switchTab,
@@ -185,14 +185,15 @@ export function WalletsPage() {
         })}
       </div>
 
-      {activeTab === 'tagihan' ? (
-        <BillsSection />
-      ) : activeTab === 'cicilan' ? (
-        <InstallmentsSection />
-      ) : activeTab === 'target' ? (
-        <GoalsSection />
-      ) : (
-        <>
+      <div ref={tabMotionRef} className="stack-col">
+        {activeTab === 'tagihan' ? (
+          <BillsSection />
+        ) : activeTab === 'cicilan' ? (
+          <InstallmentsSection />
+        ) : activeTab === 'target' ? (
+          <GoalsSection />
+        ) : (
+          <>
           <section className="glass-card card-pad strip-bar auth-stagger-1" aria-label="Ringkasan dan kontrol dompet">
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
@@ -413,6 +414,7 @@ export function WalletsPage() {
       )}
         </>
       )}
+      </div>
     </div>
   )
 }

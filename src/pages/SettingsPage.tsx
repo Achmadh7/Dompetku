@@ -58,7 +58,7 @@ export function SettingsPage() {
   const { triggerRefresh } = useDompetku()
 
   const [activeTab, setActiveTab] = useState<SettingsTab>('umum')
-  const { ref: settingsSwipeRef } = useSwipeTabs({
+  const { ref: settingsSwipeRef, motionRef: settingsMotionRef } = useSwipeTabs({
     items: SETTINGS_TAB_ORDER,
     activeItem: activeTab,
     onChange: setActiveTab,
@@ -375,7 +375,7 @@ export function SettingsPage() {
           : 'Browser ini belum mendukung Notification API untuk pengingat perangkat.'
 
   return (
-    <div className="stack-col">
+    <div ref={settingsSwipeRef} className="stack-col">
       {error && !confirmSignOut && !confirmReset && !confirmDeleteAccount && (
         <div className="error-box" role="alert">
           {error}
@@ -534,7 +534,7 @@ export function SettingsPage() {
           </nav>
         </aside>
 
-        <div ref={settingsSwipeRef} className="settings-main" role="tabpanel">
+        <div ref={settingsMotionRef} className="settings-main" role="tabpanel">
           {activeTab === 'umum' && (
             <>
               <section className="glass-card settings-panel">

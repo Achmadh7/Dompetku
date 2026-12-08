@@ -2,6 +2,16 @@
 
 /* ==================== 1. Floating Liquid Glass Navbars, Modals & Toasts (CSS GPU) ==================== */
 
+/* Full-height swipe hit area on short pages so thumb gestures work anywhere on screen */
+.content-container {
+  min-height: 100%;
+}
+
+.content-container > .stack-col {
+  flex: 1;
+  min-height: 100%;
+}
+
 .top-chrome {
   position: sticky;
   top: 0;

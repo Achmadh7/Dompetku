@@ -111,7 +111,10 @@ export function AppShell() {
   const activeSwipePath =
     activeMobileIndex >= 0 ? MOBILE_NAV_PATHS[activeMobileIndex] : MOBILE_NAV_PATHS[0]
 
-  const { ref: mainSwipeRef } = useSwipeTabs({
+  const { ref: mainSwipeRef, motionRef: mainMotionRef } = useSwipeTabs<
+    (typeof MOBILE_NAV_PATHS)[number],
+    HTMLElement
+  >({
     items: MOBILE_NAV_PATHS,
     activeItem: activeSwipePath,
     disabled: activeMobileIndex < 0,
@@ -224,8 +227,8 @@ export function AppShell() {
           </div>
         </header>
 
-        <main id="mainWorkspace" className="scroll-content topnav-scroll">
-          <div ref={mainSwipeRef} className="content-container topnav-container">
+        <main ref={mainSwipeRef} id="mainWorkspace" className="scroll-content topnav-scroll">
+          <div ref={mainMotionRef} className="content-container topnav-container">
             {!isOnline && <OfflineBanner />}
             <IosInstallBanner />
             {location.pathname !== '/beranda' && location.pathname !== '/analitik' && (
