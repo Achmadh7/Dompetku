@@ -2,7 +2,7 @@
 
 Baca versi Bahasa Indonesia di [arsitektur.md](arsitektur.md).
 
-Dompetku is a multi-wallet personal finance app (version 2.0.0) running on web/PWA (`https://dompetkuu.web.app`) and Android (`id.dompetku.dompetku`, minSdk 26 / Android 8.0). The UI and domain logic share a single React 19 + TypeScript 5.8 codebase wrapped for Android with Capacitor 9.1, backed by Firebase Authentication and Cloud Firestore.
+Dompetku is a multi-wallet personal finance app (version 1.0.0) running on web/PWA (`https://dompetkuu.web.app`) and Android (`id.dompetku.dompetku`, minSdk 26 / Android 8.0). The UI and domain logic share a single React 19 + TypeScript 5.8 codebase wrapped for Android with Capacitor 9.1, backed by Firebase Authentication and Cloud Firestore.
 
 ## System overview and client topology
 
@@ -50,8 +50,8 @@ Switching between primary routes (`/beranda`, `/analitik`, `/anggaran`, `/dompet
 | `src/hooks/` | Auth context (`useAuth`), shared data and modal context (`useDompetkuData`), cached async loader (`useAsyncData`), dialog focus trap (`useDialogFocusTrap`), connectivity listener (`useOnlineStatus`), and input debouncing (`useDebounce`). |
 | `src/services/` | 17 domain and infrastructure modules: authentication (`authService`), first-run account seeding (`seeder`), transactions (`transactionService`), wallets (`walletService`), categories and keyword rules (`categoryService`, `categoryRuleService`), budgets (`budgetService`), monthly aggregates (`monthlyAggregateService`), analytics (`analyticsService`), bills (`billService`), installments (`installmentService`), savings goals (`goalService`), Excel export (`excelReportService`), offline write queue (`outboxService`), reminders (`reminderService`), local PIN security (`appSecurityService`), memory cache (`dataStore`), Firestore helpers (`firestoreHelpers`), and toasts (`toastService`). |
 | `src/lib/` | Firebase initialization (`firebase.ts`), OAuth client constant (`googleClientId.ts`), Rupiah and period formatting (`formatters.ts`), timezone-aware date boundaries (`timezone.ts`), icon lookup (`iconMap.ts`), iOS PWA detection (`iosPwa.ts`), Service Worker registration (`pwaSw.ts`), and route prefetching (`routePreload.ts`). |
-| `public/` | Static PWA files (`manifest.json`, `sw.js`), master vector mark (`logo.svg`), favicon and app icons (`favicon.png`, `icons/`), and discovery metadata (`llms.txt`, `.well-known/ard.json`, `.well-known/ai-catalog.json`). |
-| `android/` | Native Capacitor Android project (`id.dompetku.dompetku`), hardened `MainActivity.java`, native `FileExportPlugin.java`, Concept 3 adaptive icons and splash screens under `res/`, and R8 release build rules in `app/build.gradle`. |
+| `public/` | Static PWA files (`manifest.json`, `sw.js`), master vector mark (`logo.svg`), favicon and app icons (`favicon.png`, `icons/`), and `llms.txt`. |
+| `android/` | Native Capacitor Android project (`id.dompetku.dompetku`), hardened `MainActivity.java`, native `FileExportPlugin.java`, adaptive icons and splash screens under `res/`, and R8 release build rules in `app/build.gradle`. |
 
 ## Cloud Firestore data model
 
@@ -117,6 +117,6 @@ Signing out or permanently deleting an account runs a fixed cleanup sequence in 
 
 The UI uses the Aegean Cerulean palette (`#0369A1` primary, `#0C4A6E` deep, `#F3F7FA` base background, `#E0F2FE` soft accent) defined in `src/styles/tokens.css`. Cashflow chart colors stay locked to green for income (`#047857`) and red for expense (`#DC2626`) with side-by-side bars and full Rupiah figures across all charts.
 
-Brand assets share one vector source for the Pocket Coin Seal mark (Concept 3) across `public/logo.svg`, `src/components/BrandLogo.tsx`, `public/favicon.png`, `public/icons/*` (including maskable variants), `android/app/src/main/res/drawable-v24/ic_launcher_foreground.xml`, `values/ic_launcher_background.xml`, 15 `mipmap-*` launcher PNGs, and 11 `splash.png` screens.
+Brand assets share one vector source for the Pocket Coin Seal mark across `public/logo.svg`, `src/components/BrandLogo.tsx`, `public/favicon.png`, `public/icons/*` (including maskable variants), `android/app/src/main/res/drawable-v24/ic_launcher_foreground.xml`, `values/ic_launcher_background.xml`, 15 `mipmap-*` launcher PNGs, and 11 `splash.png` screens.
 
-Automated tests run on Vitest 5.1, Testing Library, and jsdom across 17 test files (90 tests) covering transaction writes, monthly aggregates, budgets, timezone boundaries, PIN hashing, native and web auth flows, separated income/expense forms, the monthly bill calendar picker, Excel export, and offline outbox queuing. GitHub Actions (`.github/workflows/android-apk.yml`) runs `npm run typecheck`, `npm test`, `npm run build`, and `npm audit` on pushes and PRs to `main`, plus Debug and signed Release APK builds via `workflow_dispatch`.
+Automated tests run on Vitest 5.1, Testing Library, and jsdom across 19 test files (104 tests) covering transaction writes, monthly aggregates, budgets, timezone boundaries, PIN hashing, native and web auth flows, separated income/expense forms, the monthly bill calendar picker, liquid glass controls, swipe tab navigation, Excel export, and offline outbox queuing. GitHub Actions (`.github/workflows/android-apk.yml`) runs `npm run typecheck`, `npm test`, `npm run build`, and `npm audit` on pushes and PRs to `main`, plus Debug and signed Release APK builds via `workflow_dispatch`.

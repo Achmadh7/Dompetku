@@ -2,7 +2,7 @@
 
 Read the English version in [ARCHITECTURE.md](ARCHITECTURE.md).
 
-Dompetku adalah aplikasi pencatatan keuangan pribadi multi-dompet versi 2.0.0 yang berjalan di web (PWA di `https://dompetkuu.web.app`) dan Android (`id.dompetku.dompetku`, minSdk 26 / Android 8.0). Seluruh kode antarmuka dan logika domain berbagi satu basis kode React 19 + TypeScript 5.8 yang dibungkus untuk Android menggunakan Capacitor 9.1, dengan Firebase Authentication dan Cloud Firestore sebagai backend cloud.
+Dompetku adalah aplikasi pencatatan keuangan pribadi multi-dompet versi 1.0.0 yang berjalan di web (PWA di `https://dompetkuu.web.app`) dan Android (`id.dompetku.dompetku`, minSdk 26 / Android 8.0). Seluruh kode antarmuka dan logika domain berbagi satu basis kode React 19 + TypeScript 5.8 yang dibungkus untuk Android menggunakan Capacitor 9.1, dengan Firebase Authentication dan Cloud Firestore sebagai backend cloud.
 
 ## Gambaran sistem dan topologi klien
 
@@ -50,8 +50,8 @@ Perpindahan antar tab utama (`/beranda`, `/analitik`, `/anggaran`, `/dompet`, `/
 | `src/hooks/` | Konteks autentikasi (`useAuth`), konteks data dan modal global (`useDompetkuData`), loader ber-cache (`useAsyncData`), fokus dialog (`useDialogFocusTrap`), status jaringan (`useOnlineStatus`), dan debounce input (`useDebounce`). |
 | `src/services/` | 17 modul domain dan infrastruktur: autentikasi (`authService`), seeding akun awal (`seeder`), transaksi (`transactionService`), dompet (`walletService`), kategori dan aturan kata kunci (`categoryService`, `categoryRuleService`), anggaran (`budgetService`), agregat bulanan (`monthlyAggregateService`), analitik (`analyticsService`), tagihan (`billService`), cicilan (`installmentService`), target tabungan (`goalService`), laporan Excel (`excelReportService`), antrean offline (`outboxService`), pengingat (`reminderService`), keamanan PIN (`appSecurityService`), cache memori (`dataStore`), helper Firestore (`firestoreHelpers`), dan notifikasi toast (`toastService`). |
 | `src/lib/` | Inisialisasi Firebase (`firebase.ts`), konstanta OAuth (`googleClientId.ts`), format Rupiah dan periode (`formatters.ts`), batas tanggal berbasis zona waktu (`timezone.ts`), pemetaan ikon (`iconMap.ts`), deteksi iOS PWA (`iosPwa.ts`), registrasi Service Worker (`pwaSw.ts`), dan preload rute (`routePreload.ts`). |
-| `public/` | Aset statis PWA (`manifest.json`, `sw.js`), master logo vektor (`logo.svg`), favicon dan ikon aplikasi (`favicon.png`, `icons/`), serta berkas discovery (`llms.txt`, `.well-known/ard.json`, `.well-known/ai-catalog.json`). |
-| `android/` | Proyek native Capacitor (`id.dompetku.dompetku`), konfigurasi keamanan `MainActivity.java`, plugin ekspor lokal `FileExportPlugin.java`, adaptive icon dan splash screen Konsep 3 di `res/`, serta konfigurasi R8 release di `app/build.gradle`. |
+| `public/` | Aset statis PWA (`manifest.json`, `sw.js`), master logo vektor (`logo.svg`), favicon dan ikon aplikasi (`favicon.png`, `icons/`), serta `llms.txt`. |
+| `android/` | Proyek native Capacitor (`id.dompetku.dompetku`), konfigurasi keamanan `MainActivity.java`, plugin ekspor lokal `FileExportPlugin.java`, adaptive icon dan splash screen di `res/`, serta konfigurasi R8 release di `app/build.gradle`. |
 
 ## Model data Cloud Firestore
 
@@ -115,8 +115,8 @@ Saat pengguna keluar atau menghapus akun permanen, `authService.ts` menjalankan 
 
 ## Sistem visual, aset, dan pengujian
 
-Identitas visual aplikasi memakai palet Tema 7 (Aegean Cerulean `#0369A1`, Deep `#0C4A6E`, permukaan latar `#F3F7FA`, aksen lembut `#E0F2FE`) yang didefinisikan di `src/styles/tokens.css`. Warna diagram arus kas dikunci tetap memakai hijau Masuk (`#047857`) dan merah Keluar (`#DC2626`) dengan batang terpisah berdampingan serta tampilan nominal Rupiah penuh di semua grafik.
+Identitas visual aplikasi memakai palet Aegean Cerulean (`#0369A1`, Deep `#0C4A6E`, permukaan latar `#F3F7FA`, aksen lembut `#E0F2FE`) yang didefinisikan di `src/styles/tokens.css`. Warna diagram arus kas dikunci tetap memakai hijau Masuk (`#047857`) dan merah Keluar (`#DC2626`) dengan batang terpisah berdampingan serta tampilan nominal Rupiah penuh di semua grafik.
 
-Logo dan ikon aplikasi memakai desain Konsep 3 (Pocket Coin Seal) yang bersumber dari vektor yang sama di `public/logo.svg`, `src/components/BrandLogo.tsx`, `public/favicon.png`, `public/icons/*` (termasuk varian maskable), `android/app/src/main/res/drawable-v24/ic_launcher_foreground.xml`, `values/ic_launcher_background.xml`, 15 berkas `mipmap-*`, dan 11 berkas `splash.png`.
+Logo dan ikon aplikasi memakai desain Pocket Coin Seal yang bersumber dari vektor yang sama di `public/logo.svg`, `src/components/BrandLogo.tsx`, `public/favicon.png`, `public/icons/*` (termasuk varian maskable), `android/app/src/main/res/drawable-v24/ic_launcher_foreground.xml`, `values/ic_launcher_background.xml`, 15 berkas `mipmap-*`, dan 11 berkas `splash.png`.
 
-Pengujian otomatis dijalankan menggunakan Vitest 5.1, Testing Library, dan jsdom dengan total 17 berkas uji (90 kasus uji) yang mencakup logika transaksi, agregat, anggaran, zona waktu, hashing PIN, autentikasi native/web, form pemasukan/pengeluaran terpisah, pemilih kalender tagihan, ekspor Excel, dan antrean offline. Pipeline CI di `.github/workflows/android-apk.yml` menjalankan `npm run typecheck`, `npm test`, `npm run build`, dan `npm audit` pada push/PR ke `main`, serta build APK Debug dan signed Release melalui `workflow_dispatch`.
+Pengujian otomatis dijalankan menggunakan Vitest 5.1, Testing Library, dan jsdom dengan total 19 berkas uji (104 kasus uji) yang mencakup logika transaksi, agregat, anggaran, zona waktu, hashing PIN, autentikasi native/web, form pemasukan/pengeluaran terpisah, pemilih kalender tagihan, kontrol liquid glass, navigasi swipe tab, ekspor Excel, dan antrean offline. Pipeline CI di `.github/workflows/android-apk.yml` menjalankan `npm run typecheck`, `npm test`, `npm run build`, dan `npm audit` pada push/PR ke `main`, serta build APK Debug dan signed Release melalui `workflow_dispatch`.

@@ -1,6 +1,6 @@
 # Dompetku
 
-> Aplikasi pencatatan keuangan pribadi multi-dompet versi 2.0.0 untuk web (PWA) dan Android. Mendukung pencatatan pemasukan dan pengeluaran terpisah, anggaran bulanan, tagihan rutin dengan pemilih kalender bulanan, cicilan, target tabungan, pengingat lokal, kunci PIN, dan ekspor Excel multi-sheet.
+> Aplikasi pencatatan keuangan pribadi multi-dompet versi 1.0.0 untuk web (PWA) dan Android. Mendukung pencatatan pemasukan dan pengeluaran terpisah, anggaran bulanan, tagihan rutin dengan pemilih kalender bulanan, cicilan, target tabungan, pengingat lokal, kunci PIN, dan ekspor Excel multi-sheet.
 
 ## Halaman Utama
 

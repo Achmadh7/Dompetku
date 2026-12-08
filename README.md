@@ -11,7 +11,6 @@
 
 - [Features](#features)
 - [Tech stack](#tech-stack)
-- [Project structure](#project-structure)
 - [Data and privacy](#data-and-privacy)
 - [FAQ](#faq)
 - [License](#license)
@@ -55,22 +54,7 @@
 | Reports | `write-excel-file` 4.1 (`universal-single-thread`) |
 | Android wrapper | Capacitor 9.1 (`@capacitor/android`), `@capacitor/local-notifications` 9.0, `@capgo/capacitor-social-login` 9.0 |
 | Android build | AGP 9.4.1, Gradle 9.8.2, Google Services 4.5.0, `compileSdk` 37, `targetSdk` 37, `minSdk` 26, Java 21 (Temurin) |
-| CI and testing | GitHub Actions (`android-apk.yml`), Vitest 5.1 + Testing Library + jsdom (17 test files, 90 tests), `npm audit` |
-
-## Project structure
-
-- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) and [`docs/arsitektur.md`](docs/arsitektur.md) document the full system topology, Firestore schema, offline outbox flow, security model, and bundle splitting (English and Bahasa Indonesia).
-- [`CHANGELOG.md`](CHANGELOG.md) and [`LICENSE`](LICENSE) track release notes and MIT license terms.
-- [`.github/workflows/android-apk.yml`](.github/workflows/android-apk.yml) runs `typecheck`, `npm test`, `npm run build`, and `npm audit` on `main` pushes/PRs, plus Debug and signed R8 Release APK builds on `workflow_dispatch`.
-- [`firebase.json`](firebase.json), [`firestore.rules`](firestore.rules), [`firestore.indexes.json`](firestore.indexes.json) configure Firebase Hosting (`site: "dompetkuu"`, `public: "dist"`, CSP and security headers) and owner-only Firestore rules.
-- [`capacitor.config.ts`](capacitor.config.ts) and [`android/`](android/) contain the native Android project (`id.dompetku.dompetku`), adaptive icons, splash assets, `FileExportPlugin.java`, and release R8 configuration.
-- [`public/`](public/) contains PWA static assets (`manifest.json`, `sw.js`, `logo.svg`, `favicon.png`, `icons/`), plus `llms.txt` and `.well-known/` (`ard.json`, `ai-catalog.json`).
-- [`src/`](src/) contains the application source:
-  - [`src/App.tsx`](src/App.tsx) and [`src/main.tsx`](src/main.tsx) mount `ErrorBoundary`, `AuthProvider`, public `/login`, and lazy-loaded `AuthenticatedShell`.
-  - `src/pages/` defines screens per route: `LoginPage.tsx`, `DashboardPage.tsx`, `WalletsPage.tsx`, `BudgetsPage.tsx`, `AnalyticsPage.tsx`, `ReportsPage.tsx`, `CategoriesPage.tsx`, and `SettingsPage.tsx`.
-  - `src/components/` holds modals and UI modules: `AppShell.tsx`, `AuthenticatedShell.tsx`, `BrandLogo.tsx`, `TransactionFormModal.tsx`, `WalletFormModal.tsx`, `BillsSection.tsx`, `InstallmentsSection.tsx`, `GoalsSection.tsx`, `DayCalendarPicker.tsx`, `BudgetFormModal.tsx`, `CategoryFormModal.tsx`, `Charts.tsx`, `MonthSelectorBar.tsx`, `AnimatedNumber.tsx`, `IconGlyph.tsx`, `IosInstallBanner.tsx`, `StateViews.tsx`, `AppLockGate.tsx`, and `ToastHost.tsx`.
-  - `src/services/` implements domain logic and sync: `authService.ts`, `seeder.ts`, `transactionService.ts`, `walletService.ts`, `billService.ts`, `installmentService.ts`, `goalService.ts`, `budgetService.ts`, `analyticsService.ts`, `excelReportService.ts`, `categoryService.ts`, `categoryRuleService.ts`, `monthlyAggregateService.ts`, `outboxService.ts`, `reminderService.ts`, `appSecurityService.ts`, `dataStore.ts`, `firestoreHelpers.ts`, and `toastService.ts`.
-  - `src/hooks/`, `src/lib/`, `src/types/`, `src/styles/`, and `src/test/` hold React hooks, Firebase/OAuth/route-preload/timezone/Rupiah helpers, domain types, CSS tokens, and Vitest test suites.
+| CI and testing | GitHub Actions (`android-apk.yml`), Vitest 5.1 + Testing Library + jsdom (19 test files, 104 tests), `npm audit` |
 
 ## Data and privacy
 

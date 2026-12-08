@@ -933,7 +933,7 @@ export function SettingsPage() {
                     <div className="settings-row-left">
                       <BrandLogo size={38} variant="badge" />
                       <div style={{ minWidth: 0 }}>
-                        <div className="settings-row-title">Dompetku v2.0.0</div>
+                        <div className="settings-row-title">Dompetku v1.0.0</div>
                         <div className="settings-row-desc">
                           Pencatat keuangan pribadi multi-dompet dengan sinkronisasi privat per akun di
                           Firebase, dukungan offline, dan ekspor Excel.
