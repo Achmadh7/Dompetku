@@ -39,9 +39,11 @@ import { SPRINGS, clamp, getGlassEngine, lerp, stepSpring, surfaceColorOf, type 
 /** One option is designed 80 units tall; the optics are scaled to the slider's 120-unit lens. */
 const OPTION_UNITS = 80
 const OPTICS = (OPTION_UNITS * 1.35) / 120
-/** The lens swells while it travels: width +12 %, height +35 %. */
-const TRAVEL_W = 0.12
-const TRAVEL_H = 0.35
+/** The lens stretches horizontally as it glides, with minimal vertical lift for a soft V2 capsule feel. */
+const TRAVEL_W = 0.08
+const TRAVEL_H = 0.05
+const SOFT_SLIDE_SPRING = { omega: 13.5, zeta: 0.94 }
+const SOFT_PRESS_SPRING = { omega: 15, zeta: 0.9 }
 /** A press on another option is held this long (ms) before glass appears under it; a quicker click sends the lens travelling. */
 const HOLD = 100
 /** The click that chooses comes right after the press is let go: this long (ms) without one, and the glass that appeared goes out. */
@@ -299,7 +301,7 @@ export function GlassLens({
             goal = { x: clamp(dragX, Math.min(...xs), Math.max(...xs)), y: near.y, w: near.w, h: near.h, r: target.r }
           }
         } else if (apart) goal = { x: mx.x, y: my.x, w: mw.x, h: mh.x, r: target.r } // Let go, it stays where it appeared.
-        const spring = dragX !== null ? SPRINGS.drag : SPRINGS.slide
+        const spring = dragX !== null ? SPRINGS.drag : SOFT_SLIDE_SPRING
         const a = stepSpring(mx, goal.x, spring, dt)
         const b = stepSpring(my, goal.y, spring, dt)
         const c = stepSpring(mw, goal.w, spring, dt)
@@ -314,8 +316,8 @@ export function GlassLens({
         const open = pressed || traveling || apart
         if (!open || leaving) delete root.dataset.glassTraveling
         else if ('glassMoving' in root.dataset) root.dataset.glassTraveling = ''
-        const e = stepSpring(press, open ? 1 : 0, SPRINGS.press, dt)
-        const g = stepSpring(bud, leaving ? 0 : 1, SPRINGS.press, dt)
+        const e = stepSpring(press, open ? 1 : 0, SOFT_PRESS_SPRING, dt)
+        const g = stepSpring(bud, leaving ? 0 : 1, SOFT_PRESS_SPRING, dt)
         if (leaving && bud.x < 0.02) {
           stop()
           return false
@@ -338,15 +340,15 @@ export function GlassLens({
         const padX = 16
         // Room for the larger of the lens and its target: it may travel between sizes.
         const tall = Math.max(target.h, mh.x)
-        const padTop = Math.round(tall * 0.3 + 6)
-        const padBottom = Math.round(tall * 1.1 + 8)
+        const padTop = Math.round(tall * 0.2 + 6)
+        const padBottom = Math.round(tall * 0.45 + 8)
         const box = root.getBoundingClientRect()
         // The optics follow the lens's own height, so they scale as it changes size.
         const unit = (mh.x / OPTION_UNITS) * s
         const swell = 1 + TRAVEL_H * p
         const hx = (mw.x / 2) * (1 + TRAVEL_W * p) * s
         const hy = (mh.x / 2) * swell * s
-        const bevel = lerp(OPTION_UNITS * 0.42, 62 * OPTICS, pc)
+        const bevel = lerp(OPTION_UNITS * 0.34, 42 * OPTICS, pc)
         const pill = target.r === null
         // The highlight's corners, growing with the glass; a pill stays a pill.
         const radius = pill ? 999 : Math.min(mr.x * swell * s, hx, hy)
@@ -366,9 +368,9 @@ export function GlassLens({
           // within the corner, and the bend keeps the depth it has on a pill.
           bevel: pill ? bevel : Math.min(bevel, (radius / unit) * 1.2),
           band: pill ? undefined : bevel * 0.35,
-          shadow: 0.12 * lerp(0.55, 1, pc),
-          shadowSoftness: 34 * OPTICS * lerp(0.6, 1, pc),
-          shadowOffset: 22 * OPTICS * lerp(0.5, 1, pc),
+          shadow: 0.10 * lerp(0.55, 1, pc),
+          shadowSoftness: 24 * OPTICS * lerp(0.6, 1, pc),
+          shadowOffset: 12 * OPTICS * lerp(0.5, 1, pc),
           strength: pc,
           color,
           surface,
@@ -382,11 +384,11 @@ export function GlassLens({
                 engine.wake()
               })
             },
-            refract: lerp(6, 37, pc) * OPTICS * lerp(0.06, 1, pc),
-            magnify: 0.12 * pc,
-            dispersion: 0.12 * pc,
-            blurCenter: lerp(0.35, 4, frost),
-            blurEdge: lerp(2.2, 4, frost),
+            refract: lerp(3, 13, pc) * OPTICS * lerp(0.08, 1, pc),
+            magnify: 0.025 * pc,
+            dispersion: 0.04 * pc,
+            blurCenter: lerp(0.2, 1.2, frost),
+            blurEdge: lerp(1.4, 2.6, frost),
             frost,
           },
           cursorLight: true,

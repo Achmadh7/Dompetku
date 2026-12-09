@@ -1,3 +1,4 @@
+import { Capacitor } from '@capacitor/core'
 import {
   ArrowDownLeft,
   ArrowLeftRight,
@@ -846,9 +847,11 @@ export function DashboardPage() {
         <h1 className="display-font dash-greeting-title">
           {getTimeGreeting()}, {firstName}
         </h1>
-        <p className="dash-greeting-sub">
-          Pantau saldo, batas anggaran harian, dan mutasi {formatPeriodLabel(period)} dalam satu pandangan.
-        </p>
+        {Capacitor.isNativePlatform() && (
+          <p className="dash-greeting-sub">
+            Pantau saldo, batas anggaran harian, dan mutasi {formatPeriodLabel(period)} dalam satu pandangan.
+          </p>
+        )}
       </div>
 
       <div className="dash-bento-top auth-stagger-2">

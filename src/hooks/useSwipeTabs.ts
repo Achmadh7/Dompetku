@@ -7,6 +7,8 @@ export interface UseSwipeTabsOptions<T> {
   disabled?: boolean
   /** When true, swiping past the first/last item lets an outer swipe host (e.g. AppShell) handle it. */
   edgePassthrough?: boolean
+  /** Optional route/key override so sub-routes (e.g. /laporan) still play a soft crossfade on click. */
+  transitionKey?: string
 }
 
 const EDGE_GUARD_PX = 18
@@ -16,10 +18,12 @@ const FLICK_MIN_DISTANCE_PX = 20
 const FLICK_MIN_VELOCITY = 0.25
 const SOFT_DRAG_LIMIT_PX = 38
 const EDGE_DRAG_LIMIT_PX = 16
+const SOFT_ENTER_OFFSET_PX = 16
 const SOFT_SNAP_TRANSITION =
-  'transform 280ms cubic-bezier(0.22, 1, 0.36, 1), opacity 240ms ease-out'
+  'transform 260ms cubic-bezier(0.32, 0.72, 0, 1), opacity 220ms ease-out'
 const SOFT_ENTER_TRANSITION =
-  'transform 290ms cubic-bezier(0.22, 1, 0.36, 1), opacity 250ms ease-out'
+  'transform 250ms cubic-bezier(0.32, 0.72, 0, 1), opacity 220ms cubic-bezier(0.22, 1, 0.36, 1)'
+const REDUCED_ENTER_TRANSITION = 'opacity 180ms ease-out'
 
 const INTERACTIVE_BLOCK_SELECTOR =
   'input, textarea, select, [contenteditable="true"], [role="slider"], [role="switch"], [role="dialog"], .modal-backdrop, .toast-card, [data-glass-host], [data-swipe-ignore]'
@@ -54,6 +58,11 @@ function hasHorizontalScrollRoom(
   return false
 }
 
+function prefersReducedMotion(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches
+}
+
 function softRubberOffset(dx: number, limit: number): number {
   const abs = Math.abs(dx)
   const damped = limit * (1 - 1 / (1 + abs / (limit * 2.6)))
@@ -66,14 +75,72 @@ export function useSwipeTabs<T, E extends HTMLElement = HTMLDivElement>({
   onChange,
   disabled = false,
   edgePassthrough = false,
+  transitionKey,
 }: UseSwipeTabsOptions<T>): {
   ref: RefObject<E | null>
   motionRef: RefObject<HTMLDivElement | null>
 } {
   const ref = useRef<E | null>(null)
   const motionRef = useRef<HTMLDivElement | null>(null)
+  const cleanupTimerRef = useRef<number | null>(null)
+  const skipNextEnterRef = useRef(false)
+  const resolvedKey = transitionKey ?? String(activeItem)
+  const prevStateRef = useRef<{ activeItem: T; key: string }>({ activeItem, key: resolvedKey })
   const latest = useRef({ items, activeItem, onChange, disabled, edgePassthrough })
   latest.current = { items, activeItem, onChange, disabled, edgePassthrough }
+
+  const clearMotion = () => {
+    const targetEl = motionRef.current ?? ref.current
+    if (!targetEl) return
+    targetEl.style.transition = ''
+    targetEl.style.transform = ''
+    targetEl.style.opacity = ''
+  }
+
+  const playSoftEnter = (direction: -1 | 0 | 1) => {
+    const targetEl = motionRef.current ?? ref.current
+    if (!targetEl) return
+    if (cleanupTimerRef.current !== null) window.clearTimeout(cleanupTimerRef.current)
+
+    const reduced = prefersReducedMotion()
+    const offset = reduced || direction === 0 ? 0 : direction * SOFT_ENTER_OFFSET_PX
+
+    targetEl.style.transition = 'none'
+    targetEl.style.transform = offset === 0 ? '' : `translate3d(${offset}px, 0, 0)`
+    targetEl.style.opacity = reduced ? '0.2' : '0.15'
+    void targetEl.offsetWidth
+
+    targetEl.style.transition = reduced ? REDUCED_ENTER_TRANSITION : SOFT_ENTER_TRANSITION
+    if (offset !== 0) {
+      targetEl.style.transform = 'translate3d(0, 0, 0)'
+    }
+    targetEl.style.opacity = '1'
+    cleanupTimerRef.current = window.setTimeout(() => {
+      cleanupTimerRef.current = null
+      clearMotion()
+    }, reduced ? 190 : 260)
+  }
+
+  useEffect(() => {
+    const prev = prevStateRef.current
+    if (prev.key === resolvedKey) return
+    prevStateRef.current = { activeItem, key: resolvedKey }
+
+    if (skipNextEnterRef.current) {
+      skipNextEnterRef.current = false
+      return
+    }
+
+    const prevIdx = items.indexOf(prev.activeItem)
+    const nextIdx = items.indexOf(activeItem)
+    const dir: -1 | 0 | 1 =
+      !disabled && prevIdx >= 0 && nextIdx >= 0 && prevIdx !== nextIdx
+        ? nextIdx > prevIdx
+          ? 1
+          : -1
+        : 0
+    playSoftEnter(dir)
+  }, [activeItem, disabled, items, resolvedKey])
 
   useEffect(() => {
     const el = ref.current
@@ -90,16 +157,8 @@ export function useSwipeTabs<T, E extends HTMLElement = HTMLDivElement>({
     let lastMoveDt = 1
     let axis: 'none' | 'x' | 'y' = 'none'
     let owned = false
-    let cleanupTimer: number | null = null
 
     const getMotionEl = (): HTMLElement => motionRef.current ?? el
-
-    const clearMotion = () => {
-      const targetEl = getMotionEl()
-      targetEl.style.transition = ''
-      targetEl.style.transform = ''
-      targetEl.style.opacity = ''
-    }
 
     const snapBack = () => {
       const targetEl = getMotionEl()
@@ -107,27 +166,11 @@ export function useSwipeTabs<T, E extends HTMLElement = HTMLDivElement>({
       targetEl.style.transition = SOFT_SNAP_TRANSITION
       targetEl.style.transform = 'translate3d(0, 0, 0)'
       targetEl.style.opacity = '1'
-      if (cleanupTimer !== null) window.clearTimeout(cleanupTimer)
-      cleanupTimer = window.setTimeout(() => {
-        cleanupTimer = null
+      if (cleanupTimerRef.current !== null) window.clearTimeout(cleanupTimerRef.current)
+      cleanupTimerRef.current = window.setTimeout(() => {
+        cleanupTimerRef.current = null
         clearMotion()
-      }, 290)
-    }
-
-    const playSoftEnter = (direction: 1 | -1) => {
-      const targetEl = getMotionEl()
-      if (cleanupTimer !== null) window.clearTimeout(cleanupTimer)
-      targetEl.style.transition = 'none'
-      targetEl.style.transform = `translate3d(${direction * 26}px, 0, 0)`
-      targetEl.style.opacity = '0.38'
-      void targetEl.offsetWidth
-      targetEl.style.transition = SOFT_ENTER_TRANSITION
-      targetEl.style.transform = 'translate3d(0, 0, 0)'
-      targetEl.style.opacity = '1'
-      cleanupTimer = window.setTimeout(() => {
-        cleanupTimer = null
-        clearMotion()
-      }, 300)
+      }, 270)
     }
 
     const resetTouch = (id: number | null) => {
@@ -264,6 +307,7 @@ export function useSwipeTabs<T, E extends HTMLElement = HTMLDivElement>({
       const passedFlick = Math.abs(dx) >= FLICK_MIN_DISTANCE_PX && speed >= FLICK_MIN_VELOCITY
 
       if (idx >= 0 && nextIdx >= 0 && nextIdx < cfg.items.length && (passedDistance || passedFlick)) {
+        skipNextEnterRef.current = true
         cfg.onChange(cfg.items[nextIdx])
         playSoftEnter(dir)
         return
@@ -278,7 +322,7 @@ export function useSwipeTabs<T, E extends HTMLElement = HTMLDivElement>({
     el.addEventListener('touchcancel', onTouchEnd, { passive: true })
 
     return () => {
-      if (cleanupTimer !== null) window.clearTimeout(cleanupTimer)
+      if (cleanupTimerRef.current !== null) window.clearTimeout(cleanupTimerRef.current)
       resetTouch(activeTouchId)
       clearMotion()
       el.removeEventListener('touchstart', onTouchStart)

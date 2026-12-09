@@ -56,6 +56,7 @@ const SETTINGS_TAB_ORDER: readonly SettingsTab[] = ['umum', 'notifikasi', 'keama
 export function SettingsPage() {
   const { user, signOut, deleteAccount } = useAuth()
   const { triggerRefresh } = useDompetku()
+  const isNativePlatform = Capacitor.isNativePlatform()
 
   const [activeTab, setActiveTab] = useState<SettingsTab>('umum')
   const { ref: settingsSwipeRef, motionRef: settingsMotionRef } = useSwipeTabs({
@@ -570,9 +571,11 @@ export function SettingsPage() {
                 <div className="settings-panel-head">
                   <div>
                     <h2 className="settings-panel-title">Kelola Data &amp; Pintasan Keuangan</h2>
-                    <p className="settings-panel-sub">
-                      Akses cepat laporan Excel, kategori transaksi, dan daftar tagihan rutin.
-                    </p>
+                    {isNativePlatform && (
+                      <p className="settings-panel-sub">
+                        Akses cepat laporan Excel, kategori transaksi, dan daftar tagihan rutin.
+                      </p>
+                    )}
                   </div>
                 </div>
 
@@ -628,9 +631,11 @@ export function SettingsPage() {
                 <div className="settings-panel-head">
                   <div>
                     <h2 className="settings-panel-title">Pengingat Cepat</h2>
-                    <p className="settings-panel-sub">
-                      Ubah status pengingat langsung tanpa membuka jendela terpisah.
-                    </p>
+                    {isNativePlatform && (
+                      <p className="settings-panel-sub">
+                        Ubah status pengingat langsung tanpa membuka jendela terpisah.
+                      </p>
+                    )}
                   </div>
                 </div>
 
@@ -697,9 +702,11 @@ export function SettingsPage() {
               <div className="settings-panel-head">
                 <div>
                   <h2 className="settings-panel-title">Pengingat Jatuh Tempo &amp; Notifikasi</h2>
-                  <p className="settings-panel-sub">
-                    Atur izin notifikasi perangkat dan jadwal pengingat latar belakang.
-                  </p>
+                  {isNativePlatform && (
+                    <p className="settings-panel-sub">
+                      Atur izin notifikasi perangkat dan jadwal pengingat latar belakang.
+                    </p>
+                  )}
                 </div>
                 <button
                   type="button"
@@ -837,9 +844,11 @@ export function SettingsPage() {
               <div className="settings-panel-head">
                 <div>
                   <h2 className="settings-panel-title">Keamanan PIN &amp; Privasi Akun</h2>
-                  <p className="settings-panel-sub">
-                    Lindungi akses Dompetku di perangkat ini dengan PIN 4 sampai 8 digit.
-                  </p>
+                  {isNativePlatform && (
+                    <p className="settings-panel-sub">
+                      Lindungi akses Dompetku di perangkat ini dengan PIN 4 sampai 8 digit.
+                    </p>
+                  )}
                 </div>
                 <span className={pinEnabled ? 'settings-badge-mint' : 'settings-badge-muted'}>
                   {pinEnabled ? 'PIN Aktif' : 'PIN Nonaktif'}

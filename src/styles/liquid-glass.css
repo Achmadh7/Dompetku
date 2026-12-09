@@ -145,8 +145,7 @@
 
 /* Prevent :active scale shrink from skewing GlassLens getBoundingClientRect() during tap */
 [data-glass-host] .settings-rail-tab:active,
-[data-glass-host] .mobile-dock-btn:active,
-[data-glass-host] .wallet-tab-card:active {
+[data-glass-host] .mobile-dock-btn:active {
   transform: none;
 }
 
@@ -158,19 +157,20 @@
   z-index: 0;
   background-color: #e0f2fe;
   background-image: linear-gradient(
-    155deg,
-    rgba(255, 255, 255, 0.45) 0%,
-    rgba(186, 230, 253, 0.42) 100%
+    165deg,
+    rgba(255, 255, 255, 0.72) 0%,
+    rgba(224, 242, 254, 0.80) 55%,
+    rgba(186, 230, 253, 0.76) 100%
   );
-  border: 1px solid rgba(3, 105, 161, 0.28);
+  border: 1px solid rgba(3, 105, 161, 0.24);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.92),
-    0 2px 8px rgba(3, 105, 161, 0.14);
-  transition: opacity 140ms ease;
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.96),
+    inset 0 -1px 0 rgba(3, 105, 161, 0.08),
+    0 3px 10px rgba(3, 105, 161, 0.12);
+  transition: opacity 160ms var(--ease-ios);
 }
 
-.settings-rail-nav[data-glass-host] .settings-rail-tab,
-.wallet-tab-grid[data-glass-host] .wallet-tab-card {
+.settings-rail-nav[data-glass-host] .settings-rail-tab {
   position: relative;
 }
 
@@ -182,18 +182,6 @@
 .settings-rail-nav[data-glass-host] .settings-rail-tab > .settings-rail-tab-left,
 .settings-rail-nav[data-glass-host] .settings-rail-tab > .settings-badge-mint,
 .settings-rail-nav[data-glass-host] .settings-rail-tab > .settings-badge-muted {
-  position: relative;
-  z-index: 2;
-}
-
-.wallet-tab-grid[data-glass-host] .wallet-tab-card.active {
-  background: transparent;
-  border-color: transparent;
-  box-shadow: none;
-}
-
-.wallet-tab-grid[data-glass-host] .wallet-tab-card > .wallet-tab-icon,
-.wallet-tab-grid[data-glass-host] .wallet-tab-card > .wallet-tab-copy {
   position: relative;
   z-index: 2;
 }
@@ -514,4 +502,22 @@
 .modal-danger-cancel {
   width: 100%;
   justify-content: center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wallet-tab-card,
+  .wallet-tab-card:active,
+  .apple-dock-btn,
+  .apple-dock-btn:hover,
+  .settings-rail-tab,
+  .settings-rail-tab:active {
+    transform: none;
+  }
+
+  .wallet-tab-card,
+  .wallet-tab-icon,
+  .lg-lens-highlight {
+    transition-duration: 140ms;
+    transition-timing-function: ease-out;
+  }
 }

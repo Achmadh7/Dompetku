@@ -894,7 +894,7 @@ describe('AnalyticsPage Konsep 1 Layout', () => {
 
     expect(screen.getByText('Proporsi Pengeluaran')).toBeInTheDocument()
     expect(screen.queryByText(/Tren Arus Kas 6 Bulan/i)).not.toBeInTheDocument()
-    expect(screen.getByRole('link', { name: /Ekspor Excel/i })).toHaveAttribute('href', '/laporan')
+    expect(screen.queryByRole('link', { name: /Ekspor Excel/i })).not.toBeInTheDocument()
   })
 })
 

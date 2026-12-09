@@ -1,3 +1,4 @@
+import { Capacitor } from '@capacitor/core'
 import {
   Archive,
   ArchiveRestore,
@@ -15,7 +16,6 @@ import { IconGlyph } from '../components/IconGlyph'
 import { BillsSection } from '../components/BillsSection'
 import { GoalsSection } from '../components/GoalsSection'
 import { InstallmentsSection } from '../components/InstallmentsSection'
-import { LazyGlassLens } from '../components/liquid-glass/LazyLiquidGlass'
 import {
   StateEmptyCard,
   StateErrorCard,
@@ -57,6 +57,7 @@ export function WalletsPage() {
 
   const { refreshNonce, triggerRefresh } = useDompetku()
   const isOnline = useOnlineStatus()
+  const isNativePlatform = Capacitor.isNativePlatform()
 
   const [includeArchived, setIncludeArchived] = useState(false)
   const [modalOpen, setModalOpen] = useState(false)
@@ -152,11 +153,9 @@ export function WalletsPage() {
     <div ref={tabSwipeRef} className="stack-col">
       <div
         className="wallet-tab-grid auth-stagger-1"
-        data-glass-host=""
         role="tablist"
         aria-label="Kategori pengelolaan dompet"
       >
-        <LazyGlassLens value={activeTab} />
         {WALLET_TAB_CARDS.map((item) => {
           const Icon = item.icon
           const isActive = activeTab === item.id
@@ -170,15 +169,12 @@ export function WalletsPage() {
               className={`wallet-tab-card${isActive ? ' active' : ''}`}
               onClick={() => switchTab(item.id)}
             >
-              {isActive && (
-                <span data-glass-highlight="" className="lg-lens-highlight" aria-hidden="true" />
-              )}
               <span className="wallet-tab-icon" aria-hidden="true">
                 <Icon size={18} />
               </span>
               <span className="wallet-tab-copy">
                 <span className="wallet-tab-label">{item.label}</span>
-                <span className="wallet-tab-sub">{item.description}</span>
+                {isNativePlatform && <span className="wallet-tab-sub">{item.description}</span>}
               </span>
             </button>
           )

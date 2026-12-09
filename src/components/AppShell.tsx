@@ -1,3 +1,4 @@
+import { Capacitor } from '@capacitor/core'
 import {
   BarChart3,
   CreditCard,
@@ -118,6 +119,7 @@ export function AppShell() {
     items: MOBILE_NAV_PATHS,
     activeItem: activeSwipePath,
     disabled: activeMobileIndex < 0,
+    transitionKey: location.pathname,
     onChange: (nextPath) => {
       preloadRoute(nextPath)
       navigate(nextPath)
@@ -131,6 +133,7 @@ export function AppShell() {
   }
   const PageIcon = pageMeta.icon
   const headerSubtitle = pageMeta.subtitle
+  const isNativePlatform = Capacitor.isNativePlatform()
   const initials = (Array.from((user?.displayName ?? '').trim())[0] ?? 'D').toUpperCase()
   const showPeriodBar =
     location.pathname === '/beranda' ||
@@ -239,7 +242,7 @@ export function AppShell() {
                   </div>
                   <div style={{ minWidth: 0 }}>
                     <h1 className="page-title">{pageMeta.title}</h1>
-                    <div className="page-subtitle">{headerSubtitle}</div>
+                    {isNativePlatform && <div className="page-subtitle">{headerSubtitle}</div>}
                   </div>
                 </div>
               </div>

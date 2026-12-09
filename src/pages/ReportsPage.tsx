@@ -1,3 +1,4 @@
+import { Capacitor } from '@capacitor/core'
 import { CheckCircle2, Download, FileSpreadsheet } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { StateErrorCard, StateLoadingCard } from '../components/StateViews'
@@ -34,6 +35,7 @@ const PRESET_OPTIONS: ReadonlyArray<{ id: ReportPreset; label: string }> = [
 
 export function ReportsPage() {
   const { refreshNonce } = useDompetku()
+  const isNativePlatform = Capacitor.isNativePlatform()
   const timeZone = getActiveUserTimezone()
   const initialCustom = useMemo(() => getDefaultCustomRangeKeys(new Date(), timeZone), [timeZone])
 
@@ -224,9 +226,11 @@ export function ReportsPage() {
       <section className="glass-card card-pad stack-col auth-stagger-1" aria-label="Pengaturan ekspor Excel">
         <div className="report-card-head">
           <h2 className="report-card-title">Pengaturan Laporan</h2>
-          <p className="report-card-sub">
-            Pilih periode, filter data, dan sheet tambahan sebelum mengunduh berkas Excel.
-          </p>
+          {isNativePlatform && (
+            <p className="report-card-sub">
+              Pilih periode, filter data, dan sheet tambahan sebelum mengunduh berkas Excel.
+            </p>
+          )}
         </div>
 
         <div className="field">
@@ -379,9 +383,11 @@ export function ReportsPage() {
           <div className="report-preview-head">
             <div className="report-card-head" style={{ minWidth: 0 }}>
               <h2 className="report-card-title">Pratinjau Laporan</h2>
-              <p className="report-card-sub">
-                {rangeState.range ? rangeState.range.label : 'Rentang tidak valid'}
-              </p>
+              {isNativePlatform && (
+                <p className="report-card-sub">
+                  {rangeState.range ? rangeState.range.label : 'Rentang tidak valid'}
+                </p>
+              )}
             </div>
             <span className="report-count-pill tabular">
               {stats.transactionCount} transaksi · {selectedSheets.length} sheet

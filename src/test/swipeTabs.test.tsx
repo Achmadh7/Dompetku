@@ -161,4 +161,57 @@ describe('useSwipeTabs', () => {
 
     expect(onChange).not.toHaveBeenCalled()
   })
+
+  it('plays directional soft enter on click tab switch and opacity-only fade on sub-route transitionKey change', () => {
+    vi.useFakeTimers()
+    function ClickHarness({
+      tab,
+      routeKey,
+      disabled = false,
+    }: {
+      tab: 'a' | 'b' | 'c'
+      routeKey?: string
+      disabled?: boolean
+    }) {
+      const { ref, motionRef } = useSwipeTabs({
+        items: ['a', 'b', 'c'] as const,
+        activeItem: tab,
+        onChange: vi.fn(),
+        disabled,
+        transitionKey: routeKey,
+      })
+      return (
+        <div ref={ref}>
+          <div ref={motionRef} data-testid="motion-box">
+            {tab}:{routeKey ?? tab}
+          </div>
+        </div>
+      )
+    }
+
+    const { rerender } = render(<ClickHarness tab="a" routeKey="/a" />)
+    const box = screen.getByTestId('motion-box')
+    expect(box.style.transition).toBe('')
+
+    rerender(<ClickHarness tab="c" routeKey="/c" />)
+    expect(box.style.transform).toMatch(/^translate3d\(0(px)?,\s*0(px)?,\s*0(px)?\)$/)
+    expect(box.style.opacity).toBe('1')
+    expect(box.style.transition).toContain('250ms')
+
+    act(() => {
+      vi.advanceTimersByTime(270)
+    })
+    expect(box.style.transition).toBe('')
+    expect(box.style.transform).toBe('')
+
+    rerender(<ClickHarness tab="a" routeKey="/laporan" disabled />)
+    expect(box.style.transform).toBe('')
+    expect(box.style.opacity).toBe('1')
+    expect(box.style.transition).toContain('220ms')
+
+    act(() => {
+      vi.advanceTimersByTime(270)
+    })
+    vi.useRealTimers()
+  })
 })

@@ -1,6 +1,6 @@
-import { FileSpreadsheet, Inbox, X } from 'lucide-react'
+import { Capacitor } from '@capacitor/core'
+import { Inbox, X } from 'lucide-react'
 import { useMemo, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
 import { AnimatedNumber } from '../components/AnimatedNumber'
 import {
   CategoryDonutChart,
@@ -90,15 +90,13 @@ export function AnalyticsPage() {
       <div className="analytics-head-bar auth-stagger-1">
         <div>
           <h1 className="display-font dash-greeting-title">Analitik</h1>
-          <p className="dash-greeting-sub">
-            Perbandingan terhadap {formatPeriodLabel(prevPeriod)} dan proporsi kategori{' '}
-            {formatPeriodLabel(period)}.
-          </p>
+          {Capacitor.isNativePlatform() && (
+            <p className="dash-greeting-sub">
+              Perbandingan terhadap {formatPeriodLabel(prevPeriod)} dan proporsi kategori{' '}
+              {formatPeriodLabel(period)}.
+            </p>
+          )}
         </div>
-        <Link to="/laporan" className="btn btn-sm analytics-export-mint">
-          <FileSpreadsheet size={15} aria-hidden="true" />
-          Ekspor Excel (.xlsx)
-        </Link>
       </div>
 
       {summaryState.loading && !summary ? (
