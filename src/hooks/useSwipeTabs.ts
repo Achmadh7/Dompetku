@@ -26,7 +26,7 @@ const SOFT_ENTER_TRANSITION =
 const REDUCED_ENTER_TRANSITION = 'opacity 180ms ease-out'
 
 const INTERACTIVE_BLOCK_SELECTOR =
-  'input, textarea, select, [contenteditable="true"], [role="slider"], [role="switch"], [role="dialog"], .modal-backdrop, .toast-card, [data-glass-host], [data-swipe-ignore]'
+  'input, textarea, select, [contenteditable="true"], [role="slider"], [role="switch"], [role="dialog"], [role="menu"], .account-menu-anchor, .modal-backdrop, .toast-card, [data-glass-host], [data-swipe-ignore]'
 
 const claimedTouches = new Set<number>()
 

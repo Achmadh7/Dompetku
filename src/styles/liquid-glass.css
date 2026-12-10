@@ -20,48 +20,30 @@
   box-shadow: 0 1px 0 rgba(15, 23, 42, 0.04);
 }
 
-.apple-top-dock {
-  position: relative;
-  isolation: isolate;
-  background: rgba(255, 255, 255, 0.8);
-  backdrop-filter: blur(22px) saturate(190%);
-  -webkit-backdrop-filter: blur(22px) saturate(190%);
-  border: 1px solid rgba(3, 105, 161, 0.24);
+.web-floating-sidebar {
+  background: rgba(255, 255, 255, 0.84);
+  backdrop-filter: blur(22px) saturate(185%);
+  -webkit-backdrop-filter: blur(22px) saturate(185%);
+  border: 1px solid rgba(255, 255, 255, 0.96);
   box-shadow:
-    inset 0 1.5px 0 rgba(255, 255, 255, 0.98),
-    inset 0 -1px 0 rgba(3, 105, 161, 0.08),
-    0 12px 30px rgba(12, 74, 110, 0.15),
-    0 2px 6px rgba(15, 23, 42, 0.07);
+    inset 0 1.5px 0 rgba(255, 255, 255, 1),
+    0 12px 30px rgba(12, 74, 110, 0.10),
+    0 2px 6px rgba(15, 23, 42, 0.05);
 }
 
-.apple-dock-btn {
+.web-sidebar-nav[data-glass-host] .web-sidebar-btn {
   position: relative;
 }
 
-.apple-dock-btn.active {
+.web-sidebar-nav[data-glass-host] .web-sidebar-btn.active {
   background: transparent;
   border-color: transparent;
 }
 
-.apple-dock-btn > svg {
+.web-sidebar-nav[data-glass-host] .web-sidebar-btn > .web-sidebar-btn-icon,
+.web-sidebar-nav[data-glass-host] .web-sidebar-btn > .web-sidebar-btn-label {
   position: relative;
   z-index: 2;
-  flex-shrink: 0;
-}
-
-.apple-dock-btn > .apple-dock-tip {
-  z-index: 40;
-  visibility: hidden;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .apple-dock-btn:hover > .apple-dock-tip {
-    visibility: visible;
-  }
-}
-
-.apple-dock-btn:focus-visible > .apple-dock-tip {
-  visibility: visible;
 }
 
 .mobile-floating-dock {
@@ -124,7 +106,7 @@
   .top-chrome {
     background: var(--bg-base);
   }
-  .apple-top-dock,
+  .web-floating-sidebar,
   .mobile-floating-dock,
   .modal-panel,
   .toast-card {
@@ -145,7 +127,8 @@
 
 /* Prevent :active scale shrink from skewing GlassLens getBoundingClientRect() during tap */
 [data-glass-host] .settings-rail-tab:active,
-[data-glass-host] .mobile-dock-btn:active {
+[data-glass-host] .mobile-dock-btn:active,
+[data-glass-host] .web-sidebar-btn:active {
   transform: none;
 }
 
@@ -507,8 +490,8 @@
 @media (prefers-reduced-motion: reduce) {
   .wallet-tab-card,
   .wallet-tab-card:active,
-  .apple-dock-btn,
-  .apple-dock-btn:hover,
+  .web-sidebar-btn,
+  .web-sidebar-btn:active,
   .settings-rail-tab,
   .settings-rail-tab:active {
     transform: none;
@@ -516,6 +499,7 @@
 
   .wallet-tab-card,
   .wallet-tab-icon,
+  .web-sidebar-btn,
   .lg-lens-highlight {
     transition-duration: 140ms;
     transition-timing-function: ease-out;

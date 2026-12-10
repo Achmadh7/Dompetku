@@ -440,7 +440,7 @@ describe('ReportsPage & Desktop Ekspor Excel Nav', () => {
     mockFetchInstallments.mockResolvedValue(sampleInstallments)
   })
 
-  it('adds Ekspor Excel in desktop top dock while keeping mobile bottom dock at 5 items', async () => {
+  it('puts Ekspor Excel in website sidebar while keeping mobile bottom dock at 4 items', async () => {
     render(
       <DompetkuProvider>
         <MemoryRouter initialEntries={['/laporan']}>
@@ -454,13 +454,20 @@ describe('ReportsPage & Desktop Ekspor Excel Nav', () => {
     )
 
     const topDock = screen.getByRole('navigation', { name: 'Navigasi utama' })
-    const navLink = within(topDock).getByRole('link', { name: 'Ekspor Excel' })
-    expect(navLink).toHaveAttribute('href', '/laporan')
-    expect(navLink).toHaveClass('active')
+    expect(within(topDock).getAllByRole('link')).toHaveLength(6)
+    const reportLink = within(topDock).getByRole('link', { name: 'Ekspor Excel' })
+    expect(reportLink).toHaveAttribute('href', '/laporan')
+    expect(reportLink).toHaveClass('active')
 
     const mobileDock = screen.getByRole('navigation', { name: 'Navigasi bawah' })
-    expect(within(mobileDock).getAllByRole('link')).toHaveLength(5)
+    expect(within(mobileDock).getAllByRole('link')).toHaveLength(4)
     expect(within(mobileDock).queryByRole('link', { name: 'Ekspor Excel' })).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /Menu akun/i }))
+    const menu = screen.getByRole('menu', { name: /Menu akun dan pengaturan/i })
+    const reportItem = within(menu).getByRole('menuitem', { name: /Ekspor Excel/i })
+    expect(reportItem).toHaveAttribute('href', '/laporan')
+    expect(reportItem).toHaveClass('account-menu-mobile-only')
 
     await waitFor(() => {
       expect(screen.getByText(/2 transaksi · 4 sheet/i)).toBeInTheDocument()

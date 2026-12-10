@@ -231,8 +231,8 @@ describe('MonthSelectorBar', () => {
   })
 })
 
-describe('AppShell Apple Top Dock', () => {
-  it('renders top dock navigation on desktop while keeping 5-tab mobile dock', () => {
+describe('AppShell Apple Top Dock & Account Dropdown', () => {
+  it('renders 6 categorized links in website sidebar and 4 primary tabs in mobile dock without Pengaturan', () => {
     localStorage.clear()
 
     render(
@@ -248,21 +248,23 @@ describe('AppShell Apple Top Dock', () => {
     )
 
     const topDock = screen.getByRole('navigation', { name: 'Navigasi utama' })
-    expect(within(topDock).getAllByRole('link')).toHaveLength(7)
+    expect(within(topDock).getByText('Ringkasan')).toBeInTheDocument()
+    expect(within(topDock).getByText('Keuangan')).toBeInTheDocument()
+    expect(within(topDock).getByText('Sistem')).toBeInTheDocument()
+    expect(within(topDock).getAllByRole('link')).toHaveLength(6)
     expect(within(topDock).getByRole('link', { name: 'Dashboard' })).toHaveAttribute(
       'href',
       '/beranda',
     )
-    expect(within(topDock).queryByRole('link', { name: 'Beranda' })).not.toBeInTheDocument()
-    expect(within(topDock).getByRole('link', { name: 'Kategori' })).toHaveClass('active')
-    expect(within(topDock).getByRole('link', { name: 'Pengaturan' })).not.toHaveClass('active')
     expect(within(topDock).getByRole('link', { name: 'Ekspor Excel' })).toHaveAttribute(
       'href',
       '/laporan',
     )
+    expect(within(topDock).getByRole('link', { name: 'Kategori' })).toHaveClass('active')
+    expect(within(topDock).queryByRole('link', { name: 'Pengaturan' })).not.toBeInTheDocument()
 
     const mobileDock = screen.getByRole('navigation', { name: 'Navigasi bawah' })
-    expect(within(mobileDock).getAllByRole('link')).toHaveLength(5)
+    expect(within(mobileDock).getAllByRole('link')).toHaveLength(4)
     expect(within(mobileDock).getByRole('link', { name: 'Dashboard' })).toHaveAttribute(
       'href',
       '/beranda',
@@ -271,7 +273,8 @@ describe('AppShell Apple Top Dock', () => {
       'href',
       '/anggaran',
     )
-    expect(within(mobileDock).getByRole('link', { name: 'Pengaturan' })).toHaveClass('active')
+    expect(within(mobileDock).queryByRole('link', { name: 'Pengaturan' })).not.toBeInTheDocument()
+    expect(within(mobileDock).queryByRole('link', { name: 'Ekspor Excel' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Catat transaksi' })).not.toBeInTheDocument()
   })
 
@@ -291,7 +294,8 @@ describe('AppShell Apple Top Dock', () => {
     expect(screen.getByRole('button', { name: 'Bulan sebelumnya' })).toBeInTheDocument()
   })
 
-  it('renders top account avatar strictly as a non-interactive indicator without navigating to settings', () => {
+  it('opens account dropdown from avatar, navigates to Pengaturan, and opens SignOut confirmation', async () => {
+    mockSignOut.mockResolvedValue(undefined)
     render(
       <DompetkuProvider>
         <MemoryRouter initialEntries={['/beranda']}>
@@ -305,12 +309,37 @@ describe('AppShell Apple Top Dock', () => {
       </DompetkuProvider>,
     )
 
-    expect(screen.queryByRole('link', { name: /Pengaturan akun/i })).not.toBeInTheDocument()
-    const avatarBadge = screen.getByLabelText(/Akun masuk/i)
-    expect(avatarBadge.tagName).toBe('DIV')
-    fireEvent.click(avatarBadge)
-    expect(screen.getByText('Konten Beranda')).toBeInTheDocument()
-    expect(screen.queryByText('Halaman Pengaturan')).not.toBeInTheDocument()
+    const avatarBtn = screen.getByRole('button', { name: /Menu akun/i })
+    expect(avatarBtn).toHaveAttribute('aria-expanded', 'false')
+    fireEvent.click(avatarBtn)
+
+    expect(avatarBtn).toHaveAttribute('aria-expanded', 'true')
+    const menu = screen.getByRole('menu', { name: /Menu akun dan pengaturan/i })
+    expect(within(menu).getByText('Pengguna Uji')).toBeInTheDocument()
+    expect(within(menu).getByText('user@example.com')).toBeInTheDocument()
+    expect(within(menu).getByRole('menuitem', { name: /Ekspor Excel/i })).toHaveAttribute(
+      'href',
+      '/laporan',
+    )
+    expect(within(menu).getByRole('menuitem', { name: /Kelola Kategori/i })).toHaveAttribute(
+      'href',
+      '/pengaturan/kategori',
+    )
+
+    fireEvent.click(within(menu).getByRole('menuitem', { name: /Pengaturan/i }))
+    await waitFor(() => {
+      expect(screen.getByText('Halaman Pengaturan')).toBeInTheDocument()
+    })
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /Menu akun/i }))
+    fireEvent.click(screen.getByRole('menuitem', { name: /Keluar dari Akun/i }))
+    const dialog = screen.getByRole('dialog')
+    expect(within(dialog).getByText('Keluar dari Dompetku?')).toBeInTheDocument()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Keluar' }))
+    await waitFor(() => {
+      expect(mockSignOut).toHaveBeenCalledTimes(1)
+    })
   })
 })
 
