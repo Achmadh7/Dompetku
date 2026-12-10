@@ -27,15 +27,51 @@ interface DayCalendarPickerProps {
   onChange: (nextDayText: string) => void
 }
 
-function parseValidDay(raw: string): number | null {
-  const n = Number.parseInt(raw, 10)
-  if (!Number.isInteger(n) || n < 1 || n > 31) return null
-  return n
+interface ParsedDueDate {
+  day: number
+  period?: { year: number; month: number }
 }
 
-function getInitialViewPeriod(selectedDay: number | null): { year: number; month: number } {
+export function formatShortDueDate(
+  day: number,
+  period: { year: number; month: number },
+): string {
+  const dd = String(day).padStart(2, '0')
+  const mm = String(period.month).padStart(2, '0')
+  const yy = String(Math.abs(period.year) % 100).padStart(2, '0')
+  return `${dd}/${mm}/${yy}`
+}
+
+export function parseDueDateInput(raw: string): ParsedDueDate | null {
+  const trimmed = raw.trim()
+  if (!trimmed) return null
+
+  const fullMatch = /^(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})$/.exec(trimmed)
+  if (fullMatch) {
+    const day = Number.parseInt(fullMatch[1], 10)
+    const month = Number.parseInt(fullMatch[2], 10)
+    const rawYear = Number.parseInt(fullMatch[3], 10)
+    const year = fullMatch[3].length === 2 ? 2000 + rawYear : rawYear
+    if (month < 1 || month > 12) return null
+    const maxDay = getDaysInMonth({ year, month })
+    if (day < 1 || day > maxDay) return null
+    return { day, period: { year, month } }
+  }
+
+  if (/^\d{1,2}$/.test(trimmed)) {
+    const day = Number.parseInt(trimmed, 10)
+    if (day >= 1 && day <= 31) return { day }
+  }
+
+  return null
+}
+
+function getInitialViewPeriod(parsed: ParsedDueDate | null): { year: number; month: number } {
+  if (parsed?.period) {
+    return parsed.period
+  }
   const now = getCurrentMonthPeriod()
-  if (selectedDay && selectedDay > getDaysInMonth(now)) {
+  if (parsed && parsed.day > getDaysInMonth(now)) {
     const nextMonth = now.month === 12 ? 1 : now.month + 1
     const nextYear = now.month === 12 ? now.year + 1 : now.year
     return { year: nextYear, month: nextMonth }
@@ -49,9 +85,10 @@ export function DayCalendarPicker({
   disabled = false,
   onChange,
 }: DayCalendarPickerProps) {
-  const selectedDay = parseValidDay(value)
+  const parsedDate = parseDueDateInput(value)
+  const selectedDay = parsedDate?.day ?? null
   const [open, setOpen] = useState(false)
-  const [viewPeriod, setViewPeriod] = useState(() => getInitialViewPeriod(selectedDay))
+  const [viewPeriod, setViewPeriod] = useState(() => getInitialViewPeriod(parsedDate))
   const containerRef = useRef<HTMLDivElement | null>(null)
   const triggerRef = useRef<HTMLButtonElement | null>(null)
 
@@ -66,7 +103,7 @@ export function DayCalendarPicker({
 
   const openCalendar = () => {
     if (disabled) return
-    setViewPeriod(getInitialViewPeriod(parseValidDay(value)))
+    setViewPeriod(getInitialViewPeriod(parseDueDateInput(value)))
     setOpen(true)
   }
 
@@ -89,7 +126,7 @@ export function DayCalendarPicker({
   }
 
   const selectDay = (day: number) => {
-    onChange(String(day))
+    onChange(formatShortDueDate(day, viewPeriod))
     setOpen(false)
     triggerRef.current?.focus()
   }
@@ -127,16 +164,16 @@ export function DayCalendarPicker({
           id={id}
           type="text"
           inputMode="numeric"
-          maxLength={2}
+          maxLength={8}
           autoComplete="off"
-          placeholder="1 - 31"
+          placeholder="dd/mm/yy"
           className="day-picker-input tabular"
           value={value}
           disabled={disabled}
           onClick={openCalendar}
           onChange={(e) => {
-            const digitsOnly = e.target.value.replace(/\D/g, '').slice(0, 2)
-            onChange(digitsOnly)
+            const sanitized = e.target.value.replace(/[^\d/]/g, '').slice(0, 8)
+            onChange(sanitized)
           }}
         />
         <button
@@ -193,7 +230,11 @@ export function DayCalendarPicker({
             ))}
             {Array.from({ length: daysInViewMonth }, (_, idx) => {
               const day = idx + 1
-              const isSelected = selectedDay === day
+              const isSelected =
+                selectedDay === day &&
+                (!parsedDate?.period ||
+                  (parsedDate.period.year === viewPeriod.year &&
+                    parsedDate.period.month === viewPeriod.month))
               const isToday =
                 viewPeriod.year === todayYear &&
                 viewPeriod.month === todayMonth &&
@@ -217,9 +258,9 @@ export function DayCalendarPicker({
           <p className="day-picker-hint">
             {selectedDay
               ? selectedDay >= 29
-                ? `Setiap tgl ${selectedDay} · bulan pendek ikut akhir bulan`
-                : `Setiap tanggal ${selectedDay} per bulan`
-              : 'Pilih tanggal 1 sampai 31 setiap bulan'}
+                ? `Setiap tgl ${selectedDay} (${formatShortDueDate(selectedDay, viewPeriod)}) · bulan pendek ikut akhir bulan`
+                : `Setiap tgl ${selectedDay} (${formatShortDueDate(selectedDay, viewPeriod)}) per bulan`
+              : 'Pilih tanggal atau ketik format dd/mm/yy'}
           </p>
         </div>
       )}

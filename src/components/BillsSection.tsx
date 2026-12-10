@@ -1,7 +1,7 @@
 import { CheckCircle2, Pencil, Plus, Trash2, Wallet as WalletIcon, X } from 'lucide-react'
 import { useEffect, useState, type FormEvent } from 'react'
 import { AnimatedNumber } from './AnimatedNumber'
-import { DayCalendarPicker } from './DayCalendarPicker'
+import { DayCalendarPicker, formatShortDueDate, parseDueDateInput } from './DayCalendarPicker'
 import { IconGlyph } from './IconGlyph'
 import { StateEmptyCard, StateErrorCard, StateLoadingCard } from './StateViews'
 import { useAsyncData } from '../hooks/useAsyncData'
@@ -19,6 +19,7 @@ import { sanitizeHexColor } from '../lib/iconMap'
 import {
   formatDateKeyInTimezone,
   formatPeriodKey,
+  getDatePartsInTimezone,
   getDaysUntilDateInTimezone,
   parseDateInputMiddayInTimezone,
 } from '../lib/timezone'
@@ -76,7 +77,9 @@ export function BillsSection() {
 
   const [title, setTitle] = useState('')
   const [amountText, setAmountText] = useState('')
-  const [dueDayText, setDueDayText] = useState('10')
+  const [dueDayText, setDueDayText] = useState(() =>
+    formatShortDueDate(10, getCurrentMonthPeriod()),
+  )
   const [paidThisMonth, setPaidThisMonth] = useState(false)
   const [isActive, setIsActive] = useState(true)
   const [walletId, setWalletId] = useState('')
@@ -143,7 +146,7 @@ export function BillsSection() {
     setEditingBill(null)
     setTitle('')
     setAmountText('')
-    setDueDayText('10')
+    setDueDayText(formatShortDueDate(10, currentPeriod))
     setPaidThisMonth(false)
     setIsActive(true)
     setWalletId(wallets[0]?.id ?? '')
@@ -157,7 +160,13 @@ export function BillsSection() {
     setEditingBill(item)
     setTitle(item.title)
     setAmountText(formatCurrency(item.amount, { withPrefix: false }))
-    setDueDayText(String(item.dueDay))
+    const refParts = getDatePartsInTimezone(item.nextDueDate)
+    setDueDayText(
+      formatShortDueDate(item.dueDay, {
+        year: refParts.year,
+        month: refParts.month,
+      }),
+    )
     setPaidThisMonth(item.lastPaidPeriod === currentPeriodKey)
     setIsActive(item.isActive)
     setWalletId(walletById.has(item.walletId) ? item.walletId : (wallets[0]?.id ?? ''))
@@ -190,7 +199,8 @@ export function BillsSection() {
 
     const trimmedTitle = title.trim()
     const amount = parseCurrencyInput(amountText)
-    const dueDay = Number.parseInt(dueDayText, 10)
+    const parsedDue = parseDueDateInput(dueDayText)
+    const dueDay = parsedDue?.day ?? Number.NaN
 
     if (!trimmedTitle) {
       setModalError('Nama tagihan wajib diisi.')
@@ -201,7 +211,7 @@ export function BillsSection() {
       return
     }
     if (!Number.isInteger(dueDay) || dueDay < 1 || dueDay > 31) {
-      setModalError('Tanggal jatuh tempo harus antara tanggal 1 sampai 31.')
+      setModalError('Masukkan tanggal jatuh tempo yang valid (format dd/mm/yy).')
       return
     }
     if (!walletId) {

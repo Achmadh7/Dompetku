@@ -21,7 +21,6 @@ import { preloadRoute, schedulePrimaryRoutesPreload } from '../lib/routePreload'
 import { BrandLogo } from './BrandLogo'
 import { IosInstallBanner } from './IosInstallBanner'
 import { LazyGlassLens } from './liquid-glass/LazyLiquidGlass'
-import { MonthSelectorBar } from './MonthSelectorBar'
 import { OfflineBanner, StateLoadingCard } from './StateViews'
 import { TransactionFormModal } from './TransactionFormModal'
 
@@ -206,10 +205,6 @@ export function AppShell() {
   const isNativePlatform = Capacitor.isNativePlatform()
   const displayName = user?.displayName?.trim() || 'Akun Dompetku'
   const initials = (Array.from(displayName)[0] ?? 'D').toUpperCase()
-  const showPeriodBar =
-    location.pathname === '/beranda' ||
-    location.pathname === '/analitik' ||
-    location.pathname === '/anggaran'
 
   const handleConfirmSignOut = async () => {
     setSigningOut(true)
@@ -315,7 +310,6 @@ export function AppShell() {
             </Link>
 
             <div className="top-chrome-right">
-              {showPeriodBar && <MonthSelectorBar compact />}
               {location.pathname === '/pengaturan' && (
                 <span className="pill-badge top-sync-pill">
                   <span

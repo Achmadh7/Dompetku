@@ -62,6 +62,25 @@ function pickDefaultCategory(categories: Category[]): string {
   return (match ?? categories[0])?.id ?? ''
 }
 
+function computeInstallmentAmounts(
+  item: Pick<
+    InstallmentItem,
+    'installmentAmount' | 'totalTenor' | 'paidCount' | 'remainingCount' | 'remainingAmount'
+  >,
+) {
+  const scheduledTotal = item.installmentAmount * item.totalTenor
+  const totalContract = Math.max(scheduledTotal, item.remainingAmount)
+  const paidAmount = Math.max(0, totalContract - item.remainingAmount)
+  const progressPercent =
+    item.totalTenor > 0 ? Math.round((item.paidCount / item.totalTenor) * 100) : 0
+  return {
+    totalContract,
+    paidAmount,
+    remainingAmount: item.remainingAmount,
+    progressPercent,
+  }
+}
+
 export function InstallmentsSection() {
   const { refreshNonce, triggerRefresh } = useDompetku()
   const isOnline = useOnlineStatus()
@@ -115,7 +134,37 @@ export function InstallmentsSection() {
 
   const activeItems = installments.filter((item) => item.status === 'active')
   const visibleItems = showCompleted ? installments : activeItems
-  const totalRemaining = activeItems.reduce((sum, item) => sum + item.remainingAmount, 0)
+  const summaryTotals = activeItems.reduce(
+    (acc, item) => {
+      const amounts = computeInstallmentAmounts(item)
+      return {
+        totalRemaining: acc.totalRemaining + amounts.remainingAmount,
+        totalContract: acc.totalContract + amounts.totalContract,
+        totalPaid: acc.totalPaid + amounts.paidAmount,
+        totalPerCycle: acc.totalPerCycle + item.installmentAmount,
+      }
+    },
+    { totalRemaining: 0, totalContract: 0, totalPaid: 0, totalPerCycle: 0 },
+  )
+  const overallProgressPercent =
+    summaryTotals.totalContract > 0
+      ? Math.round((summaryTotals.totalPaid / summaryTotals.totalContract) * 100)
+      : 0
+
+  const previewAmount = parseCurrencyInput(amountText) ?? 0
+  const parsedPreviewTenor = Number.parseInt(totalTenorText, 10)
+  const previewTotalTenor =
+    Number.isInteger(parsedPreviewTenor) && parsedPreviewTenor > 0 ? parsedPreviewTenor : 0
+  const parsedPreviewPaid = Number.parseInt(paidCountText || '0', 10)
+  const previewPaidCount =
+    Number.isInteger(parsedPreviewPaid) && parsedPreviewPaid >= 0
+      ? Math.min(parsedPreviewPaid, previewTotalTenor)
+      : 0
+  const previewRemainingCount = Math.max(0, previewTotalTenor - previewPaidCount)
+  const previewTotalContract = previewAmount * previewTotalTenor
+  const previewPaidAmount = previewAmount * previewPaidCount
+  const previewRemainingAmount = previewAmount * previewRemainingCount
+  const payAmountNumeric = parseCurrencyInput(payAmountText) ?? 0
 
   useEffect(() => {
     const anyModalOpen = createOpen || Boolean(payTarget) || Boolean(deleteTarget)
@@ -328,38 +377,84 @@ export function InstallmentsSection() {
 
   return (
     <div className="stack-col">
-      <section className="glass-card card-pad strip-bar auth-stagger-1" aria-label="Ringkasan cicilan">
-        <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-            <span style={{ fontSize: 12.5, color: 'var(--text-muted)', fontWeight: 500 }}>
-              Total Sisa Kewajiban Cicilan
-            </span>
-            <span className="pill-badge tabular">
-              <AnimatedNumber value={activeItems.length} format={(n) => `${n} cicilan aktif`} />
-            </span>
+      <section
+        className="glass-card card-pad auth-stagger-1"
+        aria-label="Ringkasan cicilan"
+        style={{ display: 'flex', flexDirection: 'column', gap: 14 }}
+      >
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'flex-start',
+            gap: 12,
+            flexWrap: 'wrap',
+          }}
+        >
+          <div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <span style={{ fontSize: 12.5, color: 'var(--text-muted)', fontWeight: 500 }}>
+                Total Sisa Kewajiban Cicilan
+              </span>
+              <span className="pill-badge tabular">
+                <AnimatedNumber value={activeItems.length} format={(n) => `${n} cicilan aktif`} />
+              </span>
+            </div>
+            <div className="tabular" style={{ fontSize: 25, fontWeight: 700, marginTop: 4, letterSpacing: '-0.025em' }}>
+              <AnimatedNumber value={summaryTotals.totalRemaining} />
+            </div>
           </div>
-          <div className="tabular" style={{ fontSize: 25, fontWeight: 700, marginTop: 4, letterSpacing: '-0.025em' }}>
-            <AnimatedNumber value={totalRemaining} />
+
+          <div className="strip-actions">
+            <button
+              type="button"
+              className={`chip-btn ${showCompleted ? 'active' : ''}`}
+              onClick={() => setShowCompleted((v) => !v)}
+            >
+              {showCompleted ? 'Menampilkan yang lunas' : 'Tampilkan yang lunas'}
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={wallets.length === 0 || expenseCategories.length === 0}
+              onClick={openCreateModal}
+            >
+              <Plus size={16} aria-hidden="true" />
+              Tambah Cicilan
+            </button>
           </div>
         </div>
 
-        <div className="strip-actions">
-          <button
-            type="button"
-            className={`chip-btn ${showCompleted ? 'active' : ''}`}
-            onClick={() => setShowCompleted((v) => !v)}
-          >
-            {showCompleted ? 'Menampilkan yang lunas' : 'Tampilkan yang lunas'}
-          </button>
-          <button
-            type="button"
-            className="btn btn-primary"
-            disabled={wallets.length === 0 || expenseCategories.length === 0}
-            onClick={openCreateModal}
-          >
-            <Plus size={16} aria-hidden="true" />
-            Tambah Cicilan
-          </button>
+        <div
+          className="tabular"
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))',
+            gap: 10,
+            paddingTop: 12,
+            borderTop: '1px solid var(--border-subtle)',
+          }}
+        >
+          <div>
+            <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>Total Nilai Tenor</div>
+            <div style={{ fontSize: 14.5, fontWeight: 700, marginTop: 2 }}>
+              {formatCurrency(summaryTotals.totalContract)}
+            </div>
+          </div>
+          <div>
+            <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+              Sudah Terbayar ({overallProgressPercent}%)
+            </div>
+            <div style={{ fontSize: 14.5, fontWeight: 700, marginTop: 2, color: 'var(--success-text, var(--accent))' }}>
+              {formatCurrency(summaryTotals.totalPaid)}
+            </div>
+          </div>
+          <div>
+            <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>Angsuran per Siklus</div>
+            <div style={{ fontSize: 14.5, fontWeight: 700, marginTop: 2 }}>
+              {formatCurrency(summaryTotals.totalPerCycle)}
+            </div>
+          </div>
         </div>
       </section>
 
@@ -399,6 +494,7 @@ export function InstallmentsSection() {
             const wallet = walletById.get(item.walletId)
             const category = categoryById.get(item.categoryId)
             const dueMeta = getDueBadgeMeta(item)
+            const amounts = computeInstallmentAmounts(item)
             const progressRatio = Math.min(
               1,
               Math.max(0, item.paidCount / Math.max(1, item.totalTenor)),
@@ -464,11 +560,16 @@ export function InstallmentsSection() {
                       marginBottom: 6,
                     }}
                   >
-                    <strong style={{ fontSize: 18 }}>
-                      {formatCurrency(item.installmentAmount)}
-                    </strong>
+                    <div>
+                      <strong style={{ fontSize: 18 }}>
+                        {formatCurrency(item.installmentAmount)}
+                      </strong>
+                      <span style={{ fontSize: 12, color: 'var(--text-muted)', marginLeft: 4 }}>
+                        / {item.frequency === 'weekly' ? 'minggu' : 'bulan'}
+                      </span>
+                    </div>
                     <span style={{ fontSize: 12.5, color: 'var(--text-muted)', fontWeight: 600 }}>
-                      {item.paidCount}/{item.totalTenor} lunas
+                      {item.paidCount}/{item.totalTenor} lunas ({amounts.progressPercent}%)
                     </span>
                   </div>
 
@@ -483,22 +584,58 @@ export function InstallmentsSection() {
                     className="tabular"
                     style={{
                       display: 'flex',
-                      justifyContent: 'space-between',
-                      marginTop: 6,
-                      fontSize: 12,
-                      color: 'var(--text-muted)',
+                      flexDirection: 'column',
+                      gap: 4,
+                      marginTop: 10,
+                      paddingTop: 10,
+                      borderTop: '1px solid var(--border-subtle)',
+                      fontSize: 12.5,
                     }}
                   >
-                    <span>
-                      {item.remainingCount > 0
-                        ? `Sisa ${item.remainingCount}x (${formatCurrency(item.remainingAmount)})`
-                        : 'Seluruh tenor selesai'}
-                    </span>
-                    {category && <span>{category.name}</span>}
+                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+                      <span style={{ color: 'var(--text-muted)' }}>
+                        Total nilai ({item.totalTenor}x)
+                      </span>
+                      <span style={{ fontWeight: 600 }}>
+                        {formatCurrency(amounts.totalContract)}
+                      </span>
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+                      <span style={{ color: 'var(--text-muted)' }}>
+                        Sudah dibayar ({item.paidCount}x)
+                      </span>
+                      <span style={{ fontWeight: 600, color: 'var(--success-text, var(--accent))' }}>
+                        {formatCurrency(amounts.paidAmount)}
+                      </span>
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+                      <span style={{ color: 'var(--text-muted)' }}>
+                        {item.remainingCount > 0
+                          ? `Sisa kewajiban (${item.remainingCount}x)`
+                          : 'Sisa kewajiban'}
+                      </span>
+                      <strong>
+                        {item.remainingCount > 0
+                          ? formatCurrency(amounts.remainingAmount)
+                          : 'Lunas (Rp 0)'}
+                      </strong>
+                    </div>
                   </div>
-                  {item.note && (
-                    <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 6 }}>
-                      {item.note}
+
+                  {(category || item.note) && (
+                    <div
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        gap: 8,
+                        flexWrap: 'wrap',
+                        fontSize: 12,
+                        color: 'var(--text-muted)',
+                        marginTop: 8,
+                      }}
+                    >
+                      {category && <span>Kategori: {category.name}</span>}
+                      {item.note && <span>{item.note}</span>}
                     </div>
                   )}
                 </div>
@@ -626,6 +763,42 @@ export function InstallmentsSection() {
                 </label>
               </div>
 
+              {previewAmount > 0 && previewTotalTenor > 0 && (
+                <div
+                  className="tabular"
+                  aria-label="Rincian kalkulasi cicilan"
+                  style={{
+                    padding: '10px 12px',
+                    borderRadius: 12,
+                    border: '1px solid var(--border-subtle)',
+                    background: 'var(--surface-subtle, rgba(255, 255, 255, 0.03))',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 4,
+                    fontSize: 12.5,
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+                    <span style={{ color: 'var(--text-muted)' }}>
+                      Total nilai cicilan ({previewTotalTenor}x)
+                    </span>
+                    <strong>{formatCurrency(previewTotalContract)}</strong>
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+                    <span style={{ color: 'var(--text-muted)' }}>
+                      Sudah dibayar ({previewPaidCount}x)
+                    </span>
+                    <span>{formatCurrency(previewPaidAmount)}</span>
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+                    <span style={{ color: 'var(--text-muted)' }}>
+                      Sisa kewajiban ({previewRemainingCount}x)
+                    </span>
+                    <strong>{formatCurrency(previewRemainingAmount)}</strong>
+                  </div>
+                </div>
+              )}
+
               <div className="form-grid-2">
                 <label className="field">
                   <span className="field-label">Jatuh tempo berikutnya</span>
@@ -743,6 +916,31 @@ export function InstallmentsSection() {
                 Pembayaran untuk <strong>{payTarget.title}</strong> akan langsung tercatat sebagai
                 transaksi pengeluaran dan memperbarui progres tenor.
               </p>
+
+              <div
+                className="tabular"
+                style={{
+                  padding: '10px 12px',
+                  borderRadius: 12,
+                  border: '1px solid var(--border-subtle)',
+                  background: 'var(--surface-subtle, rgba(255, 255, 255, 0.03))',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 4,
+                  fontSize: 12.5,
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+                  <span style={{ color: 'var(--text-muted)' }}>Sisa kewajiban saat ini</span>
+                  <strong>{formatCurrency(payTarget.remainingAmount)}</strong>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+                  <span style={{ color: 'var(--text-muted)' }}>Estimasi sisa setelah bayar</span>
+                  <strong>
+                    {formatCurrency(Math.max(0, payTarget.remainingAmount - payAmountNumeric))}
+                  </strong>
+                </div>
+              </div>
 
               <div className="form-grid-2">
                 <label className="field">

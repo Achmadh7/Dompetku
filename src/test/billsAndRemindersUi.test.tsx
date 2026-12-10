@@ -1,7 +1,9 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { formatShortDueDate } from '../components/DayCalendarPicker'
 import { DompetkuProvider } from '../hooks/useDompetkuData'
+import { getCurrentMonthPeriod } from '../lib/formatters'
 import { DashboardPage } from '../pages/DashboardPage'
 import { SettingsPage } from '../pages/SettingsPage'
 import { WalletsPage } from '../pages/WalletsPage'
@@ -186,7 +188,7 @@ describe('Monthly Bills UI & Reminder Settings', () => {
       target: { value: '350000' },
     })
     fireEvent.change(screen.getByLabelText('Dibayar setiap tanggal'), {
-      target: { value: '20' },
+      target: { value: '20/12/26' },
     })
     fireEvent.click(screen.getByRole('button', { name: 'Simpan Tagihan' }))
 
@@ -237,7 +239,7 @@ describe('Monthly Bills UI & Reminder Settings', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Buka kalender tanggal' }))
     fireEvent.click(screen.getByRole('button', { name: /^Tanggal 25 / }))
 
-    expect(dueDayInput).toHaveValue('25')
+    expect(dueDayInput).toHaveValue(formatShortDueDate(25, getCurrentMonthPeriod()))
     expect(
       screen.queryByRole('dialog', { name: 'Pilih tanggal tagihan bulanan' }),
     ).not.toBeInTheDocument()
@@ -343,6 +345,18 @@ describe('Monthly Bills UI & Reminder Settings', () => {
     fireEvent.change(screen.getByLabelText('Total tenor (kali)'), {
       target: { value: '6' },
     })
+    fireEvent.change(screen.getByLabelText('Sudah terbayar sebelumnya'), {
+      target: { value: '1' },
+    })
+    expect(screen.getByText('Total nilai cicilan (6x)')).toBeInTheDocument()
+    expect(screen.getByText('Rp 5.400.000')).toBeInTheDocument()
+    expect(screen.getByText('Sudah dibayar (1x)')).toBeInTheDocument()
+    expect(screen.getByText('Rp 900.000')).toBeInTheDocument()
+    expect(screen.getByText('Sisa kewajiban (5x)')).toBeInTheDocument()
+    expect(screen.getByText('Rp 4.500.000')).toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('Sudah terbayar sebelumnya'), {
+      target: { value: '0' },
+    })
     fireEvent.click(screen.getByRole('button', { name: 'Simpan Cicilan' }))
 
     await waitFor(() => {
@@ -434,5 +448,50 @@ describe('Monthly Bills UI & Reminder Settings', () => {
       )
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     })
+  })
+
+  it('displays detailed nominal breakdown in Cicilan summary and installment card', async () => {
+    mockFetchInstallments.mockResolvedValue([
+      {
+        id: 'inst-1',
+        userId: 'u1',
+        title: 'Cicilan Motor',
+        installmentAmount: 1_250_000,
+        totalTenor: 12,
+        paidCount: 4,
+        remainingCount: 8,
+        remainingAmount: 10_000_000,
+        frequency: 'monthly',
+        walletId: 'w1',
+        categoryId: 'c1',
+        nextDueDate: new Date('2026-12-20T12:00:00'),
+        status: 'active',
+        note: null,
+        createdAt: null,
+        updatedAt: null,
+      },
+    ])
+
+    render(
+      <DompetkuProvider>
+        <MemoryRouter initialEntries={['/dompet?tab=cicilan']}>
+          <WalletsPage />
+        </MemoryRouter>
+      </DompetkuProvider>,
+    )
+
+    await waitFor(() => {
+      expect(screen.getByText('Cicilan Motor')).toBeInTheDocument()
+    })
+
+    expect(screen.getByText('Total Nilai Tenor')).toBeInTheDocument()
+    expect(screen.getByText('Sudah Terbayar (33%)')).toBeInTheDocument()
+    expect(screen.getByText('Angsuran per Siklus')).toBeInTheDocument()
+    expect(screen.getByText('Total nilai (12x)')).toBeInTheDocument()
+    expect(screen.getByText('Sudah dibayar (4x)')).toBeInTheDocument()
+    expect(screen.getByText('Sisa kewajiban (8x)')).toBeInTheDocument()
+    expect(screen.getAllByText('Rp 15.000.000').length).toBeGreaterThanOrEqual(1)
+    expect(screen.getAllByText('Rp 5.000.000').length).toBeGreaterThanOrEqual(1)
+    expect(screen.getAllByText('Rp 10.000.000').length).toBeGreaterThanOrEqual(1)
   })
 })

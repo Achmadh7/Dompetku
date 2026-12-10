@@ -278,20 +278,25 @@ describe('AppShell Apple Top Dock & Account Dropdown', () => {
     expect(screen.queryByRole('button', { name: 'Catat transaksi' })).not.toBeInTheDocument()
   })
 
-  it('renders compact month selector inside top chrome on Beranda route', () => {
-    render(
-      <DompetkuProvider>
-        <MemoryRouter initialEntries={['/beranda']}>
-          <Routes>
-            <Route element={<AppShell />}>
-              <Route path="/beranda" element={<div>Konten Beranda</div>} />
-            </Route>
-          </Routes>
-        </MemoryRouter>
-      </DompetkuProvider>,
-    )
+  it('does not render month selector inside top chrome on Beranda, Analitik, or Anggaran routes', () => {
+    for (const path of ['/beranda', '/analitik', '/anggaran']) {
+      const { unmount } = render(
+        <DompetkuProvider>
+          <MemoryRouter initialEntries={[path]}>
+            <Routes>
+              <Route element={<AppShell />}>
+                <Route path="/beranda" element={<div>Konten Beranda</div>} />
+                <Route path="/analitik" element={<div>Konten Analitik</div>} />
+                <Route path="/anggaran" element={<div>Konten Anggaran</div>} />
+              </Route>
+            </Routes>
+          </MemoryRouter>
+        </DompetkuProvider>,
+      )
 
-    expect(screen.getByRole('button', { name: 'Bulan sebelumnya' })).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Bulan sebelumnya' })).not.toBeInTheDocument()
+      unmount()
+    }
   })
 
   it('opens account dropdown from avatar, navigates to Pengaturan, and opens SignOut confirmation', async () => {
