@@ -15,6 +15,8 @@ const PRIMARY_ROUTES: readonly PreloadableRoute[] = [
   '/analitik',
   '/anggaran',
   '/dompet',
+  '/laporan',
+  '/pengaturan/kategori',
   '/pengaturan',
 ]
 

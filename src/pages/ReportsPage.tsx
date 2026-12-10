@@ -1,10 +1,11 @@
 import { Capacitor } from '@capacitor/core'
 import { CheckCircle2, Download, FileSpreadsheet } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
+import { AnimatedNumber } from '../components/AnimatedNumber'
 import { StateErrorCard, StateLoadingCard } from '../components/StateViews'
 import { useAsyncData } from '../hooks/useAsyncData'
 import { useDompetku } from '../hooks/useDompetkuData'
-import { formatCurrency, getCurrentMonthPeriod } from '../lib/formatters'
+import { getCurrentMonthPeriod } from '../lib/formatters'
 import { getActiveUserTimezone } from '../lib/timezone'
 import { fetchBills } from '../services/billService'
 import { fetchBudgetOverview } from '../services/budgetService'
@@ -398,13 +399,13 @@ export function ReportsPage() {
             <div className="metric-box report-kpi-tile">
               <div className="report-kpi-label">Pemasukan</div>
               <div className="tabular report-kpi-value" style={{ color: 'var(--income)' }}>
-                {formatCurrency(stats.totalIncome)}
+                <AnimatedNumber value={stats.totalIncome} />
               </div>
             </div>
             <div className="metric-box report-kpi-tile">
               <div className="report-kpi-label">Pengeluaran</div>
               <div className="tabular report-kpi-value" style={{ color: 'var(--expense)' }}>
-                {formatCurrency(stats.totalExpense)}
+                <AnimatedNumber value={stats.totalExpense} />
               </div>
             </div>
             <div className="metric-box report-kpi-tile">
@@ -413,13 +414,13 @@ export function ReportsPage() {
                 className="tabular report-kpi-value"
                 style={{ color: stats.netCashflow >= 0 ? 'var(--income)' : 'var(--expense)' }}
               >
-                {formatCurrency(stats.netCashflow)}
+                <AnimatedNumber value={stats.netCashflow} />
               </div>
             </div>
             <div className="metric-box report-kpi-tile">
               <div className="report-kpi-label">Saldo Dompet</div>
               <div className="tabular report-kpi-value">
-                {formatCurrency(stats.activeWalletBalance)}
+                <AnimatedNumber value={stats.activeWalletBalance} />
               </div>
             </div>
           </div>

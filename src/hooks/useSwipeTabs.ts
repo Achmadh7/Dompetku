@@ -9,6 +9,8 @@ export interface UseSwipeTabsOptions<T> {
   edgePassthrough?: boolean
   /** Optional route/key override so sub-routes (e.g. /laporan) still play a soft crossfade on click. */
   transitionKey?: string
+  /** Optional ordered keys used to compute directional slide on navigation even when swipe is disabled. */
+  transitionItems?: readonly string[]
 }
 
 const EDGE_GUARD_PX = 18
@@ -76,6 +78,7 @@ export function useSwipeTabs<T, E extends HTMLElement = HTMLDivElement>({
   disabled = false,
   edgePassthrough = false,
   transitionKey,
+  transitionItems,
 }: UseSwipeTabsOptions<T>): {
   ref: RefObject<E | null>
   motionRef: RefObject<HTMLDivElement | null>
@@ -131,16 +134,26 @@ export function useSwipeTabs<T, E extends HTMLElement = HTMLDivElement>({
       return
     }
 
-    const prevIdx = items.indexOf(prev.activeItem)
-    const nextIdx = items.indexOf(activeItem)
-    const dir: -1 | 0 | 1 =
-      !disabled && prevIdx >= 0 && nextIdx >= 0 && prevIdx !== nextIdx
+    const dir: -1 | 0 | 1 = (() => {
+      if (transitionItems) {
+        const prevPos = transitionItems.indexOf(prev.key)
+        const nextPos = transitionItems.indexOf(resolvedKey)
+        if (prevPos >= 0 && nextPos >= 0 && prevPos !== nextPos) {
+          return nextPos > prevPos ? 1 : -1
+        }
+        return 0
+      }
+
+      const prevIdx = items.indexOf(prev.activeItem)
+      const nextIdx = items.indexOf(activeItem)
+      return !disabled && prevIdx >= 0 && nextIdx >= 0 && prevIdx !== nextIdx
         ? nextIdx > prevIdx
           ? 1
           : -1
         : 0
+    })()
     playSoftEnter(dir)
-  }, [activeItem, disabled, items, resolvedKey])
+  }, [activeItem, disabled, items, resolvedKey, transitionItems])
 
   useEffect(() => {
     const el = ref.current

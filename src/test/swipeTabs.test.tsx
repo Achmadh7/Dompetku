@@ -212,6 +212,43 @@ describe('useSwipeTabs', () => {
     act(() => {
       vi.advanceTimersByTime(270)
     })
+
+    function OrderedHarness({ routeKey, disabled }: { routeKey: string; disabled: boolean }) {
+      const { ref, motionRef } = useSwipeTabs({
+        items: ['/beranda', '/analitik', '/anggaran', '/dompet'] as const,
+        activeItem: '/beranda',
+        onChange: vi.fn(),
+        disabled,
+        transitionKey: routeKey,
+        transitionItems: ['/beranda', '/analitik', '/anggaran', '/dompet', '/laporan', '/pengaturan/kategori'],
+      })
+      return (
+        <div ref={ref}>
+          <div ref={motionRef} data-testid="ordered-box">
+            {routeKey}
+          </div>
+        </div>
+      )
+    }
+
+    const ordered = render(<OrderedHarness routeKey="/dompet" disabled={false} />)
+    const orderedBox = ordered.getByTestId('ordered-box')
+
+    ordered.rerender(<OrderedHarness routeKey="/laporan" disabled />)
+    expect(orderedBox.style.transform).toMatch(/^translate3d\(0(px)?,\s*0(px)?,\s*0(px)?\)$/)
+    expect(orderedBox.style.transition).toContain('250ms')
+
+    act(() => {
+      vi.advanceTimersByTime(270)
+    })
+
+    ordered.rerender(<OrderedHarness routeKey="/pengaturan/kategori" disabled />)
+    expect(orderedBox.style.transform).toMatch(/^translate3d\(0(px)?,\s*0(px)?,\s*0(px)?\)$/)
+    expect(orderedBox.style.transition).toContain('250ms')
+
+    act(() => {
+      vi.advanceTimersByTime(270)
+    })
     vi.useRealTimers()
   })
 })

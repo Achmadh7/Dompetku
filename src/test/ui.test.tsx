@@ -214,7 +214,7 @@ vi.mock('../services/transactionService', () => ({
 }))
 
 describe('MonthSelectorBar', () => {
-  it('displays current month and navigates to previous month on click', () => {
+  it('displays current month and selects previous month from dropdown list', () => {
     const current = getCurrentMonthPeriod()
     const prev = getPreviousMonthPeriod(current)
 
@@ -224,10 +224,20 @@ describe('MonthSelectorBar', () => {
       </DompetkuProvider>,
     )
 
-    expect(screen.getByText(formatPeriodLabel(current))).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Bulan sebelumnya' }))
-    expect(screen.getByText(formatPeriodLabel(prev))).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Bulan ini' })).toBeInTheDocument()
+    const trigger = screen.getByRole('button', {
+      name: `Pilih bulan: ${formatPeriodLabel(current)}`,
+    })
+    expect(trigger).toBeInTheDocument()
+
+    fireEvent.click(trigger)
+    const listbox = screen.getByRole('listbox', { name: 'Daftar periode bulan' })
+    expect(listbox).toBeInTheDocument()
+
+    fireEvent.click(within(listbox).getByRole('option', { name: new RegExp(formatPeriodLabel(prev)) }))
+    expect(screen.queryByRole('listbox', { name: 'Daftar periode bulan' })).not.toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: `Pilih bulan: ${formatPeriodLabel(prev)}` }),
+    ).toBeInTheDocument()
   })
 })
 
@@ -278,14 +288,31 @@ describe('AppShell Apple Top Dock & Account Dropdown', () => {
     expect(screen.queryByRole('button', { name: 'Catat transaksi' })).not.toBeInTheDocument()
   })
 
-  it('does not render month selector inside top chrome on Beranda, Analitik, or Anggaran routes', () => {
-    for (const path of ['/beranda', '/analitik', '/anggaran']) {
+  it('renders month dropdown inside top chrome only on Analitik and Anggaran, not Beranda', () => {
+    const currentLabel = formatPeriodLabel(getCurrentMonthPeriod())
+
+    const beranda = render(
+      <DompetkuProvider>
+        <MemoryRouter initialEntries={['/beranda']}>
+          <Routes>
+            <Route element={<AppShell />}>
+              <Route path="/beranda" element={<div>Konten Beranda</div>} />
+            </Route>
+          </Routes>
+        </MemoryRouter>
+      </DompetkuProvider>,
+    )
+    expect(
+      screen.queryByRole('button', { name: `Pilih bulan: ${currentLabel}` }),
+    ).not.toBeInTheDocument()
+    beranda.unmount()
+
+    for (const path of ['/analitik', '/anggaran']) {
       const { unmount } = render(
         <DompetkuProvider>
           <MemoryRouter initialEntries={[path]}>
             <Routes>
               <Route element={<AppShell />}>
-                <Route path="/beranda" element={<div>Konten Beranda</div>} />
                 <Route path="/analitik" element={<div>Konten Analitik</div>} />
                 <Route path="/anggaran" element={<div>Konten Anggaran</div>} />
               </Route>
@@ -294,7 +321,9 @@ describe('AppShell Apple Top Dock & Account Dropdown', () => {
         </DompetkuProvider>,
       )
 
-      expect(screen.queryByRole('button', { name: 'Bulan sebelumnya' })).not.toBeInTheDocument()
+      expect(
+        screen.getByRole('button', { name: `Pilih bulan: ${currentLabel}` }),
+      ).toBeInTheDocument()
       unmount()
     }
   })
