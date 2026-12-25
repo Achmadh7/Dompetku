@@ -14,28 +14,28 @@
     "cap:sync": "npm run build && npx cap sync android"
   },
   "dependencies": {
-    "@capacitor/android": "^9.1.0",
+    "@capacitor/android": "^9.2.1",
     "@capacitor/core": "^9.1.0",
-    "@capacitor/local-notifications": "^9.0.0",
-    "@capgo/capacitor-social-login": "^9.0.1",
+    "@capacitor/local-notifications": "^9.0.1",
+    "@capgo/capacitor-social-login": "^9.0.3",
     "firebase": "^11.9.0",
-    "lucide-react": "^1.87.0",
+    "lucide-react": "^1.95.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
-    "react-router-dom": "^7.6.0",
-    "write-excel-file": "^4.1.8"
+    "react-router-dom": "^7.18.8",
+    "write-excel-file": "^4.1.23"
   },
   "devDependencies": {
-    "@capacitor/cli": "^9.1.0",
+    "@capacitor/cli": "^9.2.1",
     "@testing-library/jest-dom": "^8.0.0",
     "@testing-library/react": "^16.3.0",
     "@types/node": "^24.19.4",
-    "@types/react": "^19.1.2",
+    "@types/react": "^19.3.4",
     "@types/react-dom": "^19.1.2",
-    "@vitejs/plugin-react": "^6.3.1",
-    "jsdom": "^31.0.1",
+    "@vitejs/plugin-react": "^6.4.0",
+    "jsdom": "^31.3.0",
     "typescript": "^5.8.3",
-    "vite": "^8.4.1",
+    "vite": "^8.4.5",
     "vitest": "^5.1.2"
   }
 }
